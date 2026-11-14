@@ -1,0 +1,9 @@
+.tools/
+.test/
+.research/
+dist/
+coverage.out
+*.prof
+*.test
+*.test.exe
+.DS_Store
