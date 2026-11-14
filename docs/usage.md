@@ -1,6 +1,6 @@
 # Using Systems Console
 
-Systems Console inspects a local machine or an SSH target through a session-owned Systems Broker. Start with observation, check the target and coverage, and grant additional authority only when needed.
+Systems Console inspects a local machine or an SSH target through a session-owned Systems Broker. The compact workspace puts tables and selected facts first; `?` opens the key reference instead of leaving a manual on every screen. Start with observation and grant additional authority only when needed.
 
 This guide describes the current controls and source contracts. It is not a claim that every platform or workflow has passed native acceptance. The [acceptance ledger](acceptance.md) records observed checks and runtime scenarios; [platforms and native providers](#platforms-and-native-providers) distinguishes those results from source availability.
 
@@ -34,7 +34,7 @@ Keep the trusted bundle's `brokers/` directory beside the console. A local conne
   --ssh-config /absolute/private/ssh_config
 ```
 
-On Windows, use `systems-console.exe` and native paths. Run in an interactive terminal. An 80-column, 24-row terminal is a useful starting point; enlarge it for details. The root frame refuses normal interaction below 60 × 18, and individual panes can require more space. Files needs at least 64 × 17 **inside** the root frame. Narrow panes show a size warning rather than silently omitting their safety context.
+Windows uses `systems-console.exe` and native paths. Use an interactive terminal. Three root chrome rows leave a **78 × 21** pane body at **80 × 24**, or **118 × 37** at **120 × 40**. Panes adapt their inspectors to that space. Below 60 × 18, the root shows a size warning instead of hiding necessary interaction context.
 
 `--version` prints embedded build information without opening the terminal. `--help` lists the current command-line flags. `--no-mouse` disables terminal mouse reporting. Any nonempty `NO_COLOR` disables color; status text does not rely on color alone.
 
@@ -49,7 +49,7 @@ For source builds, run `make build brokers`, then use `./dist/systems-console`. 
 | `1`–`9` | Select Overview, Processes, Files, Services, Packages, Network, Identity, Capabilities, or Diagnostics. |
 | `Ctrl+H` | Open the target picker and close the active pane's work. The broker connection remains owned until switching or quitting. |
 | `Ctrl+K` | Open the view palette. Type a view name; use Up/Down or `Ctrl+P`/`Ctrl+N`, then Enter. Esc cancels. |
-| `?` | Open help. Any key returns. |
+| `?` | Open global and active-pane help. Esc returns. |
 | `Ctrl+C` | Quit, cancel owned work, and close the broker and SSH route. |
 | `q` | Quit when no pane or modal captures that key. |
 
@@ -59,7 +59,18 @@ Focused searches, detail modes that capture input, forms, authentication prompts
 
 Where a pane uses a table, Up/Down or `k`/`j` moves selection. Page Up/Page Down or `Ctrl+U`/`Ctrl+D` moves a page. Home/End or `g`/`G` moves to the first/last loaded row. Mouse wheel moves selection when enabled. A search or detail mode can give those keys a different local meaning.
 
-Selection follows native resource identity, not a changing row number. Search filters existing observations; it is not a remote query unless a view explicitly says otherwise.
+Selection follows native resource identity, not a changing row number. Search filters loaded facts; it does not query unseen remote records. Ordinary selected inspectors stay compact. Services and Packages expose supporting source, coverage, identity, and limitation text through explicit `d` diagnostics; other domains use on-demand technical detail.
+
+Compact status does not mean complete coverage:
+
+- **LIVE** describes current sampled observations, not an event-complete feed.
+- **PARTIAL** means known incomplete native visibility or clipped retention.
+- **STALE** means retained rows are not current.
+- **GAP** means continuity was lost; a fresh baseline cannot recreate missed events.
+- **COV?** means enumeration completeness was not reported.
+- File **MORE** and **EOF** describe a live iterator, not an atomic snapshot.
+
+Use explicit diagnostics or on-demand technical detail for supporting explanations, not the ordinary selected inspector. Unknown metrics use an unavailable marker rather than an invented measured zero. Native denials and unsupported providers remain distinct from empty success.
 
 ### Target picker and forms
 
@@ -76,15 +87,19 @@ The form supports one native filesystem root and one exact systemd/system unit w
 
 ### 1 · Overview
 
-Use Tab/Shift+Tab to cycle **Metrics**, **CPUs**, **Mounts**, and **Disks**. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles selected details, and `[`/`]` scrolls those details. Esc clears the loaded-row search; Enter finishes typing a search.
+Use Tab/Shift+Tab to cycle **Summary**, **CPUs**, **Mounts**, and **Disks**. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles technical detail and coverage, and `[`/`]` scrolls that detail. Esc clears the loaded-row search; Enter finishes typing a search.
 
 Metrics include the native hostname, OS/architecture, kernel, CPU count, memory, swap, load where supplied, boot time, and monotonic clock. CPU busy percentages come from counter differences and need two samples; load averages are not percentages. Mounts show native capacity observations, not file-browsing authority. Disk counters marked `Σ` are cumulative, not per-second rates.
 
 Some wire scalars do not distinguish unreported zero from measured zero. Read the interpretation and limitation text rather than treating every zero as a measurement. Native clock skew can also affect displayed age.
 
+Summary presents native host, CPU, memory, and load facts. The main workspace does not keep an explanatory glossary above every table; longer interpretation stays in on-demand technical detail.
+
 ### 2 · Processes
 
-The process view builds the whole committed forest, not just the current screen. Verified parent lifetime references form edges; missing or ambiguous parents remain roots. Cycles and incomplete identity are disclosed instead of inventing ancestry. A process's PID alone does not identify its lifetime.
+The process view builds the whole committed caller-scoped forest, not just the current screen. Verified parent lifetime references form edges; missing or ambiguous parents remain roots. Cycles and incomplete identity are disclosed instead of inventing ancestry. A process's PID alone does not identify its lifetime.
+
+At 80 × 24, the default is one dense forest table; Enter opens a full-width inspector. At 120 × 40, the selected inspector sits beside the forest. Columns prioritize PID and process name, then state, CPU/core, and RSS; smaller widths drop lower-priority columns. Total is known only for complete committed caller-scoped enumeration; loaded and shown counts remain separate. Moving selection never requests sensitive enrichment.
 
 | Key | Action |
 | --- | --- |
@@ -93,7 +108,7 @@ The process view builds the whole committed forest, not just the current screen.
 | Space | Fold/unfold a branch. |
 | `[` / `]` | Scroll selected detail. |
 | `r` | Resynchronize from a new baseline. |
-| Esc | Leave/clear search or close detail, depending on current focus. |
+| Esc | Clear an active filter first; otherwise close detail. |
 | `t` | Request a TERM confirmation, if separately authorized. |
 | `K` | Request a KILL confirmation, if separately authorized. |
 
@@ -107,20 +122,23 @@ Process actions require all of the following: `process_control: true`, an availa
 
 Files starts at the broker's **explicitly granted roots**, not a local file picker or an inferred remote home. A root permits names and metadata. File bytes need `read_content: true` on that root, and the broker must support the native read.
 
+At 80 × 24, the directory sits beside selected metadata or an explicitly opened preview. At 120 × 40, a Locations sidebar joins them. Below 68 pane columns, detail stacks when height permits or collapses in smaller space. Breadcrumbs and loaded counts retain MORE/EOF and stale/gap status. Backend root IDs, generations, and weak revisions are available through `i`, not permanent chrome.
+
 | Key | Action |
 | --- | --- |
-| Enter | Select a root, open a native directory, or preview a regular file. |
-| Backspace / `u` | Go to the native parent; never escape a granted root. |
+| Enter / Right / `l` | Select a root, open a native directory, or explicitly preview a regular file. |
+| Left / `h` / Backspace / `u` | Go to the native parent; never escape a granted root. |
 | `o` | Return to the root picker. |
 | `n` | Load the next native-order page. |
 | `r` | Rediscover roots in the picker, or explicitly restart the directory at page one. |
 | `[` / `]`, Alt+Left / Alt+Right | Move through bounded target history. This reopens targets, not cached cursors. |
 | `/` | Filter **loaded names only**. Enter accepts; Esc restores the previous filter; `Ctrl+U` clears typing. |
+| `i` | Toggle metadata and coverage detail. |
 | `x` | Toggle the current preview between escaped text and hex. |
 | `<` / `>` | Request the preceding/following bounded file range. |
 | `Ctrl+Up` / `Ctrl+Down` | Scroll within the current preview. |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Scroll a page within the current preview. |
-| Esc | Close the preview or leave the current local mode. |
+| Esc | Close explicit detail first, then leave preview/filter/root-return state as applicable. |
 
 Names remain lossless native components: POSIX bytes or Windows UTF-16LE. Escaped display text never becomes a lookup path. Links and Windows reparse points are shown but not traversed. Devices, sockets, FIFOs, and other special objects do not become file previews.
 
@@ -134,16 +152,20 @@ Directory EOF means a live iterator reached its end. Concurrent changes can caus
 
 This view observes native services, not shell-command output. Linux lists loaded system-manager `.service` units over systemd D-Bus. Unloaded unit files and user managers are excluded. Windows source supports readable local SCM services, excluding drivers; control remains unsupported there. Darwin has no supported native service-enumeration provider.
 
+The compact Unit/State/Substate/PID table stays visible with its selected inspector: beside it at 120 × 40, or in a bottom drawer at 80 × 24. The toolbar shows source, counts, age, and relevant LIVE/STALE/PARTIAL/GAP status. Longer source/coverage explanations require explicit `d` diagnostics.
+
 | Key | Action |
 | --- | --- |
 | `/` | Filter received loaded-unit observations. Enter or Esc ends typing. |
 | Enter | Inspect the exact selected native unit and its explicit action grants. |
+| Tab | Focus/unfocus the detailed inspector without a remote read. |
+| `d` | Toggle separate diagnostics for coverage, source, limitations, manager generation, and full last-operation evidence; no remote read. |
 | `R`, `Ctrl+R`, F5 | Refresh observations. |
 | `s` / `x` | Request start / stop. |
 | `r` / `l` | Request restart / unit reload. **Lowercase `r` is not refresh.** |
-| Esc | Leave details or cancel confirmation. |
+| Esc | Return to the list and invalidate inspection, or cancel confirmation. |
 
-Detail mode uses Up/Down and Page Up/Page Down for scrolling. A displayed main PID never authorizes process control.
+Navigation keys select rows or scroll the focused inspector. Ordinary detail contains compact unit facts: verified state after explicit inspection, load/PID, manager/scope, observed dependency counts, description, and granted actions. It does not duplicate state/PID or permanent explanation. `d` reveals supporting diagnostics without granting new authority. A displayed main PID never authorizes process control.
 
 The action workflow is deliberate:
 
@@ -161,13 +183,16 @@ Broker policy and native systemd permission are both required. The result distin
 
 Packages reads the Linux dpkg status database offline. It does not call `apt`, `dpkg`, or another package-manager executable, query repositories, refresh indexes, or perform transactions.
 
+A count/status strip sits above the Package/Version/Arch/State table. Wide pane bodies (at least 110 columns) show a selected sidebar automatically; at 80 × 24, Enter opens a full-width detail drawer. Ordinary selected detail contains name, version, architecture, native state, and relevant non-default desired/error state—not metadata prose. Only an already-loaded description can appear. READING/PARTIAL/STALE states stay visible.
+
 - `/` searches loaded name, version, architecture, installation state, provider, scope, native ID, selection/error state, and state class.
-- Enter opens selected detail. Esc or Enter returns from detail; Esc in the list clears the filter.
+- Enter opens compact selected detail, or focuses the wide inspector. Esc, Enter, or `q` closes it; Esc in the list clears the filter.
 - `r` explicitly rereads the native database, including from detail mode.
-- Up/Down and Page Up/Page Down scroll detail when it is open.
+- `d` toggles a separate full-width Diagnostics drawer at either size, exposing provider, native identity/revision, coverage, age, errors, and limitations without a new read. Esc, Enter, or `q` closes it.
+- Detail uses Up/Down or `j`/`k`, Page Up/Page Down or `Ctrl+U`/`Ctrl+D`, and Home/End.
 - Enter accepts search typing; Esc restores the previous query; `Ctrl+U` clears typing.
 
-Provider is `dpkg`; normal scope is `system`; default database is `/var/lib/dpkg/status`. The console follows bounded list continuations and retains at most 65,536 entries, 256 pages, and 8 MiB of encoded inventory. It does not start a package watch or request descriptions. It keeps provider-qualified native identity, observation age, coverage, limitations, and weak revision information. A provider or revision change while paging becomes an explicit partial read, not a silently coherent replacement.
+Provider is `dpkg`; normal scope is `system`; default database is `/var/lib/dpkg/status`. The console follows bounded list continuations and retains at most 65,536 entries, 256 pages, and 8 MiB of encoded inventory. It does not start a package watch or request descriptions. Explicit diagnostics retain provider-qualified native identity, observation age, coverage, limitations, and weak revision information. A provider or revision change while paging becomes an explicit partial read, not a silently coherent replacement.
 
 Preserve versions such as `2:1.4.0-3ubuntu2` and multiarch rows separately. Residual `config-files`, broken installation states, held selections, and native error flags are not all “installed.” The status file excludes pending update fragments, other databases, containers, unmanaged software, and payload contents. This is not an SBOM, vulnerability report, integrity check, upgrade advisor, or proof of whole-host software coverage.
 
@@ -175,13 +200,13 @@ A missing dpkg database or another default platform reports unsupported. There i
 
 ### 6 · Network
 
-Tab/Shift+Tab cycles **Interfaces**, **Routes**, **Neighbors**, and **Sockets**. `/`, `r`/`Ctrl+R`, Enter, Esc, and `[`/`]` behave as in Overview.
+Tab/Shift+Tab cycles **Interfaces**, **Routes**, **Neighbors**, and **Sockets**. `/`, `r`/`Ctrl+R`, Enter, Esc, and `[`/`]` behave as in Overview. Framed tables keep optional technical detail below at 80 × 24 or beside the list at 120 × 40.
 
 Native sources include Linux netlink/SOCK_DIAG, Darwin routing/sysctl and accessible libproc socket data, and Windows IP Helper/socket tables. Actual capability and coverage govern what appears. Administrative interface state is not proof of connectivity. Cumulative counters are not rates; socket ownership and namespace visibility can be incomplete. Polling may miss short-lived sockets. This pane does not capture packets, change routes, run reachability probes, or claim that an empty socket table proves no connections exist.
 
 ### 7 · Identity
 
-Tab/Shift+Tab cycles **Users**, **Groups**, and **Effective context**. The shared observation keys apply.
+Tab/Shift+Tab cycles **Users**, **Groups**, and **Context**. The shared observation keys and optional technical-detail splits apply.
 
 These are bounded local-account and effective-credential observations, not a directory-wide identity audit. Native providers use local Linux account sources, Darwin account/credential interfaces, and Windows SID/token and account APIs. Effective context describes the broker's current identity and accessible groups; it is not an elevation promise. No password hashes or authentication secrets belong in these rows.
 
@@ -193,11 +218,11 @@ Compiled support is not runtime availability. A probe can be unavailable because
 
 ### 9 · Diagnostics
 
-Tab/Shift+Tab cycles **Health**, **History**, and **Trace access**. The shared observation keys apply.
+Tab/Shift+Tab cycles **Health**, **History**, and **Trace**. The shared observation keys apply.
 
 - **Health** reports broker runtime/collection facts such as goroutines, heap, allocations, GC, and available native RSS. It is not a health check for every application on the host.
 - **History** reads broker-retained **diagnostic batches**, not process/file/service action history or a system audit log. Open Health first to obtain a committed, source-qualified token. The console requests retained history without starting collection, from the beginning of that source, and loads at most 128 batches or 1 MiB. An evicted baseline or real resynchronization requirement is shown rather than skipped. History is bounded, in memory, and lost with the broker session.
-- **Trace access** shows tracing capability information only. The console's profiles contain **no explicit tracing policy**, so it does not request lifecycle events or activate eBPF, Endpoint Security, or ETW. A capability is not operator consent. No events are fabricated when access is unavailable.
+- **Trace** is capability inventory only. The console's profiles contain **no explicit tracing grant**, so it does not request lifecycle events or activate eBPF, Endpoint Security, or ETW. A capability is not operator consent. No events are fabricated when access is unavailable.
 
 ## Profiles and separate grants
 
