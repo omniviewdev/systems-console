@@ -1,0 +1,61 @@
+name: Build offline release bundles
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Immutable release label, for example v0.1.0 (assets are unsigned)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOPRIVATE: github.com/omniviewdev/*
+      GIT_TERMINAL_PROMPT: '0'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Configure explicit readonly private dependency access
+        env:
+          SYSTEMS_BROKER_READ_TOKEN: ${{ secrets.SYSTEMS_BROKER_READ_TOKEN }}
+        run: python3 scripts/ci-auth.py install
+      - name: Populate pinned dependency cache
+        run: go mod download
+      - name: Check console before packaging
+        run: make check
+      - name: Build six consoles and six real pinned brokers
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: python3 scripts/package.py release --version "$RELEASE_VERSION"
+      - name: Retain unsigned offline bundles and checksum integrity records
+        uses: actions/upload-artifact@v4
+        with:
+          name: systems-console-offline-unsigned
+          path: |
+            dist/systems-console_*.tar.gz
+            dist/systems-console_*.zip
+            dist/systems-console_*_SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+      - name: Remove runner credentials
+        if: always()
+        run: python3 scripts/ci-auth.py remove

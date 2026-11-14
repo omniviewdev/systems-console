@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="208" viewBox="0 0 256 208" fill="none" role="img" aria-labelledby="title description">
+  <title id="title">Systems Console</title>
+  <desc id="description">An original little terminal lookout, with a mint prompt, warm signal light, and three connected system nodes.</desc>
+  <defs>
+    <linearGradient id="case" x1="62" y1="49" x2="202" y2="167" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#293D56" />
+      <stop offset="1" stop-color="#152237" />
+    </linearGradient>
+    <linearGradient id="screen" x1="79" y1="67" x2="173" y2="137" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#142C3D" />
+      <stop offset="1" stop-color="#101B2B" />
+    </linearGradient>
+  </defs>
+  <path d="M43 91H24V145H52M207 87H232V127H213M128 48V28H172" stroke="#7893A5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="24" cy="82" r="9" fill="#101B2B" stroke="#79D9C3" stroke-width="3" />
+  <circle cx="232" cy="136" r="9" fill="#101B2B" stroke="#79D9C3" stroke-width="3" />
+  <circle cx="181" cy="28" r="9" fill="#F2BE70" />
+  <circle cx="181" cy="28" r="3" fill="#152237" />
+  <path d="M82 159L73 178M174 159L183 178" stroke="#7893A5" stroke-width="8" stroke-linecap="round" />
+  <path d="M63 181H88M168 181H193" stroke="#293D56" stroke-width="8" stroke-linecap="round" />
+  <rect x="44" y="49" width="168" height="113" rx="25" fill="url(#case)" stroke="#7893A5" stroke-width="3" />
+  <rect x="59" y="64" width="138" height="82" rx="13" fill="url(#screen)" stroke="#3F6071" stroke-width="2" />
+  <path d="M78 82L96 98L78 114" stroke="#79D9C3" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M113 115H141" stroke="#79D9C3" stroke-width="7" stroke-linecap="round" />
+  <path d="M156 88H166M174 88H179" stroke="#7893A5" stroke-width="3" stroke-linecap="round" />
+  <path d="M156 99H179M163 110H179" stroke="#3F6071" stroke-width="3" stroke-linecap="round" />
+  <circle cx="187" cy="152" r="3" fill="#F2BE70" />
+  <path d="M111 154H145" stroke="#7893A5" stroke-width="3" stroke-linecap="round" />
+  <path d="M49 36L52 29M35 47L28 45M209 171L216 175" stroke="#F2BE70" stroke-width="3" stroke-linecap="round" />
+</svg>

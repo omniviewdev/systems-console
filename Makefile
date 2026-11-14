@@ -1,35 +1,53 @@
-SHELL := /bin/sh
+SHELL := /bin/bash
 export GOWORK := off
 export GOTOOLCHAIN := local
 
 GO ?= go
+PYTHON ?= python3
+export GO
 GOLANGCI_VERSION := v2.15.0
-GOLANGCI := .tools/golangci-lint
+GOLANGCI := .tools/golangci-lint-$(GOLANGCI_VERSION)$(if $(filter Windows_NT,$(OS)),.exe)
+VERSION ?= dev
 
-.PHONY: build test lint fmt fmt-check check tools clean
+.PHONY: build brokers bundle release test packaging-test lint fmt fmt-check check tools demo clean
 
 build:
-	$(GO) build -trimpath -o dist/systems-console ./cmd/systems-console
+	$(PYTHON) scripts/package.py build
+
+brokers:
+	$(PYTHON) scripts/package.py brokers
+
+bundle:
+	$(PYTHON) scripts/package.py bundle --version "$(VERSION)"
+
+release:
+	$(PYTHON) scripts/package.py release --version "$(VERSION)"
 
 test:
-	$(GO) test -race ./...
+	$(GO) test -mod=readonly -race -count=1 ./...
+
+packaging-test:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s scripts -p 'test_*.py'
 
 lint: $(GOLANGCI)
-	$(GOLANGCI) run ./...
+	$(GOLANGCI) run --timeout=10m ./...
 
 fmt: $(GOLANGCI)
-	$(GOLANGCI) fmt
+	$(GOLANGCI) fmt ./...
 
 fmt-check: $(GOLANGCI)
-	$(GOLANGCI) fmt --diff
+	@set -euo pipefail; diff=$$($(GOLANGCI) fmt --diff ./...); \
+	[[ -z "$$diff" ]] || { printf 'Files need golangci-lint fmt:\n%s\n' "$$diff" >&2; exit 1; }
 
-check: fmt-check lint test build
+check: fmt-check lint test packaging-test build
 
 tools: $(GOLANGCI)
 
 $(GOLANGCI):
-	mkdir -p .tools
-	GOBIN="$(CURDIR)/.tools" $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+	bash scripts/tools.sh lint
+
+demo:
+	DEMO_TAPE="$(DEMO_TAPE)" bash scripts/demo.sh
 
 clean:
-	rm -rf dist
+	$(PYTHON) scripts/package.py clean

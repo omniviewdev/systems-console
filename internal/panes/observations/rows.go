@@ -1,0 +1,491 @@
+package observations
+
+import (
+	"strconv"
+	"strings"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/omniviewdev/systems-console/internal/ui"
+)
+
+type rowMode uint8
+
+const (
+	hostRows rowMode = iota
+	cpuRows
+	mountRows
+	diskRows
+	interfaceRows
+	routeRows
+	neighborRows
+	socketRows
+	identityRows
+	capabilityRows
+	schemaRows
+	metadataRows
+	diagnosticRows
+	historyRows
+	traceAccessRows
+)
+
+// Native identity is not a changing table index. Length-qualified components
+// prevent a native ID containing separators from aliasing a different row.
+type rowKey struct{ probe, resource, child string }
+
+func (key *rowKey) encode() string {
+	return keyPart(key.probe) + keyPart(key.resource) + keyPart(key.child)
+}
+
+func keyPart(value string) string { return strconv.Itoa(len(value)) + ":" + value }
+
+type observationRow struct {
+	record   *v1.Record
+	cpu      *v1.CPU
+	field    protoreflect.FieldDescriptor
+	batch    *v1.Batch
+	key      rowKey
+	identity string
+	metric   string
+	path     string
+	mode     rowMode
+}
+
+type observationRows struct {
+	context *v1.Batch
+	rates   map[uint32]float64
+	items   []observationRow
+	visible []int
+}
+
+func (rows *observationRows) Len() int { return len(rows.visible) }
+
+func (rows *observationRows) Key(index int) string { return rows.at(index).identity }
+
+func (rows *observationRows) at(index int) *observationRow { return &rows.items[rows.visible[index]] }
+
+func (rows *observationRows) Cells(index int, cells []string) {
+	row := rows.at(index)
+	switch row.mode {
+	case hostRows:
+		hostCells(row, rows.rates, cells)
+	case cpuRows:
+		cpuCells(row, rows.rates, cells)
+	case mountRows:
+		mountCells(row.record.GetFilesystem(), cells)
+	case diskRows:
+		diskCells(row.record.GetDisk(), cells)
+	case interfaceRows:
+		interfaceCells(row.record.GetInterface(), cells)
+	case routeRows:
+		routeCells(row.record.GetRoute(), cells)
+	case neighborRows:
+		neighborCells(row.record.GetNeighbor(), cells)
+	case socketRows:
+		socketCells(row.record.GetSocket(), cells)
+	case identityRows:
+		identityCells(row, cells)
+	case capabilityRows, traceAccessRows:
+		capabilityCells(row.record.GetCapability(), cells)
+	case schemaRows:
+		schemaCells(row, cells)
+	case metadataRows:
+		metadataCells(row, rows.context, cells)
+	case diagnosticRows:
+		diagnosticCells(row.metric, row.record.GetDiagnostics(), cells)
+	case historyRows:
+		historyCells(row.batch, cells)
+	}
+}
+
+const (
+	metricLabelWidth     = 22
+	metricValueWidth     = 26
+	cpuLabelWidth        = 10
+	cpuRateWidth         = 12
+	cpuCounterWidth      = 16
+	mountTypeWidth       = 10
+	byteCounterWidth     = 13
+	mountModeWidth       = 6
+	diskByteWidth        = 14
+	operationCountWidth  = 12
+	interfaceNameWidth   = 18
+	linkStateWidth       = 7
+	routeGatewayWidth    = 24
+	interfaceIndexWidth  = 7
+	routeTableWidth      = 8
+	routePriorityWidth   = 10
+	hardwareAddressWidth = 20
+	neighborStateWidth   = 16
+	protocolWidth        = 7
+	socketStateWidth     = 13
+	socketOwnershipWidth = 19
+	identityIDWidth      = 16
+	identityKindWidth    = 12
+	membershipCountWidth = 10
+	probeIDWidth         = 24
+	availabilityWidth    = 22
+	wireTypeWidth        = 18
+	fieldPresenceWidth   = 28
+	historySequenceWidth = 12
+	historyKindWidth     = 18
+	historyRecordsWidth  = 9
+	historyLossWidth     = 10
+)
+
+func columns(mode rowMode) []ui.Column {
+	switch mode {
+	case hostRows, diagnosticRows, metadataRows:
+		return []ui.Column{
+			{Title: "Observation", Width: metricLabelWidth},
+			{Title: "Value", Width: metricValueWidth},
+			{Title: "Meaning", Width: 0},
+		}
+	case cpuRows:
+		return []ui.Column{
+			{Title: "CPU", Width: cpuLabelWidth},
+			{Title: "Busy Δ", Width: cpuRateWidth},
+			{Title: "User Σ", Width: cpuCounterWidth},
+			{Title: "System Σ", Width: cpuCounterWidth},
+			{Title: "Idle Σ", Width: 0},
+		}
+	case mountRows:
+		return []ui.Column{
+			{Title: "Mount", Width: 0},
+			{Title: "Type", Width: mountTypeWidth},
+			{Title: "Total", Width: byteCounterWidth},
+			{Title: "Avail", Width: byteCounterWidth},
+			{Title: "Mode", Width: mountModeWidth},
+		}
+	case diskRows:
+		return []ui.Column{
+			{Title: "Device", Width: 0},
+			{Title: "Read Σ", Width: diskByteWidth},
+			{Title: "Write Σ", Width: diskByteWidth},
+			{Title: "Reads Σ", Width: operationCountWidth},
+			{Title: "Writes Σ", Width: operationCountWidth},
+		}
+	case interfaceRows:
+		return []ui.Column{
+			{Title: "Interface", Width: interfaceNameWidth},
+			{Title: stateLabel, Width: linkStateWidth},
+			{Title: "Addresses", Width: 0},
+			{Title: "RX Σ", Width: byteCounterWidth},
+			{Title: "TX Σ", Width: byteCounterWidth},
+		}
+	case routeRows:
+		return []ui.Column{
+			{Title: "Destination", Width: 0},
+			{Title: "Gateway", Width: routeGatewayWidth},
+			{Title: "If #", Width: interfaceIndexWidth},
+			{Title: "Table", Width: routeTableWidth},
+			{Title: "Priority", Width: routePriorityWidth},
+		}
+	case neighborRows:
+		return []ui.Column{
+			{Title: "Address", Width: 0},
+			{Title: "Link address", Width: hardwareAddressWidth},
+			{Title: "If #", Width: interfaceIndexWidth},
+			{Title: stateLabel, Width: neighborStateWidth},
+		}
+	case socketRows:
+		return []ui.Column{
+			{Title: "Proto", Width: protocolWidth},
+			{Title: "Local", Width: 0},
+			{Title: "Peer", Width: 0},
+			{Title: stateLabel, Width: socketStateWidth},
+			{Title: "Ownership", Width: socketOwnershipWidth},
+		}
+	case identityRows:
+		return []ui.Column{
+			{Title: "Account / context", Width: 0},
+			{Title: "User ID", Width: identityIDWidth},
+			{Title: "Group ID", Width: identityIDWidth},
+			{Title: "Kind", Width: identityKindWidth},
+			{Title: "Members", Width: membershipCountWidth},
+		}
+	case capabilityRows, traceAccessRows:
+		return []ui.Column{
+			{Title: "Probe", Width: probeIDWidth},
+			{Title: "Availability", Width: availabilityWidth},
+			{Title: "Reason / facility", Width: 0},
+		}
+	case schemaRows:
+		return []ui.Column{
+			{Title: "Typed field", Width: 0},
+			{Title: "Wire type", Width: wireTypeWidth},
+			{Title: "Presence", Width: fieldPresenceWidth},
+		}
+	case historyRows:
+		return []ui.Column{
+			{Title: sequenceLabel, Width: historySequenceWidth},
+			{Title: "Native batch", Width: historyKindWidth},
+			{Title: "Records", Width: historyRecordsWidth},
+			{Title: "Loss", Width: historyLossWidth},
+			{Title: observedLabel, Width: 0},
+		}
+	}
+	return nil
+}
+
+func (model *Model) rebuild(records []*v1.Record) {
+	mode := model.current().mode
+	items := make([]observationRow, 0, len(records))
+	for _, record := range records {
+		if !matchesPayload(mode, record) {
+			continue
+		}
+		key := rowKey{probe: model.current().probe, resource: record.GetId()}
+		base := observationRow{key: key, mode: mode, record: record}
+		switch mode {
+		case hostRows:
+			items = appendMetricRows(items, &base, hostMetrics())
+		case diagnosticRows:
+			items = appendMetricRows(items, &base, diagnosticMetrics())
+		case cpuRows:
+			for _, cpu := range record.GetHost().GetCpus() {
+				if cpu == nil {
+					continue
+				}
+				row := base
+				row.cpu = cpu
+				row.key.child = strconv.FormatUint(uint64(cpu.GetIndex()), 10)
+				items = append(items, row)
+			}
+		case schemaRows:
+			if record.GetCapability().GetDescriptor_().GetId() == model.schemaProbe {
+				items = appendSchemaRows(items, &base, payloadDescriptor(model.schemaProbe), "", 0)
+			}
+		case metadataRows, historyRows:
+			// Metadata comes from the envelope, not a synthetic native record.
+		case traceAccessRows:
+			if record.GetCapability().GetDescriptor_().GetDomain() == "tracing" {
+				items = append(items, base)
+			}
+		case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows:
+			items = append(items, base)
+		}
+	}
+	if mode == metadataRows {
+		base := observationRow{key: rowKey{probe: probeCapabilities, resource: "envelope"}, mode: mode}
+		items = appendMetricRows(items, &base, metadataMetrics())
+	}
+	model.rows = observationRows{items: items, context: model.metadata, rates: model.cpuRates}
+	model.filter()
+}
+
+func appendMetricRows(rows []observationRow, base *observationRow, metrics []string) []observationRow {
+	for _, metric := range metrics {
+		row := *base
+		row.metric, row.key.child = metric, metric
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func matchesPayload(mode rowMode, record *v1.Record) bool {
+	if record == nil {
+		return false
+	}
+	switch mode {
+	case hostRows, cpuRows:
+		return record.GetHost() != nil
+	case mountRows:
+		return record.GetFilesystem() != nil
+	case diskRows:
+		return record.GetDisk() != nil
+	case interfaceRows:
+		return record.GetInterface() != nil
+	case routeRows:
+		return record.GetRoute() != nil
+	case neighborRows:
+		return record.GetNeighbor() != nil
+	case socketRows:
+		return record.GetSocket() != nil
+	case identityRows:
+		return record.GetIdentity() != nil
+	case capabilityRows, schemaRows, metadataRows, traceAccessRows:
+		return record.GetCapability() != nil
+	case diagnosticRows:
+		return record.GetDiagnostics() != nil
+	case historyRows:
+		return false
+	}
+	return false
+}
+
+func (model *Model) filter() {
+	rows := &model.rows
+	rows.visible = rows.visible[:0]
+	query := strings.ToLower(model.query)
+	for index := range rows.items {
+		row := &rows.items[index]
+		if row.identity == "" {
+			row.identity = row.key.encode()
+		}
+		if query == "" || row.matches(query) {
+			rows.visible = append(rows.visible, index)
+		}
+	}
+	model.table.Sync(rows)
+}
+
+func (row *observationRow) matches(query string) bool {
+	if contains(query, row.metric, row.path, row.key.resource) {
+		return true
+	}
+	if row.batch != nil {
+		return contains(query, row.batch.GetKind().String(), row.batch.GetSyncState().String(),
+			strconv.FormatUint(row.batch.GetSequence(), 10))
+	}
+	if row.record == nil {
+		return false
+	}
+	if value := row.record.GetIdentity(); value != nil {
+		return contains(query, value.GetName(), value.GetDisplayName(), value.GetUserId(), value.GetGroupId(),
+			value.GetEffectiveUserId(), value.GetHome(), value.GetSource()) || containsList(query, value.GetMemberIds())
+	}
+	if value := row.record.GetCapability(); value != nil {
+		return contains(query, value.GetDescriptor_().GetId(), value.GetDescriptor_().GetDescription(),
+			value.GetReason(), value.GetSource(), value.GetStatus().String())
+	}
+	return row.matchesNative(query)
+}
+
+func (row *observationRow) matchesNative(query string) bool {
+	record := row.record
+	if value := record.GetInterface(); value != nil {
+		return contains(query, value.GetName(), value.GetHardwareAddress(), value.GetNamespace()) ||
+			containsList(query, value.GetAddresses())
+	}
+	if value := record.GetRoute(); value != nil {
+		return contains(query, value.GetDestination(), value.GetGateway(), value.GetFamily(), value.GetNamespace())
+	}
+	if value := record.GetNeighbor(); value != nil {
+		return contains(query, value.GetAddress(), value.GetHardwareAddress(), value.GetState(), value.GetNamespace())
+	}
+	if value := record.GetSocket(); value != nil {
+		if contains(query, value.GetProtocol(), value.GetFamily(), value.GetLocalAddress(), value.GetRemoteAddress(),
+			value.GetState(), strconv.FormatUint(uint64(value.GetLocalPort()), 10),
+			strconv.FormatUint(uint64(value.GetRemotePort()), 10)) {
+			return true
+		}
+		for _, owner := range value.GetOwners() {
+			if contains(query, strconv.FormatUint(uint64(owner.GetPid()), 10)) {
+				return true
+			}
+		}
+	}
+	if value := record.GetFilesystem(); value != nil {
+		return contains(query, value.GetDevice(), value.GetMount(), value.GetType())
+	}
+	if value := record.GetDisk(); value != nil {
+		return contains(query, value.GetName())
+	}
+	if value := record.GetHost(); value != nil {
+		return contains(query, value.GetHostname(), value.GetOs(), value.GetArch(), value.GetKernel())
+	}
+	return false
+}
+
+func contains(query string, values ...string) bool {
+	for _, value := range values {
+		if strings.Contains(strings.ToLower(value), query) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsList(query string, values []string) bool {
+	for _, value := range values {
+		if contains(query, value) {
+			return true
+		}
+	}
+	return false
+}
+
+func (model *Model) selected() *observationRow {
+	if model.rows.Len() == 0 {
+		return nil
+	}
+	return model.rows.at(model.table.Index())
+}
+
+func payloadDescriptor(probe string) protoreflect.MessageDescriptor {
+	name := payloadName(probe)
+	if name == "InstalledPackage" {
+		return v1.File_broker_v1_packages_proto.Messages().ByName(name)
+	}
+	if name == "FilesystemResult" {
+		return v1.File_broker_v1_filesystem_proto.Messages().ByName(name)
+	}
+	if name == "ServiceControlResult" {
+		return v1.File_broker_v1_service_control_proto.Messages().ByName(name)
+	}
+	return v1.File_api_proto_broker_v1_broker_proto.Messages().ByName(name)
+}
+
+func payloadName(probe string) protoreflect.Name {
+	switch probe {
+	case probeHostMetrics:
+		return hostLabel
+	case probeHostFilesystems:
+		return "Filesystem"
+	case probeHostDisks:
+		return "Disk"
+	case probeNetworkInterfaces:
+		return "Interface"
+	case probeNetworkRoutes:
+		return "Route"
+	case probeNetworkNeighbors:
+		return "Neighbor"
+	case probeNetworkSockets:
+		return "Socket"
+	case probeIdentityUsers, probeIdentityGroups, probeIdentityCurrent:
+		return "Identity"
+	case probeCapabilities:
+		return "Capability"
+	case probeDiagnostics:
+		return "Diagnostics"
+	case "processes":
+		return "Process"
+	case "process.control":
+		return "Action"
+	case "process.lifecycle", "network.lifecycle":
+		return "Trace"
+	case "services":
+		return "Service"
+	case "packages":
+		return "InstalledPackage"
+	case "filesystem":
+		return "FilesystemResult"
+	case "service.control":
+		return "ServiceControlResult"
+	}
+	return ""
+}
+
+const maxSchemaDepth = 2
+
+func appendSchemaRows(
+	rows []observationRow, base *observationRow, descriptor protoreflect.MessageDescriptor, prefix string, depth int,
+) []observationRow {
+	if descriptor == nil || depth > maxSchemaDepth {
+		return rows
+	}
+	fields := descriptor.Fields()
+	for index := range fields.Len() {
+		field := fields.Get(index)
+		row := *base
+		row.field, row.path = field, prefix+string(field.Name())
+		row.key.child = row.path
+		rows = append(rows, row)
+		if field.Kind() == protoreflect.MessageKind {
+			rows = appendSchemaRows(rows, base, field.Message(), row.path+".", depth+1)
+		}
+	}
+	return rows
+}

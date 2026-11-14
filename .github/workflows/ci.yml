@@ -1,0 +1,60 @@
+name: Console CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      GOPRIVATE: github.com/omniviewdev/*
+      GIT_TERMINAL_PROMPT: '0'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Configure explicit readonly private dependency access
+        env:
+          SYSTEMS_BROKER_READ_TOKEN: ${{ secrets.SYSTEMS_BROKER_READ_TOKEN }}
+        run: python3 scripts/ci-auth.py install
+      - name: Populate pinned dependency cache
+        run: go mod download
+      - name: Install golden-baseline lint tool
+        run: bash scripts/tools.sh lint
+      - name: Require clean formatting
+        run: make fmt-check
+      - name: Run unchanged golden lint baseline
+        run: make lint
+      - name: Test with race detector
+        run: make test packaging-test
+      - name: Build native console
+        run: make build
+      - name: Remove runner credentials
+        if: always()
+        run: python3 scripts/ci-auth.py remove

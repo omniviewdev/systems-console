@@ -1,0 +1,431 @@
+# Using Systems Console
+
+Systems Console inspects a local machine or an SSH target through a session-owned Systems Broker. Start with observation, check the target and coverage, and grant additional authority only when needed.
+
+This guide describes the current controls and source contracts. It is not a claim that every platform or workflow has passed native acceptance. See [platforms and native providers](#platforms-and-native-providers) for that distinction.
+
+## Contents
+
+- [Start a session](#start-a-session)
+- [Navigation and focus](#navigation-and-focus)
+- [The nine views](#the-nine-views)
+- [Profiles and separate grants](#profiles-and-separate-grants)
+- [SSH authentication and trust](#ssh-authentication-and-trust)
+- [Platforms and native providers](#platforms-and-native-providers)
+- [Freshness, loss, and resource limits](#freshness-loss-and-resource-limits)
+- [Troubleshooting safely](#troubleshooting-safely)
+
+## Start a session
+
+Keep the trusted bundle's `brokers/` directory beside the console. A local connection launches a real native broker child; an SSH connection selects and transfers a broker from the local manifest. Neither mode downloads or compiles missing artifacts at runtime.
+
+```sh
+# Local observation, with no extra grants.
+./systems-console --local
+
+# Open the target picker.
+./systems-console
+
+# Select a saved profile ID/name or supported literal SSH alias.
+./systems-console --connect lab
+
+# Use an explicit private profile document and SSH config.
+./systems-console --config /absolute/private/config.json \
+  --ssh-config /absolute/private/ssh_config
+```
+
+On Windows, use `systems-console.exe` and native paths. Run in an interactive terminal. An 80-column, 24-row terminal is a useful starting point; enlarge it for details. The root frame refuses normal interaction below 60 × 18, and individual panes can require more space. Files needs at least 64 × 17 **inside** the root frame. Narrow panes show a size warning rather than silently omitting their safety context.
+
+`--version` prints embedded build information without opening the terminal. `--help` lists the current command-line flags. `--no-mouse` disables terminal mouse reporting. Any nonempty `NO_COLOR` disables color; status text does not rely on color alone.
+
+For source builds, run `make build brokers`, then use `./dist/systems-console`. The complete [packaging guide](packaging.md) covers private dependency access, offline caches, artifact relocation, release bundles, and checksum limitations.
+
+## Navigation and focus
+
+### Root controls
+
+| Key | Action |
+| --- | --- |
+| `1`–`9` | Select Overview, Processes, Files, Services, Packages, Network, Identity, Capabilities, or Diagnostics. |
+| `Ctrl+H` | Open the target picker and close the active pane's work. The broker connection remains owned until switching or quitting. |
+| `Ctrl+K` | Open the view palette. Type a view name; use Up/Down or `Ctrl+P`/`Ctrl+N`, then Enter. Esc cancels. |
+| `?` | Open help. Any key returns. |
+| `Ctrl+C` | Quit, cancel owned work, and close the broker and SSH route. |
+| `q` | Quit when no pane or modal captures that key. |
+
+Focused searches, detail modes that capture input, forms, authentication prompts, and confirmations receive keys before global pane navigation. If a shortcut seems inactive, leave that mode with Esc first. `Ctrl+C` remains global. Typing `q` into a search does not quit.
+
+### Shared table controls
+
+Where a pane uses a table, Up/Down or `k`/`j` moves selection. Page Up/Page Down or `Ctrl+U`/`Ctrl+D` moves a page. Home/End or `g`/`G` moves to the first/last loaded row. Mouse wheel moves selection when enabled. A search or detail mode can give those keys a different local meaning.
+
+Selection follows native resource identity, not a changing row number. Search filters existing observations; it is not a remote query unless a view explicitly says otherwise.
+
+### Target picker and forms
+
+- **Enter:** connect to the selected saved profile or SSH alias.
+- **`a`:** add an SSH or local target.
+- **`r`:** rescan the static SSH configuration. This does not probe host connectivity.
+- **Esc:** cancel a pending connection, or return to the current connection when one exists.
+
+The add-target form uses Tab/Shift+Tab, Up/Down, or Enter to move between fields. `Ctrl+S` saves; Enter on the last field also saves. Esc cancels. The form starts with file-content and process-control permissions set to `no`.
+
+The form supports one native filesystem root and one exact systemd/system unit with explicit actions. Use the profile document for multiple roots, multiple units, certificates, trust files, or other supported connection fields. Saving stores paths and policy, not private-key contents or authentication secrets. Existing private-directory requirements still apply.
+
+## The nine views
+
+### 1 · Overview
+
+Use Tab/Shift+Tab to cycle **Metrics**, **CPUs**, **Mounts**, and **Disks**. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles selected details, and `[`/`]` scrolls those details. Esc clears the loaded-row search; Enter finishes typing a search.
+
+Metrics include the native hostname, OS/architecture, kernel, CPU count, memory, swap, load where supplied, boot time, and monotonic clock. CPU busy percentages come from counter differences and need two samples; load averages are not percentages. Mounts show native capacity observations, not file-browsing authority. Disk counters marked `Σ` are cumulative, not per-second rates.
+
+Some wire scalars do not distinguish unreported zero from measured zero. Read the interpretation and limitation text rather than treating every zero as a measurement. Native clock skew can also affect displayed age.
+
+### 2 · Processes
+
+The process view builds the whole committed forest, not just the current screen. Verified parent lifetime references form edges; missing or ambiguous parents remain roots. Cycles and incomplete identity are disclosed instead of inventing ancestry. A process's PID alone does not identify its lifetime.
+
+| Key | Action |
+| --- | --- |
+| `/` | Search name, PID, user ID, or state. Matches keep their verified ancestors visible and reveal matching collapsed paths. |
+| Enter | Request or reload explicit detail for the selected lifetime. |
+| Space | Fold/unfold a branch. |
+| `[` / `]` | Scroll selected detail. |
+| `r` | Resynchronize from a new baseline. |
+| Esc | Leave/clear search or close detail, depending on current focus. |
+| `t` | Request a TERM confirmation, if separately authorized. |
+| `K` | Request a KILL confirmation, if separately authorized. |
+
+Enter in search mode keeps the filter and stops typing; Esc clears it. The table formats visible rows, while collapse and selection track stable process identities.
+
+Selected detail explicitly asks for executable, arguments, cgroup, and cumulative read/write bytes. It does not collect environment variables. The preview is bounded, and inaccessible fields remain unavailable. Arguments can contain secrets despite terminal escaping; inspect disposable or appropriate targets, and do not assume screenshots or recordings are safe to share. Working directory, descriptor lists, and memory maps are not supplied by this process schema.
+
+Process actions require all of the following: `process_control: true`, an available native control capability, a current committed baseline, a qualified selected lifetime, and native permission. Type the **exact phrase shown** and press Enter to submit. Esc cancels before submission. TERM is signal 15; KILL is signal 9. The UI does not infer permission from a service grant, act on PID alone, or retry an uncertain result automatically. A successful signal request does not prove that the process exited.
+
+### 3 · Files
+
+Files starts at the broker's **explicitly granted roots**, not a local file picker or an inferred remote home. A root permits names and metadata. File bytes need `read_content: true` on that root, and the broker must support the native read.
+
+| Key | Action |
+| --- | --- |
+| Enter | Select a root, open a native directory, or preview a regular file. |
+| Backspace / `u` | Go to the native parent; never escape a granted root. |
+| `o` | Return to the root picker. |
+| `n` | Load the next native-order page. |
+| `r` | Rediscover roots in the picker, or explicitly restart the directory at page one. |
+| `[` / `]`, Alt+Left / Alt+Right | Move through bounded target history. This reopens targets, not cached cursors. |
+| `/` | Filter **loaded names only**. Enter accepts; Esc restores the previous filter; `Ctrl+U` clears typing. |
+| `x` | Toggle the current preview between escaped text and hex. |
+| `<` / `>` | Request the preceding/following bounded file range. |
+| `Ctrl+Up` / `Ctrl+Down` | Scroll within the current preview. |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Scroll a page within the current preview. |
+| Esc | Close the preview or leave the current local mode. |
+
+Names remain lossless native components: POSIX bytes or Windows UTF-16LE. Escaped display text never becomes a lookup path. Links and Windows reparse points are shown but not traversed. Devices, sockets, FIFOs, and other special objects do not become file previews.
+
+The console requests up to **128 names per page** and retains at most **four pages, 512 rows, and 1 MiB** of directory-entry data. Lower negotiated limits still apply. Old pages are evicted; history stores up to 64 targets, not live iterators or file bytes. Use `r` to restart when an old page or continuation is no longer available. There is no hidden full-directory scan, global sort, recursive search, watch, edit, upload, download, or external preview tool.
+
+Only the selection receives an explicit metadata request. A preview holds one range of at most **32 KiB**, or the broker's lower limit, and reports offset, returned byte count, and observed EOF. Before/after revision information is weak change evidence, not a content hash or immutable snapshot. Selection changes and pane close clear retained preview bytes.
+
+Directory EOF means a live iterator reached its end. Concurrent changes can cause missing, repeated, or stale names; the view is not an atomic directory snapshot. A root confines lookup names, not data provenance: hard links and mounts can expose data with other names. This is not an OS sandbox. On macOS, regular-file checks do not promise atomic regular-only opens during hostile device substitution. Reads can update access times or cause native provider effects. Some kernel/provider calls can outlive request cancellation; native resource ownership remains charged until actual completion. See the broker's [filesystem contract](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem.md).
+
+### 4 · Services
+
+This view observes native services, not shell-command output. Linux lists loaded system-manager `.service` units over systemd D-Bus. Unloaded unit files and user managers are excluded. Windows source supports readable local SCM services, excluding drivers; control remains unsupported there. Darwin has no supported native service-enumeration provider.
+
+| Key | Action |
+| --- | --- |
+| `/` | Filter received loaded-unit observations. Enter or Esc ends typing. |
+| Enter | Inspect the exact selected native unit and its explicit action grants. |
+| `R`, `Ctrl+R`, F5 | Refresh observations. |
+| `s` / `x` | Request start / stop. |
+| `r` / `l` | Request restart / unit reload. **Lowercase `r` is not refresh.** |
+| Esc | Leave details or cancel confirmation. |
+
+Detail mode uses Up/Down and Page Up/Page Down for scrolling. A displayed main PID never authorizes process control.
+
+The action workflow is deliberate:
+
+1. Press Enter to inspect the exact unit.
+2. Request one of its explicitly granted actions.
+3. The console reinspects the unit and manager generation before opening confirmation.
+4. Read the complete target. Scroll with Down/Page Down when the confirmation is taller than the pane.
+5. Press `y` to submit once. `n` or Esc cancels. Enter alone does not approve a service action.
+
+Control currently supports **Linux systemd, system scope, already-loaded canonical units only**. An alias does not broaden an exact-name grant. Reload means the unit's reload operation, not manager reload or daemon re-execution. The broker uses fixed native job mode `fail`; it does not run `systemctl`, `sudo`, or a command string, load arbitrary unit files, or request interactive native authorization.
+
+Broker policy and native systemd permission are both required. The result distinguishes submission, native job identity, outcome, and observed state. A queued job is not completion. Timeout, cancellation, or disconnect can leave the outcome unknown after effects occurred. There is no automatic retry or rollback. Inspect the unit again before making another deliberate request. See [native service control](https://github.com/omniviewdev/systems-broker/blob/main/docs/service-control.md).
+
+### 5 · Packages
+
+Packages reads the Linux dpkg status database offline. It does not call `apt`, `dpkg`, or another package-manager executable, query repositories, refresh indexes, or perform transactions.
+
+- `/` searches loaded name, version, architecture, installation state, provider, scope, native ID, selection/error state, and state class.
+- Enter opens selected detail. Esc or Enter returns from detail; Esc in the list clears the filter.
+- `r` explicitly rereads the native database, including from detail mode.
+- Up/Down and Page Up/Page Down scroll detail when it is open.
+- Enter accepts search typing; Esc restores the previous query; `Ctrl+U` clears typing.
+
+Provider is `dpkg`; normal scope is `system`; default database is `/var/lib/dpkg/status`. The console follows bounded list continuations and retains at most 65,536 entries, 256 pages, and 8 MiB of encoded inventory. It does not start a package watch or request descriptions. It keeps provider-qualified native identity, observation age, coverage, limitations, and weak revision information. A provider or revision change while paging becomes an explicit partial read, not a silently coherent replacement.
+
+Preserve versions such as `2:1.4.0-3ubuntu2` and multiarch rows separately. Residual `config-files`, broken installation states, held selections, and native error flags are not all “installed.” The status file excludes pending update fragments, other databases, containers, unmanaged software, and payload contents. This is not an SBOM, vulnerability report, integrity check, upgrade advisor, or proof of whole-host software coverage.
+
+A missing dpkg database or another default platform reports unsupported. There is no RPM, APK, Homebrew, or Windows package fallback. Profiles have **no package-write grant or package-database-path option**. The broker's internal fixture/database option is not exposed by the console. See [package inventory](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md).
+
+### 6 · Network
+
+Tab/Shift+Tab cycles **Interfaces**, **Routes**, **Neighbors**, and **Sockets**. `/`, `r`/`Ctrl+R`, Enter, Esc, and `[`/`]` behave as in Overview.
+
+Native sources include Linux netlink/SOCK_DIAG, Darwin routing/sysctl and accessible libproc socket data, and Windows IP Helper/socket tables. Actual capability and coverage govern what appears. Administrative interface state is not proof of connectivity. Cumulative counters are not rates; socket ownership and namespace visibility can be incomplete. Polling may miss short-lived sockets. This pane does not capture packets, change routes, run reachability probes, or claim that an empty socket table proves no connections exist.
+
+### 7 · Identity
+
+Tab/Shift+Tab cycles **Users**, **Groups**, and **Effective context**. The shared observation keys apply.
+
+These are bounded local-account and effective-credential observations, not a directory-wide identity audit. Native providers use local Linux account sources, Darwin account/credential interfaces, and Windows SID/token and account APIs. Effective context describes the broker's current identity and accessible groups; it is not an elevation promise. No password hashes or authentication secrets belong in these rows.
+
+### 8 · Capabilities
+
+Tab/Shift+Tab cycles **Probes**, **Fields**, and **Runtime**. Select a probe before moving to Fields to inspect its typed payload schema. Enter opens details, including supported operations, source, privilege/dependency reasons, and limitations. The shared observation keys apply.
+
+Compiled support is not runtime availability. A probe can be unavailable because of policy, OS support, missing native facilities, namespace restrictions, or native permission. Field presence also matters: an optional absent value differs from zero, while some ordinary scalars cannot express that distinction. Runtime metadata describes the negotiated source and coverage; it is not a synthetic all-green compatibility report.
+
+### 9 · Diagnostics
+
+Tab/Shift+Tab cycles **Health**, **History**, and **Trace access**. The shared observation keys apply.
+
+- **Health** reports broker runtime/collection facts such as goroutines, heap, allocations, GC, and available native RSS. It is not a health check for every application on the host.
+- **History** reads broker-retained **diagnostic batches**, not process/file/service action history or a system audit log. Open Health first to obtain a committed, source-qualified token. The console requests retained history without starting collection, from the beginning of that source, and loads at most 128 batches or 1 MiB. An evicted baseline or real resynchronization requirement is shown rather than skipped. History is bounded, in memory, and lost with the broker session.
+- **Trace access** shows tracing capability information only. The console's profiles contain **no explicit tracing policy**, so it does not request lifecycle events or activate eBPF, Endpoint Security, or ETW. A capability is not operator consent. No events are fabricated when access is unavailable.
+
+## Profiles and separate grants
+
+### Store profiles privately
+
+`--config` selects a JSON document. Without it, the console uses the OS user-config directory plus `systems-console/config.json`, normally:
+
+| Client OS | Normal default |
+| --- | --- |
+| Linux | `$HOME/.config/systems-console/config.json` |
+| macOS | `$HOME/Library/Application Support/systems-console/config.json` |
+| Windows | `%AppData%\systems-console\config.json` |
+
+An OS user-config override can change the base directory. A missing file returns local defaults; it does not create a target or grant authority. The add-target form saves to this document.
+
+Use a private operator-owned directory and regular file. On Unix, owner-only directory/file permissions such as `0700`/`0600` are appropriate; macOS ACLs also matter. On Windows, use a private owner-controlled DACL. The store rejects unsafe ownership/access and symlink/device profile files rather than silently repairing permissions. Protect credentials and trust state separately. Do not place secrets in the profile, shell arguments, or recordings.
+
+The document uses **schema version 1** and exact lowercase **snake_case** field names. Duplicate members, unknown fields, case variants, noncanonical keys, and trailing JSON are rejected. JSON comments are not supported. Omitted presentation fields retain defaults; `version` must be explicit.
+
+### Start with no extra authority
+
+This complete profile document adds a local observation-only target:
+
+```json
+{
+  "version": 1,
+  "theme": "auto",
+  "mouse": true,
+  "servers": [
+    {
+      "id": "local-readonly",
+      "name": "Local inspection",
+      "local": true,
+      "filesystem_roots": [],
+      "service_grants": [],
+      "process_control": false
+    }
+  ]
+}
+```
+
+Connect with:
+
+```sh
+./systems-console --config /absolute/private/config.json \
+  --connect local-readonly
+```
+
+`theme` accepts `auto`, `dark`, or `light`. `mouse` controls terminal mouse reporting. `ssh_config` chooses the static SSH source. `artifact_dir` and `manifest` relocate trusted broker artifacts. `local_broker` overrides the local executable; a local server's `broker` overrides it for that target. **`broker` is not a remote executable-path override**: SSH profiles use the manifest/artifact directory. See [explicit bundle paths](packaging.md#offline-execution-and-explicit-paths).
+
+### Add a manual SSH target with metadata only
+
+This complete Linux-client example names public connection information, not credentials. Replace the example paths and deliberately nonresolving `.invalid` hostname with your own values. The filesystem path is interpreted on the **broker host**; identity and known-host paths are on the **client**.
+
+```json
+{
+  "version": 1,
+  "servers": [
+    {
+      "id": "lab",
+      "name": "Disposable Linux lab",
+      "host": "lab.example.invalid",
+      "user": "operator",
+      "port": 22,
+      "local": false,
+      "identity_files": ["/home/operator/.ssh/id_ed25519"],
+      "identities_only": true,
+      "known_hosts_files": ["/home/operator/.ssh/known_hosts"],
+      "filesystem_roots": [
+        {
+          "id": "lab-data",
+          "path": "/srv/console-lab",
+          "read_content": false
+        }
+      ],
+      "service_grants": [],
+      "process_control": false
+    }
+  ]
+}
+```
+
+The root grants names and metadata, not file bytes. No home directory, deployment directory, working directory, drive, or `/` grant is inferred. Each root has an independent `read_content` boolean; at most eight roots can be granted. Native path validity and native permissions are checked on connection.
+
+Other supported server fields include `certificate_files`, `host_key_alias`, `agent_socket`, and `proxy_jump`. `proxy_jump` holds supported hop references, not shell commands. A manual target must specify an SSH user and nonzero port; it does not merge an arbitrary matching OpenSSH profile into its fields.
+
+### Deliberately enable content and control
+
+The following **complete local Linux example changes authority**. Use only a disposable machine, a narrow data root, and an already-loaded expendable unit whose effects you understand. It is not the recommended default.
+
+```json
+{
+  "version": 1,
+  "servers": [
+    {
+      "id": "local-lab-control",
+      "name": "Disposable local control lab",
+      "local": true,
+      "filesystem_roots": [
+        {
+          "id": "lab-data",
+          "path": "/srv/console-lab",
+          "read_content": true
+        }
+      ],
+      "service_grants": [
+        {
+          "manager": "systemd",
+          "scope": "system",
+          "units": ["systems-console-demo.service"],
+          "actions": ["restart"]
+        }
+      ],
+      "process_control": true
+    }
+  ]
+}
+```
+
+These fields authorize different operations:
+
+- `filesystem_roots` authorizes contained names and metadata. `read_content: true` additionally authorizes bounded regular-file ranges in that root.
+- `service_grants` uses exact `systemd`/`system`, exact canonical unit names, and lowercase action strings: `start`, `stop`, `restart`, `reload`. No glob or implicit unit is allowed. The console maps these strings to the broker's typed policy; do not paste the broker's encoded/numeric launch-policy envelope into this file.
+- `process_control: true` authorizes lifetime-qualified process actions subject to native capability and permission. It is a session-wide boolean, **not** a per-process allowlist. It does not authorize arbitrary commands.
+
+Remove any grant you do not need. A service action still requires an exact fresh inspection and confirmation. A process action still requires the shown exact phrase. Neither elevates privileges, and neither implies the other. Changing the file affects a new connection; it does not broaden an already-launched broker's authority.
+
+Command-line filesystem/process grants are deliberately local-only:
+
+```sh
+# Names and metadata only.
+./systems-console --local --root "workspace=$PWD"
+
+# Explicit content access within every root on this invocation.
+./systems-console --local --root "workspace=$PWD" --read-content
+
+# Separately enable local process actions. Native checks and UI confirmation remain.
+./systems-console --local --process-control
+```
+
+Repeat `--root ID=PATH` for additional roots. `--read-content` requires at least one root and applies to all command-line roots. `--root`, `--read-content`, and `--process-control` require explicit `--local`; they cannot silently grant a selected SSH target authority. `--local` and `--connect` are mutually exclusive. Use a saved profile for service grants or remote grants. There is no package mutation grant.
+
+## SSH authentication and trust
+
+### Supported authentication
+
+The in-process SSH client supports explicit private keys and certificates, usable identities from a local agent, `IdentitiesOnly` filtering, encrypted-key passphrase prompts, passwords, and keyboard-interactive challenges such as MFA. Prompts stay inside the terminal UI; passwords, passphrases, and challenge answers are not saved in profiles. Esc cancels an authentication prompt.
+
+Local authority files, trust stores, and agent endpoints must satisfy the platform's ownership/access checks. Refusal is a safety boundary, not an invitation to make credentials broadly readable. Hardware security-key private files and external key-provider programs are unsupported; usable keys already loaded in an agent can still work. Agent forwarding is not enabled.
+
+Omitted identity lists use supported normal defaults. Explicit `identity_files: []` means no identity files, rather than “try defaults.” `certificate_files` is separate. `agent_socket: "none"` explicitly disables the agent; an empty socket setting selects the normal default. A literal `none` identity/certificate setting means no file, not a filename. Do not rely on an empty value to cancel an explicit disable.
+
+### Verify every host key
+
+All configured known-host files participate in verification. `host_key_alias` consistently selects the trust name when configured. Certificate authorities, principals, revocation, and host certificates use the underlying Go SSH/known-host semantics; this is not a claim of full OpenSSH feature parity.
+
+For an unknown key, the console shows the host, algorithm, fingerprint, and permitted enrollment path. Verify the fingerprint through an independently trusted channel **before** pressing `y`. `n` or Esc rejects. A key that changed or was revoked cannot be replaced or accepted through this prompt. If no safe enrollment path exists, configure trust explicitly instead of weakening verification. Once a trust write is committed, exiting does not promise to roll it back.
+
+Strict checking cannot be disabled. `StrictHostKeyChecking` imports only `yes` or `ask`; `no` and `accept-new` are not silent shortcuts. Disabling both user and global known-host databases is rejected. A broker bundle hash does not authenticate an SSH host.
+
+### A constrained config reader, not OpenSSH
+
+Discovery reads the selected config and bounded ordered `Include` files. It lists literal aliases, preserves source/line information, and never runs commands, resolves DNS, or attempts host connections just to populate the picker. Host patterns/defaults and statically supported Match conditions can contribute to a selected literal alias; potentially matching conditions that cannot be evaluated safely produce an incompatibility error.
+
+Supported selected semantics include hostname/user/port, identity and certificate files, identity-agent selection, identities-only, known-host files, host-key aliases, strict host-key checking, and bounded `ProxyJump`. Native `ProxyJump` supports at most **four hops**, with authentication and host verification for each hop and the target. A config field accepting more references does not raise that session limit.
+
+Relative Includes use the user's `.ssh` directory, or `/etc/ssh` when the selected root file is exactly `/etc/ssh/ssh_config`; they do **not** become relative to every included file. Use explicit absolute paths when that distinction matters.
+
+Unsupported security-affecting settings fail visibly. There is no `ProxyCommand`, `KnownHostsCommand`, `Match exec`, shell transport fallback, connection sharing, agent forwarding, port forwarding, external provider invocation, or background host probe. A matching unsupported directive is not silently ignored. Create a narrow manual profile when the imported configuration cannot be represented faithfully; do not remove protective SSH settings simply to suppress an error.
+
+The broker launcher may use reviewed platform scripts to deploy and start the executable. That deployment mechanism is separate from native collection: the console does not scrape human-facing `ps`, `systemctl`, package-manager, or networking tables for its system data.
+
+## Platforms and native providers
+
+The bundle target set is **Linux, Darwin/macOS, and Windows, each on amd64 and arm64**. That describes build output, not six-platform console acceptance.
+
+| Area | Linux source provider | macOS source provider | Windows source provider |
+| --- | --- | --- | --- |
+| Processes | procfs lifetime records; native pidfd-based actions when available | sysctl/libproc process observations | Native process creation identity and process APIs |
+| Host/mount/disk | Native procfs/syscall-backed counters and statistics | Native sysctl/Mach/filesystem/disk interfaces | Native system, volume, and disk APIs |
+| Network | Interface APIs, route netlink, SOCK_DIAG | Interfaces, routing sysctl, accessible libproc sockets | IP Helper, interfaces, routes/neighbors, socket tables |
+| Identity | Local account files and effective credentials | Native account and credential interfaces | Local accounts, SIDs, and effective token |
+| Service observation | Loaded systemd system-bus `.service` units | Unsupported | Readable local SCM services; drivers excluded |
+| Service control | Exact already-loaded systemd/system units, separate grants | Unsupported | Unsupported |
+| Packages | Offline dpkg status database only | Default unsupported | Default unsupported |
+| Files | Held native roots and separately authorized regular-file ranges | Held native roots and compatible nonblocking regular-file checks | Experimental handle-relative implementation; native acceptance unavailable |
+| Active tracing in this console | No profile policy; not started | Not started | Not started |
+
+Current acceptance boundaries:
+
+- Earlier broker telemetry native results belong to their exact broker revisions and workloads. They do not prove the current console or newer filesystem/service/package features.
+- The newer broker filesystem slice has Linux arm64 and macOS arm64 native evidence. Its Windows implementation remains **experimental and native-unverified**; other architectures do not inherit arm64 proof.
+- **Windows console integration is unverified.** A cross-build, a workflow definition, or an older broker-only native run is not a Windows console pass.
+- Current native Linux broker SDK proof covers 663 dpkg entries across three pages, one explicit filesystem root, a real systemd restart reported as `SUBMITTED` / `SUCCEEDED` / `done`, a native other-unit denial, an independent broker-policy denial, and remote SSH cleanup observed at 353 ms. These are backend SDK observations, not a terminal-UI visual or native frontend pass, and the cleanup timing is not a guarantee.
+- Final combined console checks and runtime proof after the current audit fixes are pending. This guide does not claim complete Linux/macOS acceptance, passing CI, or a published stable console release.
+
+For current source-pinned broker evidence and native caveats, see [platform support](https://github.com/omniviewdev/systems-broker/blob/main/docs/platform-support.md). On a real target, inspect Capabilities and each pane's source/coverage text rather than assuming the source matrix guarantees availability.
+
+## Freshness, loss, and resource limits
+
+Only the active pane owns its active observations. Switching views closes its streams/cursors and invalidates stale replies. Host changes use separate session generations, so a late response cannot become current data for a different session.
+
+Watches begin with a committed snapshot and then apply observed full-record changes. Sampling is not a complete event feed. Gaps, loss, partial enumeration, stale data, and required resynchronization stay visible. An automatically acquired fresh baseline restores a view, not the events missed before it. Manual `r`/refresh bindings provide an explicit reread where supported.
+
+The observation panes bound retained records to 8,192 and encoded data to 8 MiB, with additional per-record/field bounds. Packages, Files, Processes, and diagnostic history have their own ownership and limits; those limits are not a total process RSS guarantee. The process forest covers the committed input, while only visible rows are formatted. Expanding a tree or searching loaded data can still cost work proportional to the loaded dataset.
+
+The broker adds its own page, snapshot, worker, subscription, journal, response-byte, and native-resource bounds. Lower negotiated bounds win. Defaults and detailed tradeoffs belong in the broker's [runtime](https://github.com/omniviewdev/systems-broker/blob/main/docs/runtime.md), [performance](https://github.com/omniviewdev/systems-broker/blob/main/docs/performance.md), and [history](https://github.com/omniviewdev/systems-broker/blob/main/docs/history.md) references. Broker benchmarks are not console benchmarks. No console latency, CPU, memory, or fleet-scale guarantee is made here.
+
+Closing a session cancels owned work and closes the broker, authentication resources, and jump route. Remote deployment cleanup is best effort. Forced termination, host failure, or blocked native work can prevent prompt or complete cleanup. Cancellation does not undo already-submitted service jobs or process signals.
+
+## Troubleshooting safely
+
+| What you see | What to do |
+| --- | --- |
+| Missing broker or manifest | Keep `brokers/` beside the executable, or set trusted `--artifacts`/`--manifest` paths. Build/package explicitly; runtime will not fetch one. |
+| Unsafe profile, credential, trust file, or agent endpoint | Correct ownership and access using your platform's security tools. Do not disable checks or make secrets public. |
+| SSH incompatibility with source/line | Read the selected directive. Use a manual profile for supported semantics; no shell fallback exists. |
+| Unknown host key | Verify the fingerprint independently, then make the explicit trust decision. Never treat the prompt itself as proof. |
+| Changed/revoked host key | Stop and investigate out of band. The UI does not replace it. |
+| No file roots | Add a deliberate root grant and reconnect. An SSH login alone grants none. |
+| File preview denied | Check that root's separate `read_content` grant, native support, and native permission. Metadata access does not imply content access. |
+| MORE or restart-required file state | Use `n` for the next page or `r` for an explicit restart. Loaded filtering does not inspect unseen names. |
+| Service action unavailable | Enter to inspect the exact unit, then check separate action grants, native manager support, and native permission. Never substitute a main-PID signal. |
+| Service outcome unknown | Do not automatically retry. Inspect native state again; the first submission may already have had effects. |
+| Unsupported package inventory | Confirm this is a Linux dpkg target with a readable status database. No alternate package provider is implied. |
+| History unavailable | Open Diagnostics Health first. Evicted source history still requires a new baseline, not reconstruction. |
+| Trace access but no events | Expected: this console has no active tracing policy. Availability alone never starts collection. |
+| Empty, partial, stale, or lost data | Inspect capabilities, source, age, limitations, and continuity. Refresh deliberately; do not infer healthy absence. |
+| Terminal size warning | Enlarge the terminal. Confirmations remain unavailable until their safety context can be shown. |
+
+For design sources, see [research](research.md). For build commands, unsigned artifact integrity, and private-repository access, see [packaging](packaging.md).
