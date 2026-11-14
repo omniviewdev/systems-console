@@ -1,6 +1,6 @@
-// Package services presents sampled native service observations and separately granted systemd control.
-// Search covers loaded rows only. Enter inspects; s/x/r/l request start/stop/restart/reload;
-// every operation requires a fresh inspection and a separate exact-target confirmation.
+// Package services presents native service observations and separately granted control.
+// Search covers received rows. Each action requires a fresh exact-unit inspection,
+// a pinned manager generation, and a separate confirmation.
 package services
 
 import (
@@ -29,13 +29,9 @@ const (
 	defaultPaneHeight = 20
 	maxSearchRunes    = 256
 	searchExtraWidth  = 2
-	loadColumnWidth   = 8
 	stateColumnWidth  = 9
 	subColumnWidth    = 10
-	managerScopeWidth = 14
 	pidColumnWidth    = 7
-	listFrameLines    = 8
-	minTableHeight    = 3
 	wheelScrollRows   = 3
 	keyEscape         = "esc"
 	labelUnknown      = "unknown"
@@ -101,6 +97,7 @@ type Model struct {
 	live            bool
 	gap             bool
 	details         bool
+	diagnostics     bool
 	inspectPending  bool
 	executing       bool
 }
@@ -114,7 +111,7 @@ func New(theme *ui.Theme) *Model {
 	}
 	search := textinput.New()
 	search.Prompt = "/"
-	search.Placeholder = "filter loaded units"
+	search.Placeholder = "filter received units"
 	search.CharLimit = maxSearchRunes
 	search.SetStyles(textinput.Styles{})
 	model := &Model{
@@ -122,13 +119,11 @@ func New(theme *ui.Theme) *Model {
 		search: search,
 		table: ui.NewTable(
 			ui.Column{Title: "Unit", Width: 0},
-			ui.Column{Title: "Load", Width: loadColumnWidth},
 			ui.Column{Title: "State", Width: stateColumnWidth},
-			ui.Column{Title: "Sub", Width: subColumnWidth},
-			ui.Column{Title: "Manager/scope", Width: managerScopeWidth},
+			ui.Column{Title: "Substate", Width: subColumnWidth},
 			ui.Column{Title: "PID", Width: pidColumnWidth},
 		),
-		status: "No connected host. Choose a host to observe native services.",
+		status: "No connected host",
 	}
 	model.Resize(defaultPaneWidth, defaultPaneHeight)
 	return model
@@ -154,11 +149,11 @@ func (m *Model) Bind(connection *session.Session) tea.Cmd {
 	m.metadata, m.pendingMetadata = nil, nil
 	// Keep the last exact-host outcome, especially uncertainty caused by leaving this pane.
 	m.observed, m.sequence, m.lost = 0, 0, 0
-	m.gap, m.details = false, false
+	m.gap, m.details, m.diagnostics = false, false, false
 	m.notice = ""
 	m.detailOffset = 0
 	if connection == nil {
-		m.status = "No connected host. Choose a host to observe native services."
+		m.status = "No connected host"
 		return dispose
 	}
 	m.session = sessionEpoch(connection.Epoch())
@@ -166,7 +161,7 @@ func (m *Model) Bind(connection *session.Session) tea.Cmd {
 	m.sdk = connection.Client()
 	m.host = hostLabel(connection.Server())
 	m.active = true
-	return tea.Batch(dispose, m.startWatch("Loading native services…"), ageCmd(m.ctx, m.stamp()))
+	return tea.Batch(dispose, m.startWatch("Loading services…"), ageCmd(m.ctx, m.stamp()))
 }
 
 // Close cancels asynchronous work immediately; the returned command releases the stream.
@@ -182,7 +177,7 @@ func (m *Model) Close() tea.Cmd {
 	m.search.Blur()
 	m.live = false
 	m.sdk = nil
-	m.status = "Disconnected. Cached observations are not current."
+	m.status = "Disconnected"
 	if m.executing && m.execution != nil {
 		m.execution.err = context.Canceled
 		m.executing = false
@@ -190,9 +185,21 @@ func (m *Model) Close() tea.Cmd {
 	return m.releaseWatch()
 }
 
-// CapturesInput keeps focused details, search, and confirmation ahead of global navigation.
+// CapturesInput keeps focused inspectors, diagnostics, search, and confirmation ahead of global navigation.
 func (m *Model) CapturesInput() bool {
-	return m.search.Focused() || m.confirm != nil || m.details
+	return m.search.Focused() || m.confirm != nil || m.details || m.diagnostics
+}
+
+// Help returns local bindings for the root's on-demand help overlay.
+func (*Model) Help() string {
+	return "↑/↓ j/k       Select unit; scroll focused details\n" +
+		"PgUp/PgDn     Page list or focused details\n" +
+		"/             Filter received units\n" +
+		"Enter         Inspect exact unit\n" +
+		"Tab / Esc     Toggle details / return to list\n" +
+		"s/x/r/l       Start/stop/restart/reload; granted actions only\n" +
+		"R / d         Refresh observations / diagnostics\n" +
+		"y / n or Esc  Submit once / cancel confirmation"
 }
 
 func (m *Model) stamp() stamp {
@@ -240,7 +247,7 @@ func (m *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, command
 		}
 	}
-	if m.details {
+	if m.details || m.diagnostics {
 		m.detailUpdate(message)
 		return m, nil
 	}
@@ -257,20 +264,34 @@ func (m *Model) keyUpdate(key string) (bool, tea.Cmd) {
 	case "/":
 		m.invalidateInspection()
 		m.details = false
+		m.diagnostics = false
 		return true, m.search.Focus()
+	case "tab":
+		m.diagnostics = false
+		m.details = !m.details
+		m.detailOffset = 0
+		return true, nil
+	case "d":
+		m.diagnostics = !m.diagnostics
+		m.details = false
+		m.detailOffset = 0
+		return true, nil
 	case "enter":
 		m.details = true
+		m.diagnostics = false
 		return true, m.beginInspect(v1.ServiceControlAction_SERVICE_CONTROL_ACTION_UNSPECIFIED)
 	case "s", "x", "r", "l":
+		m.diagnostics = false
 		return true, m.requestAction(actionForKey(key))
 	case "R", "ctrl+r", "f5":
 		if m.active {
-			return true, m.startWatch("Refreshing native observations; previous rows remain cached…")
+			return true, m.startWatch("Refreshing services…")
 		}
 		return true, nil
 	case keyEscape:
 		m.invalidateInspection()
 		m.details = false
+		m.diagnostics = false
 		m.detailOffset = 0
 		m.notice = ""
 		m.resizeTable()
@@ -297,7 +318,9 @@ func (m *Model) searchUpdate(message tea.Msg) tea.Cmd {
 }
 
 func (m *Model) resizeTable() {
-	m.table.Resize(m.width, max(minTableHeight, m.height-listFrameLines))
+	layout := m.layout()
+	m.table.Resize(max(0, layout.listWidth-frameBorderSize), max(0, layout.listHeight-frameBorderSize))
+	m.table.SetIndex(m.table.Index(), &m.rows)
 }
 
 type ageMsg struct{ stamp stamp }

@@ -62,30 +62,31 @@ func (m *Model) invalidateInspection() {
 
 func (m *Model) beginInspect(action v1.ServiceControlAction) tea.Cmd {
 	if m.executing {
-		m.notice = "A native operation is already in flight. No second submission is allowed."
+		m.notice = "Operation pending · outcome unknown"
 		return nil
 	}
 	m.invalidateInspection()
 	m.details = true
+	m.diagnostics = false
 	m.resizeTable()
 	row := m.selected()
 	if row == nil {
-		m.notice = "No loaded unit is selected. An empty observation is not proof that no units exist."
+		m.notice = "No received unit selected"
 		return nil
 	}
 	if !m.active || m.sdk == nil || m.ctx == nil || m.ctx.Err() != nil {
-		m.notice = "Disconnected: cached rows cannot authorize control. Connect and inspect this exact unit again."
+		m.notice = "Disconnected · inspect after reconnecting"
 		return nil
 	}
 	if row.native.GetManager() == "" {
-		m.notice = "Native manager is unknown; no control target can be inspected."
+		m.notice = "Unknown manager · inspection unavailable"
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, inspectionTimeout)
 	m.inspectCancel = cancel
 	m.inspectPending = true
 	m.inspectAction = action
-	m.notice = "Inspecting exact native unit and explicit action grants…"
+	m.notice = "Inspecting exact unit…"
 	selector := &v1.ServiceControlInspectRequest{
 		Manager: row.native.GetManager(), Scope: row.scope, Unit: row.native.GetName(),
 	}
@@ -108,18 +109,18 @@ func (m *Model) inspected(message *inspectMsg) {
 	}
 	m.inspectPending = false
 	if message.err != nil {
-		m.notice = "Inspection unavailable: " + statusText(message.err) + ". No service control is enabled."
+		m.notice = "Inspection unavailable: " + statusText(message.err)
 		return
 	}
 	row := m.selected()
 	if !inspectionMatches(message.result, row, m.sdk.InstanceID()) {
-		m.notice = "Inspection target or manager generation is invalid. Control remains disabled; inspect again."
+		m.notice = "Inspection identity mismatch · control disabled"
 		return
 	}
 	m.inspection, m.inspectionKey = message.result, message.key
-	m.notice = "Fresh native inspection. Grants do not guarantee native permission."
+	m.notice = ""
 	if len(message.result.GetAllowedActions()) == 0 {
-		m.notice = "Read-only policy: no actions are explicitly granted for this exact unit."
+		m.notice = "Read-only · no granted actions"
 	}
 	if m.inspectAction != v1.ServiceControlAction_SERVICE_CONTROL_ACTION_UNSPECIFIED {
 		m.confirmInspectedAction()
@@ -139,19 +140,17 @@ func inspectionMatches(result *v1.ServiceControlInspectResult, row *serviceRow, 
 
 func (m *Model) requestAction(action v1.ServiceControlAction) tea.Cmd {
 	if m.executing {
-		m.notice = "A native operation is already in flight. No second submission is allowed."
+		m.notice = "Operation pending · outcome unknown"
 		return nil
 	}
 	if m.inspection == nil || m.inspectionKey != m.table.Selected() {
 		m.details = true
-		m.notice = "Enter inspects this exact unit first. Only explicitly granted actions can be requested."
+		m.notice = "Inspect exact unit first"
 		m.resizeTable()
 		return nil
 	}
 	if !slices.Contains(m.inspection.GetAllowedActions(), action) {
-		m.notice = "Read-only for " + actionName(
-			action,
-		) + ": this action is not explicitly granted for this exact unit."
+		m.notice = "Not granted: " + actionName(action)
 		return nil
 	}
 	// Reinspect even when details are cached; only this fresh response can open confirmation.
@@ -160,9 +159,7 @@ func (m *Model) requestAction(action v1.ServiceControlAction) tea.Cmd {
 
 func (m *Model) confirmInspectedAction() {
 	if !slices.Contains(m.inspection.GetAllowedActions(), m.inspectAction) {
-		m.notice = "Policy changed: " + actionName(
-			m.inspectAction,
-		) + " is not explicitly granted. Nothing was submitted."
+		m.notice = "Policy changed: " + actionName(m.inspectAction) + " not granted · not submitted"
 		return
 	}
 	m.confirm = &confirmation{
@@ -178,7 +175,7 @@ func (m *Model) confirmUpdate(message tea.Msg) tea.Cmd {
 		switch key.String() {
 		case keyEscape, "n":
 			m.confirm = nil
-			m.notice = "Confirmation canceled. Nothing was submitted."
+			m.notice = "Canceled · not submitted"
 			return nil
 		case "y":
 			return m.submitConfirmed()
@@ -213,11 +210,11 @@ func (m *Model) submitConfirmed() tea.Cmd {
 	}
 	if !m.confirmationCurrent() {
 		m.invalidateInspection()
-		m.notice = "Confirmation is stale. Nothing was submitted; inspect the exact unit again."
+		m.notice = "Confirmation stale · not submitted"
 		return nil
 	}
 	if !m.confirmationReviewed() {
-		m.notice = "Review the full exact target with Down/PgDn before confirming."
+		m.notice = "Review full target before confirming"
 		return nil
 	}
 	request := &v1.ServiceControlExecuteRequest{
@@ -231,7 +228,7 @@ func (m *Model) submitConfirmed() tea.Cmd {
 	m.invalidateInspection()
 	m.executeID++
 	m.executing = true
-	m.notice = "Native submission in progress. Cancellation or disconnect does not undo possible effects."
+	m.notice = "Submitting · outcome unknown"
 	m.resizeTable()
 	ctx, cancel := context.WithTimeout(m.ctx, executionTimeout)
 	current, id, sdk := m.stamp(), m.executeID, m.sdk
@@ -262,15 +259,15 @@ func (m *Model) executed(message *executeMsg) tea.Cmd {
 		)
 	}
 	if m.execution.err != nil {
-		m.notice = "No automatic retry. Enter must obtain a fresh inspection before another action."
+		m.notice = "Operation error · outcome unknown · no automatic retry"
 		m.resizeTable()
 		return nil
 	}
 	m.execution.result = message.result
-	m.notice = "Native result received. No automatic retry; Enter inspects again before any new action."
+	m.notice = ""
 	m.resizeTable()
 	if knownChange(message.result) {
-		return m.startWatch("Refreshing observations after the native operation; submission is not completion.")
+		return m.startWatch("Refreshing after native operation…")
 	}
 	return nil
 }

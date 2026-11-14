@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 
 	"charm.land/bubbles/v2/textinput"
@@ -28,18 +27,19 @@ const (
 	minHeight         = 18
 	maxWidth          = 512
 	maxHeight         = 200
-	frameLines        = 7
-	frameColumns      = 4
+	frameLines        = 3
+	frameColumns      = 2
 	targetColumnWidth = 28
 	sourceColumnWidth = 18
-	hostIntroLines    = 4
+	hostFrameSize     = 2
 	inputSidePadding  = 10
 	formSidePadding   = 12
-	titlePrefixWidth  = 22
 	authPromptLines   = 4
-	formIntroLines    = 5
-	formFieldRows     = 3
+	formIntroLines    = 3
+	formFieldRows     = 2
 	formLabelPadding  = 8
+	paletteWidth      = 54
+	paletteInputWidth = 50
 	keyEscape         = "esc"
 	keyEnter          = "enter"
 )
@@ -83,7 +83,6 @@ type Model struct {
 	form          []textinput.Model
 	configPath    string
 	start         string
-	status        string
 	err           string
 	input         textinput.Model
 	connectID     uint64
@@ -204,8 +203,11 @@ func (model *Model) resize(width, height int) {
 	for _, view := range model.panes {
 		view.Resize(max(0, model.width-frameColumns), max(0, model.height-frameLines))
 	}
-	model.hostTable.Resize(max(0, model.width-frameColumns), max(0, model.height-frameLines-hostIntroLines))
-	model.input.SetWidth(max(1, model.width-inputSidePadding))
+	model.hostTable.Resize(
+		max(0, model.width-frameColumns-hostFrameSize),
+		max(0, model.height-frameLines-hostFrameSize),
+	)
+	model.resizeInput()
 	for index := range model.form {
 		model.form[index].SetWidth(max(1, model.width-formSidePadding))
 	}
@@ -246,7 +248,7 @@ func (model *Model) connect(server *config.Server) tea.Cmd {
 	model.connectID++
 	model.lastServer = server
 	model.connecting = true
-	model.screen, model.err, model.status = screenHosts, "", "Connecting: authenticate, verify deployment, negotiate"
+	model.screen, model.err = screenHosts, ""
 	ctx, cancel := context.WithCancel(model.ctx)
 	model.connectCancel = cancel
 	id, settings, broker := model.connectID, model.settings, model.broker
@@ -280,7 +282,6 @@ func (model *Model) connected(message connectedMsg) tea.Cmd {
 	model.prompt = nil
 	if message.err != nil {
 		model.err = message.err.Error()
-		model.status = "Connection failed; no automatic retry"
 		if errors.As(message.err, &model.unknown) {
 			model.screen = screenTrust
 		} else {
@@ -289,7 +290,7 @@ func (model *Model) connected(message connectedMsg) tea.Cmd {
 		return model.waitPrompt()
 	}
 	model.connection, model.screen = message.connection, screenPane
-	model.status, model.err = fmt.Sprintf("Connected to %s", model.lastServer.Name), ""
+	model.err = ""
 	return tea.Batch(model.waitPrompt(), model.panes[model.active].Bind(message.connection))
 }
 

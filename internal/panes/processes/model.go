@@ -26,27 +26,30 @@ const (
 )
 
 const (
-	maxPaneWidth    = 512
-	maxPaneHeight   = 200
-	minPaneWidth    = 52
-	minPaneHeight   = 14
-	paneChromeLines = 8
-	maxSearchRunes  = 256
-	requestTimeout  = 5 * time.Second
+	maxPaneWidth   = 512
+	maxPaneHeight  = 200
+	maxSearchRunes = 256
+	requestTimeout = 5 * time.Second
 )
 
 const (
-	pidColumnWidth      = 7
-	userColumnWidth     = 9
-	cpuColumnWidth      = 8
-	rssColumnWidth      = 10
-	stateColumnWidth    = 5
-	inputPromptWidth    = 2
-	minDetailHeight     = 5
-	maxDetailHeight     = 10
-	detailHeightDivisor = 3
-	confirmationHeight  = 7
-	tableHeaderLines    = 2
+	pidColumnWidth   = 7
+	cpuColumnWidth   = 8
+	rssColumnWidth   = 10
+	stateColumnWidth = 5
+	inputPromptWidth = 2
+	widePaneWidth    = 112
+	minInspector     = 36
+	maxInspector     = 44
+	tableHeaderLines = 2
+)
+
+const (
+	panelBorderCells      = 2
+	paneStatusLines       = 2
+	statusColumnGap       = 2
+	inspectorWidthDivisor = 3
+	fullSummaryWidth      = 56
 )
 
 type messageStamp struct {
@@ -100,7 +103,9 @@ type Model struct {
 	width          int
 	height         int
 	tableHeight    int
+	tableWidth     int
 	detailHeight   int
+	detailWidth    int
 	detailOffset   int
 	active         bool
 	loading        bool
@@ -124,14 +129,11 @@ func New(theme *ui.Theme) *Model {
 	model := &Model{
 		theme: theme, forest: BuildForest(nil), rowIndex: make(map[string]int),
 		search: search, confirmInput: confirmation,
-		table: ui.NewTable(
-			ui.Column{Title: "PID", Width: pidColumnWidth}, ui.Column{Title: "USER ID", Width: userColumnWidth},
-			ui.Column{Title: "CPU/core", Width: cpuColumnWidth}, ui.Column{Title: "RSS", Width: rssColumnWidth},
-			ui.Column{Title: "STATE", Width: stateColumnWidth}, ui.Column{Title: "PROCESS TREE"},
-		),
+		table:       newProcessTable(processColumns),
 		watchStatus: "Not connected", controlReason: noActiveSession,
 	}
 	model.rows.collapsed = make(map[string]bool)
+	model.rows.columns = processColumns
 	return model
 }
 
@@ -173,7 +175,7 @@ func (model *Model) Close() tea.Cmd {
 	model.clearConfirmation()
 	model.continuous = false
 	if model.committed {
-		model.watchStatus = "Inactive: last committed forest is stale"
+		model.watchStatus = "Inactive"
 	}
 	return disposeSubscription(subscription, stamp)
 }
@@ -182,7 +184,7 @@ func (model *Model) Close() tea.Cmd {
 func (model *Model) Resize(width, height int) {
 	model.width, model.height = min(max(0, width), maxPaneWidth), min(max(0, height), maxPaneHeight)
 	model.search.SetWidth(max(1, model.width-inputPromptWidth))
-	model.confirmInput.SetWidth(max(1, model.width-inputPromptWidth))
+	model.confirmInput.SetWidth(max(1, model.width-inputPromptWidth-panelBorderCells))
 	model.layout()
 }
 
@@ -242,7 +244,8 @@ func (model *Model) startView() tea.Cmd {
 	model.viewContext, model.cancelView = context.WithCancel(model.sessionContext)
 	model.active, model.loading, model.continuous, model.nativeControl = true, true, false, false
 	model.controlReason = "checking broker process-control capability"
-	model.watchStatus = "Loading fresh snapshot; previous forest is stale, continuity not assumed"
+	model.watchStatus = "Connecting…"
+	model.notice = ""
 	model.sdkView = &client.View{}
 	model.watchStamp, model.capsStamp = model.nextStamp(), model.nextStamp()
 	model.layout()
@@ -266,8 +269,9 @@ func (model *Model) resetData() {
 	model.search.Reset()
 	model.filterAnchor, model.notice, model.actionStatus = "", "", ""
 	model.metadata, model.sequence, model.lost = nil, 0, 0
+	model.syncState, model.intervalMS = 0, 0
 	model.lastReceived = time.Time{}
-	model.committed = false
+	model.committed, model.detailsOpen = false, false
 }
 
 func (model *Model) nextStamp() messageStamp {
@@ -288,15 +292,37 @@ func (model *Model) refresh() tea.Cmd {
 }
 
 func (model *Model) layout() {
-	model.detailHeight = 0
-	if model.detailsOpen || model.confirmation != nil {
-		model.detailHeight = min(maxDetailHeight, max(minDetailHeight, model.height/detailHeightDivisor))
-		if model.confirmation != nil {
-			model.detailHeight = confirmationHeight
-		}
+	contentHeight := max(0, model.height-paneStatusLines)
+	model.tableWidth, model.tableHeight = model.width, max(0, contentHeight-panelBorderCells)
+	model.detailWidth, model.detailHeight = 0, 0
+	switch {
+	case model.confirmation != nil || model.detailsOpen && !model.wideLayout():
+		model.tableWidth, model.tableHeight = 0, 0
+		model.detailWidth, model.detailHeight = model.width, max(0, contentHeight-panelBorderCells)
+	case model.wideLayout():
+		model.detailWidth = min(maxInspector, max(minInspector, model.width/inspectorWidthDivisor))
+		model.tableWidth = model.width - model.detailWidth
+		model.detailHeight = max(0, contentHeight-panelBorderCells)
 	}
-	model.tableHeight = max(0, model.height-paneChromeLines-model.detailHeight)
-	model.table.Resize(model.width, model.tableHeight)
+	width := max(0, model.tableWidth-panelBorderCells)
+	columns := processColumns
+	if width < compactTableWidth {
+		columns = compactColumns
+	}
+	if width < narrowTableWidth {
+		columns = narrowColumns
+	}
+	index := model.table.Index()
+	if model.rows.columns != columns {
+		model.rows.columns = columns
+		model.table = newProcessTable(columns)
+	}
+	model.table.Resize(width, model.tableHeight)
+	model.table.SetIndex(index, &model.rows)
+}
+
+func (model *Model) wideLayout() bool {
+	return model.width >= widePaneWidth && model.height >= 12
 }
 
 func (model *Model) installForest(records []*v1.Record) {
@@ -310,7 +336,7 @@ func (model *Model) installForest(records []*v1.Record) {
 				break
 			}
 		}
-		model.notice = "Selected lifetime left the committed view; selection was not transferred by PID"
+		model.notice = "Selected lifetime expired"
 	}
 	for key := range model.rows.collapsed {
 		if _, exists := model.forest.byKey[key]; !exists {
@@ -357,6 +383,6 @@ func (model *Model) selectedRow() *TreeRow {
 func (model *Model) selectionChanged(previous string) {
 	if previous != model.table.Selected() {
 		model.clearDetail()
-		model.detailStatus = "Press Enter to explicitly load this lifetime's bounded detail"
+		model.detailStatus = "Not loaded"
 	}
 }

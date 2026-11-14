@@ -2,11 +2,14 @@ package packages
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
@@ -221,6 +224,123 @@ func TestDetailsEscapeRemoteControlsAndPreserveOptionalAbsence(t *testing.T) {
 	details := strings.Join(model.detailLines(), "\n")
 	if strings.ContainsAny(details, "\x1b\a\u202e") || !strings.Contains(details, "Version: not observed") {
 		t.Fatal("remote controls reached details or absent version became an empty value")
+	}
+}
+
+func TestInventoryLayoutFitsAndKeepsSelectionVisible(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{80, 21}, {120, 37}, {48, 12}, {12, 4}, {1, 1}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			t.Parallel()
+			model := New(nil)
+			model.active = true
+			model.inventory = inventory{
+				source: "dpkg:system-status-file", received: true,
+				complete: true, coverageKnown: true,
+			}
+			for index := range 100 {
+				model.inventory.entries = append(model.inventory.entries,
+					testPackage(fmt.Sprintf("pkg-%03d", index), "system", "arm64"))
+			}
+			model.filter()
+			model.Resize(size[0], size[1])
+			model.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+			if model.table.Index() != 99 {
+				t.Fatal("end failed to select last inventory record")
+			}
+			check := func() {
+				t.Helper()
+				content := model.View().Content
+				if lipgloss.Width(content) != size[0] || lipgloss.Height(content) != size[1] {
+					t.Fatalf("allocation %dx%d produced %dx%d", size[0], size[1],
+						lipgloss.Width(content), lipgloss.Height(content))
+				}
+			}
+			check()
+			if size[0] >= 80 && !strings.Contains(model.View().Content, "pkg-099") {
+				t.Fatal("last selected record scrolled outside visible rows")
+			}
+			model.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+			check()
+			model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			check()
+			model.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+			check()
+			model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+			check()
+			model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			check()
+		})
+	}
+}
+
+func TestInventoryUncertaintyRemainsAvailableWithoutRows(t *testing.T) {
+	t.Parallel()
+	model := New(nil)
+	model.active = true
+	model.Resize(80, 21)
+	model.inventory = inventory{
+		received: true, partial: true,
+		limitations: []string{"native provider unsupported"},
+	}
+	model.err = "permission denied"
+	model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if !model.CapturesInput() {
+		t.Fatal("inventory diagnostics cannot capture navigation")
+	}
+	details := strings.Join(model.currentDetailLines(), "\n")
+	for _, value := range []string{"Provider: unknown", "Coverage: unknown", "permission denied", "native provider unsupported"} {
+		if !strings.Contains(details, value) {
+			t.Fatalf("inventory details lost %q", value)
+		}
+	}
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if model.CapturesInput() {
+		t.Fatal("closing details retained local input capture")
+	}
+}
+
+func TestSelectedFactsKeepDiagnosticsExplicit(t *testing.T) {
+	t.Parallel()
+	model := New(nil)
+	model.active = true
+	model.Resize(120, 37)
+	entry := testPackage("sample", "system", "arm64")
+	entry.native.Version = new("1.0")
+	entry.native.ProviderRevision = []byte("revision")
+	model.inventory.entries = []packageEntry{entry}
+	model.inventory.limitations = []string{"native visibility incomplete"}
+	model.filter()
+	facts := model.View().Content
+	revision := hex.EncodeToString(entry.native.GetProviderRevision())
+	for _, hidden := range []string{
+		entry.native.GetProvider(), entry.native.GetScope(), entry.native.GetNativeId(),
+		revision, model.inventory.limitations[0],
+	} {
+		if strings.Contains(facts, hidden) {
+			t.Fatalf("default selected facts exposed diagnostic or redundant field %q", hidden)
+		}
+	}
+	entry.native.DesiredState = "hold"
+	entry.native.ErrorState = "reinstreq"
+	facts = model.View().Content
+	if !strings.Contains(facts, entry.native.GetDesiredState()) ||
+		!strings.Contains(facts, entry.native.GetErrorState()) {
+		t.Fatal("selected facts hid relevant native states")
+	}
+	model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if !model.diagnostics || !model.CapturesInput() {
+		t.Fatal("diagnostics key did not open the explicit view")
+	}
+	diagnostics := model.View().Content
+	if !strings.Contains(diagnostics, entry.native.GetNativeId()) ||
+		!strings.Contains(diagnostics, revision) || !strings.Contains(diagnostics, model.inventory.limitations[0]) {
+		t.Fatal("explicit diagnostics lost identity or native limitations")
+	}
+	model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	if model.diagnostics || model.CapturesInput() {
+		t.Fatal("diagnostics key did not restore inventory navigation")
 	}
 }
 

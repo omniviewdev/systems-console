@@ -2,7 +2,6 @@ package files
 
 import (
 	"errors"
-	"strconv"
 
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -16,7 +15,7 @@ func (model *Model) showRoots(discover bool) tea.Cmd {
 	model.editingFilter = false
 	model.loading, model.restart = discover, false
 	model.beginView()
-	model.status = "Choose an explicitly granted root. Native paths are not disclosed or inferred."
+	model.status = ""
 	if !discover {
 		model.resetTable(rootTable())
 		if model.target != nil {
@@ -30,7 +29,7 @@ func (model *Model) showRoots(discover bool) tea.Cmd {
 		return cleanup
 	}
 	model.roots = rootRows{}
-	model.status = "Discovering explicit filesystem grants and effective bounds…"
+	model.status = "Loading roots…"
 	model.resetTable(rootTable())
 	stamp := model.nextEpoch()
 	model.rootsID = stamp.request
@@ -52,7 +51,7 @@ func (model *Model) acceptRoots(message *rootsMsg) {
 		if message.err == nil {
 			message.err = errors.New("filesystem roots returned no result")
 		}
-		model.status = describeError(message.err) + "; r retries root discovery explicitly."
+		model.status = describeError(message.err)
 		return
 	}
 	model.roots.roots = message.result.GetRoots()
@@ -60,16 +59,16 @@ func (model *Model) acceptRoots(message *rootsMsg) {
 	model.readBound = min(uint32(previewBytes), message.result.GetMaxReadBytes())
 	model.table.Sync(&model.roots)
 	if model.roots.Len() == 0 {
-		model.status = "No roots granted. Configure explicit filesystem roots on this server; SSH grants none."
+		model.status = "No roots granted"
 	} else {
-		model.status = "Choose a granted root; content reads require a separate grant. No symlink traversal."
+		model.status = ""
 	}
 }
 
 func (model *Model) startDirectory(status string) tea.Cmd {
 	cleanup := model.stopView()
 	model.picker = false
-	model.rows = directoryRows{}
+	model.rows = directoryRows{encoding: model.target.root.GetNameEncoding()}
 	model.filter, model.filterBefore = "", ""
 	model.editingFilter = false
 	model.pageNumber, model.observed = 0, 0
@@ -90,11 +89,11 @@ func (model *Model) loadNext() tea.Cmd {
 		return nil
 	}
 	if model.restart || model.owner == nil {
-		model.status = "Iterator cannot continue; r explicitly restarts at page 1. No automatic replay."
+		model.status = "Iterator unavailable"
 		return nil
 	}
 	if model.eof {
-		model.status = "Native iterator reached EOF; r explicitly starts a new observation. EOF is not a snapshot."
+		model.status = endOfDataLabel
 		return nil
 	}
 	stamp := model.nextEpoch()
@@ -114,32 +113,22 @@ func (model *Model) acceptPage(message *pageMsg) tea.Cmd {
 	model.loading = false
 	if message.err != nil {
 		model.restart = true
-		model.status = describeError(message.err) + "; r explicitly restarts at page 1."
+		model.status = describeError(message.err)
 		return message.owner.shutdown(message.epoch.session)
 	}
 	model.pageNumber++
 	if !model.rows.add(message.page.entries, model.pageNumber, model.observed, model.filter) {
 		model.restart = true
-		model.status = "Directory page exceeds the 128-row/1 MiB retention bound; r explicitly restarts."
+		model.status = "Directory page exceeds retention bound"
 		return message.owner.shutdown(message.epoch.session)
 	}
 	model.observed += uint64(len(message.page.entries))
 	model.eof = message.page.eof
 	model.table.Sync(&model.rows)
 	model.restoreSelection()
-	if model.pageNumber == 1 {
-		model.status += " Native-order page 1 loaded."
-	} else {
-		model.status = "Page " + strconv.FormatUint(
-			model.pageNumber,
-			10,
-		) + " loaded in native order; metadata is selected-only."
-	}
-	if model.rows.evicted {
-		model.status = "Older pages evicted. Only the newest four pages remain; r explicitly restarts at page 1."
-	}
+	model.status = ""
 	if model.restore.native != "" {
-		model.status = "Restarted at page 1; prior selection is not loaded. n loads forward; no automatic replay."
+		model.status = "Previous selection not loaded"
 	}
 	return model.inspectSelection()
 }

@@ -14,12 +14,12 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		return model.filterKey(event)
 	}
 	switch event.String() {
-	case "enter":
+	case "enter", "right", "l":
 		if model.picker {
 			return model.enterRoot()
 		}
 		return model.enterSelected()
-	case "backspace", "u":
+	case "backspace", "left", "h", "u":
 		return model.parent()
 	case "o":
 		if model.picker {
@@ -38,7 +38,7 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 			return model.showRoots(true)
 		}
 		model.saveSelection()
-		return model.startDirectory("Explicit restart at page 1; old cursor and pages released.")
+		return model.startDirectory("Restarting directory")
 	case "[", "alt+left":
 		return model.historyMove(-1)
 	case "]", "alt+right":
@@ -46,9 +46,13 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		if !model.picker {
 			model.editingFilter, model.filterBefore = true, model.filter
+			model.status = ""
 		}
 	case "esc":
 		return model.escape()
+	case "i":
+		model.showDetails = !model.showDetails
+		model.status = ""
 	case "x":
 		if model.preview != nil {
 			model.previewHex, model.previewMode = !model.previewHex, true
@@ -91,7 +95,11 @@ func (model *Model) filterKey(event tea.KeyPressMsg) tea.Cmd {
 }
 
 func (model *Model) move(message tea.Msg) tea.Cmd {
-	if !model.table.Update(message, model.currentRows()) || model.picker {
+	if !model.table.Update(message, model.currentRows()) {
+		return nil
+	}
+	model.status = ""
+	if model.picker {
 		return nil
 	}
 	model.restore = anchor{}
@@ -99,9 +107,14 @@ func (model *Model) move(message tea.Msg) tea.Cmd {
 }
 
 func (model *Model) escape() tea.Cmd {
+	if model.showDetails {
+		model.showDetails = false
+		model.status = ""
+		return nil
+	}
 	if model.preview != nil || model.previewBusy || model.previewErr != nil {
 		model.clearPreview()
-		model.status = "Preview cleared; Enter opens the selected regular file."
+		model.status = ""
 		model.layout()
 		return nil
 	}
@@ -112,7 +125,7 @@ func (model *Model) escape() tea.Cmd {
 		return model.inspectSelection()
 	}
 	if model.picker && model.target != nil {
-		return model.startDirectory("Returned from roots; explicitly restarted at page 1.")
+		return model.startDirectory("Returning to directory")
 	}
 	return nil
 }
@@ -122,7 +135,7 @@ func (model *Model) enterRoot() tea.Cmd {
 		return nil
 	}
 	root := model.roots.roots[model.table.Index()]
-	return model.navigate(location{root: root}, anchor{}, "Opened the selected explicit root at page 1.")
+	return model.navigate(location{root: root}, anchor{}, "Opening root")
 }
 
 func (model *Model) parent() tea.Cmd {
@@ -130,7 +143,7 @@ func (model *Model) parent() tea.Cmd {
 		return nil
 	}
 	if model.picker {
-		return model.startDirectory("Returned from roots; explicitly restarted at page 1.")
+		return model.startDirectory("Returning to directory")
 	}
 	count := len(model.target.components)
 	if count == 0 {
@@ -142,7 +155,7 @@ func (model *Model) parent() tea.Cmd {
 		components: slices.Clone(model.target.components[:count-1]),
 	}
 	selection := anchor{native: model.target.components[count-1].native}
-	return model.navigate(parent, selection, "Opened native parent at page 1; child selection restores only if loaded.")
+	return model.navigate(parent, selection, "Opening parent")
 }
 
 func (model *Model) navigate(target location, selection anchor, status string) tea.Cmd {
@@ -169,14 +182,14 @@ func (model *Model) navigate(target location, selection anchor, status string) t
 func (model *Model) historyMove(delta int) tea.Cmd {
 	index := model.historyIndex + delta
 	if index < 0 || index >= len(model.history) {
-		model.status = "No further native target in that history direction."
+		model.status = "No further history"
 		return nil
 	}
 	model.saveSelection()
 	model.historyIndex = index
 	target := model.history[index].target.clone()
 	model.target = &target
-	return model.startDirectory("History restarts this target at page 1; no prior pages or cursors are retained.")
+	return model.startDirectory("Opening history")
 }
 
 func (model *Model) saveSelection() {
@@ -227,22 +240,21 @@ func sameLocation(first, second *location) bool {
 }
 
 func (model *Model) layout() {
-	overhead := directoryFrameLines
-	if model.height < expandedPaneHeight {
-		overhead = compactFrameLines
-	}
-	height := model.height - overhead - model.previewHeight()
-	if model.picker {
-		height = model.height - rootFrameLines
-	}
-	model.table.Resize(model.width, max(0, height))
+	layout := model.dimensions()
+	model.table.Resize(max(0, layout.listWidth-paneBorderLines), max(0, layout.listHeight-paneBorderLines))
+	model.table.SetIndex(model.table.Index(), model.currentRows())
 }
 
 func (model *Model) previewHeight() int {
-	if model.preview == nil && !model.previewBusy && model.previewErr == nil {
+	if model.showDetails || model.preview == nil && !model.previewBusy && model.previewErr == nil {
 		return 0
 	}
-	return min(previewMaximumLines, max(previewMinimumLines, model.height/previewHeightDivisor))
+	layout := model.dimensions()
+	height := max(0, layout.detailHeight-paneBorderLines)
+	if height < expandedSelectionHeight {
+		return max(0, height-1)
+	}
+	return max(0, height-metadataSummaryLines-1)
 }
 
 func (model *Model) scrollPreview(key string) {
@@ -251,7 +263,8 @@ func (model *Model) scrollPreview(key string) {
 	}
 	step := 1
 	if key == keyPreviewPageUp || key == "ctrl+pgdown" {
-		step = max(1, model.previewHeight()-previewHeaderLines)
+		height := model.previewHeight()
+		step = max(1, height-previewHeaderHeight(height))
 	}
 	if key == "ctrl+up" || key == keyPreviewPageUp {
 		step = -step
@@ -269,4 +282,16 @@ func (model *Model) selectedRow() *fileRow {
 func (model *Model) resetTable(table *ui.Table) {
 	model.table = table
 	model.layout()
+}
+
+// Help describes local keys only; the app renders it in its on-demand overlay.
+func (*Model) Help() string {
+	return "↑↓ / j k · Select    PgUp/PgDn · Page\n" +
+		"Enter / → / l · Open directory or preview file\n" +
+		"← / h / Backspace · Parent    o · Roots\n" +
+		"[ / ] · History    r · Restart    n · Next page\n" +
+		"/ · Filter loaded names    Esc · Clear / return\n" +
+		"i · Item/root details\n" +
+		"x · Text/hex    < / > · Previous/next range\n" +
+		"Ctrl+↑↓ / Ctrl+PgUp/PgDn · Scroll preview"
 }

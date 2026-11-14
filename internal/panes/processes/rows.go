@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 
@@ -11,16 +12,36 @@ import (
 )
 
 const (
-	processColumns = 6
-	maxTreeIndent  = 12
-	maxFactBytes   = 1024
-	percentPerCore = 100
+	processColumns    = 5
+	compactColumns    = 4
+	narrowColumns     = 2
+	compactTableWidth = 58
+	narrowTableWidth  = 44
+	maxTreeIndent     = 12
+	maxFactBytes      = 1024
+	percentPerCore    = 100
 )
 
 type processRows struct {
 	collapsed map[string]bool
 	items     []TreeRow
+	columns   int
 	filtered  bool
+}
+
+func newProcessTable(columns int) *ui.Table {
+	pid := ui.Column{Title: padMetric("PID", pidColumnWidth), Width: pidColumnWidth}
+	name := ui.Column{Title: "PROCESS"}
+	cpu := ui.Column{Title: padMetric("CPU/core", cpuColumnWidth), Width: cpuColumnWidth}
+	rss := ui.Column{Title: padMetric("RSS", rssColumnWidth), Width: rssColumnWidth}
+	switch columns {
+	case narrowColumns:
+		return ui.NewTable(pid, name)
+	case compactColumns:
+		return ui.NewTable(pid, name, cpu, rss)
+	default:
+		return ui.NewTable(pid, name, ui.Column{Title: "STATE", Width: stateColumnWidth}, cpu, rss)
+	}
 }
 
 func (rows *processRows) Len() int { return len(rows.items) }
@@ -28,16 +49,12 @@ func (rows *processRows) Len() int { return len(rows.items) }
 func (rows *processRows) Key(index int) string { return rows.items[index].Key }
 
 func (rows *processRows) Cells(index int, cells []string) {
-	if len(cells) < processColumns {
+	if len(cells) < narrowColumns {
 		return
 	}
 	row := &rows.items[index]
 	process := row.Record.GetProcess()
-	cells[0] = strconv.FormatUint(uint64(process.GetRef().GetPid()), 10)
-	cells[1] = rowFact(process.GetUserId())
-	cells[2] = cpuText(process)
-	cells[3] = optionalBytes(process.GetRssBytes(), process.RssBytes != nil)
-	cells[4] = rowFact(process.GetState())
+	cells[0] = padMetric(strconv.FormatUint(uint64(process.GetRef().GetPid()), 10), pidColumnWidth)
 	marker := "  "
 	if row.HasChildren {
 		marker = "▾ "
@@ -49,16 +66,32 @@ func (rows *processRows) Cells(index int, cells []string) {
 	if row.Depth > maxTreeIndent {
 		indent += "… "
 	}
-	cells[5] = indent + marker + rowFact(process.GetName()) + rowFlags(row)
+	cells[1] = indent + marker + rowFact(process.GetName()) + rowFlags(row)
+	switch len(cells) {
+	case compactColumns:
+		cells[2] = padMetric(cpuText(process), cpuColumnWidth)
+		cells[3] = padMetric(optionalBytes(process.GetRssBytes(), process.RssBytes != nil), rssColumnWidth)
+	case processColumns:
+		cells[2] = rowFact(process.GetState())
+		cells[3] = padMetric(cpuText(process), cpuColumnWidth)
+		cells[4] = padMetric(optionalBytes(process.GetRssBytes(), process.RssBytes != nil), rssColumnWidth)
+	}
+}
+
+func padMetric(value string, width int) string {
+	return strings.Repeat(" ", max(0, width-utf8.RuneCountInString(value))) + value
 }
 
 func cpuText(process *v1.Process) string {
-	value := process.GetCpuCores()
-	if process.CpuCores == nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+	if process.CpuCores == nil {
 		return "—"
 	}
 	// Percentage is per logical core; it is neither a subtree sum nor host-normalized CPU.
-	return strconv.FormatFloat(value*percentPerCore, 'f', 1, 64) + "%"
+	value := process.GetCpuCores() * percentPerCore
+	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		return "—"
+	}
+	return strconv.FormatFloat(value, 'f', 1, 64) + "%"
 }
 
 func optionalBytes(value uint64, present bool) string {
@@ -85,16 +118,16 @@ func safeFact(value string) string {
 func rowFlags(row *TreeRow) string {
 	var flags string
 	if row.Orphan {
-		flags += " [orphan]"
+		flags += " [O]"
 	}
 	if row.Cycle {
-		flags += " [cycle]"
+		flags += " [C]"
 	}
 	if !row.Qualified {
-		flags += " [identity unavailable]"
+		flags += " [?]"
 	}
 	if row.Context {
-		flags += " [ancestor]"
+		flags += " [A]"
 	}
 	return flags
 }

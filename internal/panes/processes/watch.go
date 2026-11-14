@@ -81,7 +81,7 @@ func (model *Model) watchOpened(message *watchOpenedMsg) tea.Cmd {
 	}
 	if message.err != nil {
 		model.loading, model.continuous = false, false
-		model.watchStatus = "Watch unavailable: " + errorText(message.err) + "; r resync"
+		model.watchStatus = "Watch unavailable: " + errorText(message.err)
 		return disposeSubscription(message.subscription, message.stamp)
 	}
 	model.subscription = message.subscription
@@ -94,7 +94,7 @@ func (model *Model) watchBatch(message *watchBatchMsg) tea.Cmd {
 	}
 	if message.err != nil {
 		model.loading, model.continuous = false, false
-		model.watchStatus = "Watch stopped; forest stale: " + errorText(message.err) + "; r resync"
+		model.watchStatus = "Watch stopped: " + errorText(message.err)
 		model.subscription = nil
 		model.clearConfirmation()
 		model.clearDetail()
@@ -116,7 +116,7 @@ func (model *Model) applyWatchBatch(batch *v1.Batch) {
 	kind := batch.GetKind()
 	if kind == v1.EventKind_SNAPSHOT_START {
 		model.loading, model.continuous = true, false
-		model.watchStatus = "Fresh snapshot in progress; previous forest remains stale"
+		model.watchStatus = "Snapshot in progress…"
 		return
 	}
 	if kind == v1.EventKind_SNAPSHOT {
@@ -138,8 +138,8 @@ func (model *Model) applyWatchBatch(batch *v1.Batch) {
 func (model *Model) requireResync(message *watchBatchMsg, reason string) tea.Cmd {
 	model.loading, model.continuous = false, false
 	model.syncState = v1.SyncState_SYNC_RESYNC_REQUIRED
-	model.watchStatus = "GAP / resync required: " + reason + "; r gets a new baseline"
-	model.notice = "Discontinuity observed; resync starts a new baseline, not continuous replay"
+	model.watchStatus = "GAP: " + reason
+	model.notice = "Resync required"
 	model.subscription = nil
 	model.clearDetail()
 	model.clearConfirmation()

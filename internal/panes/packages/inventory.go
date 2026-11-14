@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +27,8 @@ const (
 	maxPackageFieldBytes    = 1024
 	maxRevisionDisplayBytes = 64
 	maxDescriptionLines     = 8
+	detailLineCapacity      = 32
+	unknownValue            = "unknown"
 	stateInstalled          = "installed"
 	stateResidual           = "residual"
 	stateBroken             = "broken"
@@ -295,7 +296,7 @@ func stateLabel(native *v1.InstalledPackage) string {
 		return stateInstalled
 	default:
 		if native.GetState() == "" {
-			return "unknown"
+			return unknownValue
 		}
 		return "not fully installed · " + boundedSafe(native.GetState(), maxStateBytes)
 	}
@@ -332,9 +333,32 @@ func (rows *packageRows) Key(index int) string { return rows.entries[index].key 
 func (rows *packageRows) Cells(index int, cells []string) {
 	native := rows.entries[index].native
 	cells[0] = boundedSafe(native.GetName(), maxPackageFieldBytes)
-	cells[1] = optionalText(native.Version)
-	cells[2] = optionalText(native.Architecture)
-	cells[3] = stateLabel(native)
+	cells[1] = tableOptionalText(native.Version)
+	cells[2] = tableOptionalText(native.Architecture)
+	cells[3] = tableState(native)
+}
+
+func tableOptionalText(value *string) string {
+	if value == nil {
+		return unknownValue
+	}
+	return optionalText(value)
+}
+
+func tableState(native *v1.InstalledPackage) string {
+	switch stateClass(native) {
+	case stateBroken:
+		return stateBroken
+	case stateResidual:
+		return stateResidual
+	case stateInstalled:
+		return stateLabel(native)
+	default:
+		if native.GetState() == "" {
+			return unknownValue
+		}
+		return boundedSafe(native.GetState(), maxStateBytes)
+	}
 }
 
 func boundedSafe(text string, limit int) string {
@@ -357,86 +381,111 @@ func optionalText(value *string) string {
 func (result *inventory) providerLine() string {
 	provider := result.source
 	if provider == "" {
-		provider = "unknown; no healthy provider implied"
+		provider = unknownValue
 	}
 	return "Provider: " + provider
 }
 
 func (result *inventory) coverageLine() string {
-	coverage := "unknown"
+	coverage := unknownValue
 	if result.coverageKnown {
 		coverage = "incomplete"
 		if result.complete {
-			coverage = "complete native database"
+			coverage = "complete"
 		}
 	}
-	partial := "partial unknown"
-	if result.received {
-		partial = "partial no"
-		if result.partial {
-			partial = "partial YES"
-		}
+	if result.partial {
+		coverage += " · PARTIAL"
 	}
-	return "Coverage " + coverage + " · " + partial
+	return "Coverage: " + coverage
 }
 
 func (result *inventory) ageLine(now time.Time) string {
 	if result.observed <= 0 {
-		return "Age unknown · timestamps not observed · offline status database only"
+		return "Observed: unknown"
 	}
 	observed := time.Unix(0, result.observed)
 	if observed.After(now) {
-		return "Age unknown (remote clock ahead) · observed " + observed.UTC().Format(time.RFC3339)
+		return "Observed: " + observed.UTC().Format(time.RFC3339) + " · clock ahead"
 	}
-	return "Age " + now.Sub(observed).
-		Truncate(time.Second).
-		String() +
-		" · observed " + observed.UTC().
-		Format(time.RFC3339)
+	return "Age: " + now.Sub(observed).Truncate(time.Second).String() +
+		" · " + observed.UTC().Format(time.RFC3339)
 }
 
 func (model *Model) detailLines() []string {
 	if model.rows.Len() == 0 {
-		return []string{"Selected package no longer appears in loaded facts."}
+		return []string{"No package selected"}
 	}
-	native := model.rows.entries[model.table.Index()].native
-	lines := []string{
-		"Name: " + boundedSafe(native.GetName(), maxPackageFieldBytes),
-		"Provider: " + boundedSafe(native.GetProvider(), maxMetadataBytes),
-		"Scope: " + boundedSafe(native.GetScope(), maxMetadataBytes),
-		"Native ID: " + boundedSafe(native.GetNativeId(), maxPackageFieldBytes),
-		"Version: " + optionalText(native.Version),
-		"Architecture: " + optionalText(native.Architecture),
-		"State: " + stateLabel(native),
-		"Native state: " + boundedSafe(native.GetState(), maxMetadataBytes),
-		"Desired state: " + boundedSafe(native.GetDesiredState(), maxMetadataBytes),
-		"Error state: " + boundedSafe(native.GetErrorState(), maxMetadataBytes),
+	return appendPackageDetails(make([]string, 0, detailLineCapacity),
+		model.rows.entries[model.table.Index()].native)
+}
+
+func (model *Model) diagnosticsLines() []string {
+	lines := make([]string, 0, detailLineCapacity)
+	lines = append(lines, model.inventory.providerLine(), model.inventory.coverageLine(),
+		model.inventory.ageLine(time.Now()))
+	if model.loading {
+		lines = append(lines, "Reading native database…")
 	}
-	revision := native.GetProviderRevision()
-	if len(revision) == 0 {
-		lines = append(lines, "Provider revision: not observed (weak evidence unavailable)")
-	} else {
-		lines = append(
-			lines,
-			"Provider revision (weak): "+hex.EncodeToString(revision[:min(len(revision), maxRevisionDisplayBytes)]),
-		)
-		if len(revision) > maxRevisionDisplayBytes {
-			lines = append(
-				lines,
-				fmt.Sprintf("Provider revision display truncated to %d bytes", maxRevisionDisplayBytes),
-			)
-		}
+	if model.err != "" {
+		lines = append(lines, "Error: "+model.err)
 	}
-	if native.Description == nil {
-		lines = append(lines, "Description: not collected; inventory does not request enrichment")
-	} else {
-		lines = append(lines, "Description (bounded loaded metadata):")
+	if len(model.inventory.limitations) != 0 {
+		lines = append(lines, "", "Limitations:")
+		lines = append(lines, model.inventory.limitations...)
+	}
+	if model.rows.Len() != 0 {
+		lines = appendPackageDiagnostics(lines, model.rows.entries[model.table.Index()].native)
+	}
+	return lines
+}
+
+func appendPackageDetails(lines []string, native *v1.InstalledPackage) []string {
+	lines = append(lines,
+		"Name: "+boundedSafe(native.GetName(), maxPackageFieldBytes),
+		"Version: "+optionalText(native.Version),
+		"Architecture: "+optionalText(native.Architecture),
+		"State: "+optionalNativeState(native.GetState()),
+	)
+	if native.GetDesiredState() != "install" || native.GetState() != stateInstalled {
+		lines = append(lines, "Desired state: "+optionalNativeState(native.GetDesiredState()))
+	}
+	if native.GetErrorState() != "ok" {
+		lines = append(lines, "Error state: "+optionalNativeState(native.GetErrorState()))
+	}
+	if native.Description != nil {
+		lines = append(lines, "", "Description:")
 		lines = append(lines, strings.Split(ui.SafeLines(native.GetDescription(), maxDescriptionLines), "\n")...)
 	}
-	lines = append(lines, fmt.Sprintf("Coverage notes (%d shown; bounded):", len(model.inventory.limitations)))
-	lines = append(lines, model.inventory.limitations...)
-	lines = append(lines, "Database state is not proof of installed payload or package integrity.")
 	return lines
+}
+
+func appendPackageDiagnostics(lines []string, native *v1.InstalledPackage) []string {
+	return append(lines, "",
+		"Provider: "+boundedSafe(native.GetProvider(), maxMetadataBytes),
+		"Scope: "+boundedSafe(native.GetScope(), maxMetadataBytes),
+		"Native ID: "+boundedSafe(native.GetNativeId(), maxPackageFieldBytes),
+		packageRevisionLine(native),
+	)
+}
+
+func packageRevisionLine(native *v1.InstalledPackage) string {
+	revision := native.GetProviderRevision()
+	if len(revision) == 0 {
+		return "Revision: not observed"
+	}
+	value := hex.EncodeToString(revision[:min(len(revision), maxRevisionDisplayBytes)])
+	if len(revision) > maxRevisionDisplayBytes {
+		value += "…"
+	}
+	return "Revision (weak): " + value
+}
+
+func optionalNativeState(value string) string {
+	if value == "" {
+		return unknownValue
+	}
+	return boundedSafe(value, maxMetadataBytes)
 }
 
 // Keep the real SDK's typed one-page API coupled to the inventory reader.

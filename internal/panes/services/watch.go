@@ -11,6 +11,11 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/client"
 )
 
+const (
+	sourceSystemdSystemBus = "linux:systemd-system-bus"
+	sourceWindowsSCM       = "windows:local-service-control-manager"
+)
+
 type watchOpenedMsg struct {
 	err          error
 	subscription *client.Subscription
@@ -103,22 +108,20 @@ func (m *Model) watchBatch(message *watchBatchMsg) tea.Cmd {
 	if message.err != nil {
 		m.live = false
 		m.invalidateInspection()
-		m.status = "Service observation stopped: " + statusText(
-			message.err,
-		) + ". R refreshes; cached rows are not current."
+		m.status = "Service observation stopped: " + statusText(message.err)
 		return m.releaseWatch()
 	}
 	batch := message.batch
 	if batch == nil {
 		m.live = false
 		m.invalidateInspection()
-		m.status = "Service observation failed: missing broker batch. R refreshes."
+		m.status = "Service observation failed: missing broker batch"
 		return m.releaseWatch()
 	}
 	m.addLoss(batch.GetLost())
 	if err := m.committed.Apply(batch); err != nil {
 		m.gap = true
-		return m.startWatch("Gap/resync required; fetching a fresh baseline. Cached rows do not prove continuity.")
+		return m.startWatch("Resyncing after gap…")
 	}
 	m.applyCommitted(batch)
 	return m.receive()
@@ -130,7 +133,7 @@ func (m *Model) applyCommitted(batch *v1.Batch) {
 		m.pendingMetadata = batch.GetMetadata()
 		m.live = false
 		m.invalidateInspection()
-		m.status = "Receiving replacement baseline; previous rows remain cached…"
+		m.status = "Receiving baseline…"
 	case v1.EventKind_SNAPSHOT:
 		if batch.GetMetadata() != nil {
 			m.pendingMetadata = batch.GetMetadata()
@@ -140,7 +143,7 @@ func (m *Model) applyCommitted(batch *v1.Batch) {
 		m.updateMetadata(batch)
 		m.commitRows()
 		m.live = true
-		m.status = "Sampled native service observations"
+		m.status = "Sampled native services"
 	case v1.EventKind_CREATE, v1.EventKind_UPDATE, v1.EventKind_DELETE:
 		m.updateMetadata(batch)
 		m.commitRows()
@@ -208,13 +211,11 @@ func (rows *serviceRows) Cells(index int, cells []string) {
 	row := &rows.records[rows.visible[index]]
 	native := row.native
 	cells[0] = native.GetName()
-	cells[1] = knownLabel(native.GetLoadState())
-	cells[2] = knownLabel(native.GetActiveState())
-	cells[3] = knownLabel(native.GetSubState())
-	cells[4] = knownLabel(native.GetManager()) + "/" + row.scope
-	cells[5] = labelUnknown
+	cells[1] = knownLabel(native.GetActiveState())
+	cells[2] = knownLabel(native.GetSubState())
+	cells[3] = labelUnknown
 	if native.GetMainPid() != 0 {
-		cells[5] = strconv.FormatUint(uint64(native.GetMainPid()), 10)
+		cells[3] = strconv.FormatUint(uint64(native.GetMainPid()), 10)
 	}
 }
 
@@ -261,10 +262,10 @@ func matchesRow(row *serviceRow, query string) bool {
 }
 
 func observationScope(manager, source string) string {
-	if manager == "systemd" && source == "linux:systemd-system-bus" {
+	if manager == "systemd" && source == sourceSystemdSystemBus {
 		return "system"
 	}
-	if manager == "scm" && source == "windows:local-service-control-manager" {
+	if manager == "scm" && source == sourceWindowsSCM {
 		return "local"
 	}
 	return labelUnknown

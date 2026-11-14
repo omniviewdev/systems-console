@@ -14,7 +14,7 @@ func serviceBatch(kind v1.EventKind, sequence uint64, records ...*v1.Record) *v1
 	return &v1.Batch{
 		Kind: kind, Sequence: sequence, InstanceId: "broker-1", SourceGeneration: "service-source-1",
 		SyncState: v1.SyncState_SYNCHRONIZED, Records: records,
-		Metadata: &v1.Metadata{Source: "linux:systemd-system-bus", ObservedUnixNano: time.Now().UnixNano()},
+		Metadata: &v1.Metadata{Source: sourceSystemdSystemBus, ObservedUnixNano: time.Now().UnixNano()},
 	}
 }
 
@@ -116,7 +116,7 @@ func TestUnsupportedObservationAndControlRemainUnavailable(t *testing.T) {
 		t.Fatal("unsupported typed inspection enabled control")
 	}
 	if observationScope("systemd", "unknown-source") != "unknown" ||
-		observationScope("scm", "windows:local-service-control-manager") != "local" {
+		observationScope("scm", sourceWindowsSCM) != "local" {
 		t.Fatal("observation guessed a system-manager control scope")
 	}
 }
@@ -207,9 +207,9 @@ func TestPartialCoverageUnknownPIDAndFreshnessRemainExplicit(t *testing.T) {
 	model.rows.reset([]*v1.Record{serviceRecord("alpha.service", 0)}, model.metadata)
 	model.rows.filter("")
 	model.table.Sync(&model.rows)
-	cells := make([]string, 6)
+	cells := make([]string, 4)
 	model.rows.Cells(0, cells)
-	if cells[5] != "unknown" || !strings.Contains(model.observationLine(), "partial yes") ||
+	if cells[3] != "unknown" || !strings.Contains(model.observationLine(), "partial yes") ||
 		!strings.Contains(model.coverage(), "unloaded") {
 		t.Fatal("partial properties became healthy PID zero or all-unit coverage")
 	}

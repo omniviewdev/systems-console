@@ -11,6 +11,17 @@ func (model *Model) mouse(message tea.Msg) tea.Cmd {
 	if model.width < minWidth || model.height < minHeight {
 		return nil
 	}
+	if click, ok := message.(tea.MouseClickMsg); ok && click.Y == 1 {
+		if click.Button != tea.MouseLeft || model.screen != screenPane || model.connection == nil ||
+			model.panes[model.active].CapturesInput() {
+			return nil
+		}
+		destination, hit := tabAt(click.X-1, model.width-frameColumns)
+		if !hit || destination == model.active {
+			return nil
+		}
+		return model.navigate(destination)
+	}
 	if model.screen == screenPane && model.connection != nil {
 		return model.updatePane(model.active, message)
 	}
@@ -39,6 +50,7 @@ func (model *Model) prompted(message *promptRequest) tea.Cmd {
 	}
 	model.prompt = message
 	model.screen = screenPrompt
+	model.resizeInput()
 	model.input.Reset()
 	model.input.EchoMode = textinput.EchoNormal
 	if message.prompt.Secret {

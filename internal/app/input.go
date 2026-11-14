@@ -49,6 +49,7 @@ func (model *Model) key(message tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+k":
 		model.overlayOrigin = model.screen
 		model.screen, model.paletteIndex = screenPalette, 0
+		model.resizeInput()
 		model.input.Reset()
 		model.input.EchoMode = textinput.EchoNormal
 		return model.input.Focus()
@@ -81,14 +82,12 @@ func (model *Model) hostKey(message tea.KeyPressMsg) tea.Cmd {
 			}
 			model.connectID++
 			model.connecting = false
-			model.status = "Connection cancelled"
 			return nil
 		}
 		if model.connection != nil {
 			return model.navigate(model.active)
 		}
 	case "r":
-		model.status = "Reloading static SSH configuration"
 		return model.discover()
 	}
 	model.hostTable.Update(message, hostRows(model.hosts))
@@ -113,7 +112,6 @@ func (model *Model) promptKey(message tea.KeyPressMsg) tea.Cmd {
 		}
 		model.connectID++
 		model.connecting = false
-		model.status = "Authentication cancelled"
 		return model.waitPrompt()
 	}
 	var command tea.Cmd
@@ -131,7 +129,6 @@ func (model *Model) trustKey(key string) tea.Cmd {
 			return nil
 		}
 		unknown, id, ctx := model.unknown, model.connectID, model.ctx
-		model.status = "Saving explicitly accepted host key"
 		model.trusting = true
 		return func() tea.Msg {
 			enrollCtx, cancel := context.WithTimeout(ctx, trustTimeout)
@@ -141,7 +138,6 @@ func (model *Model) trustKey(key string) tea.Cmd {
 	case "n", keyEscape:
 		model.unknown = nil
 		model.screen = screenHosts
-		model.status = "Host key not trusted; no connection opened"
 	}
 	return nil
 }
@@ -192,7 +188,7 @@ func (model *Model) connectedScreen() screen {
 }
 
 func (model *Model) quit() tea.Cmd {
-	model.quitting, model.status = true, "Closing native streams and owned broker session"
+	model.quitting = true
 	model.cancel()
 	model.prompt.respond("", context.Canceled)
 	if model.connectCancel != nil {

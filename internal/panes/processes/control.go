@@ -96,6 +96,8 @@ func (model *Model) controlDisabledReason() string {
 		return "no current committed baseline; r resync"
 	case model.actionPending:
 		return "one signal is pending; outcome not yet known"
+	case model.width < 56 || model.height < 12:
+		return "confirmation needs 56×12 cells"
 	}
 	row := model.selectedRow()
 	if row == nil {

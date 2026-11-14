@@ -27,12 +27,12 @@ func (model *Model) inspectSelection() tea.Cmd {
 	model.metadataKey = row.key
 	model.layout()
 	if !row.accessible {
-		model.metadataErr = errors.New("native name is visible but lookup policy prohibits opening it")
+		model.metadataErr = errors.New("name cannot be opened")
 		return nil
 	}
 	target, valid := model.target.child(row)
 	if !valid {
-		model.metadataErr = errors.New("native target exceeds the broker's 64-component/16 KiB path bound")
+		model.metadataErr = errors.New("native path bound exceeded")
 		return nil
 	}
 	model.selectCtx, model.selectCancel = context.WithCancel(model.viewCtx)
@@ -58,6 +58,12 @@ func (model *Model) acceptMetadata(message *metadataMsg) tea.Cmd {
 		model.openAfterStat = false
 		return nil
 	}
+	if row := model.selectedRow(); row != nil && row.key == message.key {
+		metadata := message.entry.GetMetadata()
+		row.kind = message.entry.GetType()
+		row.size = metadata.GetSize()
+		row.hasSize = metadata != nil && metadata.Size != nil
+	}
 	if model.openAfterStat {
 		model.openAfterStat = false
 		return model.openMetadata()
@@ -71,12 +77,12 @@ func (model *Model) enterSelected() tea.Cmd {
 		return nil
 	}
 	if !row.accessible {
-		model.status = "This native name cannot be opened; the enumerated name is preserved unchanged."
+		model.status = "Name cannot be opened"
 		return nil
 	}
 	if model.metadataBusy && model.metadataKey == row.key {
 		model.openAfterStat = true
-		model.status = "Inspecting selected native name before opening; links will not be followed."
+		model.status = "Inspecting…"
 		return nil
 	}
 	model.metadataKey = ""
@@ -94,21 +100,21 @@ func (model *Model) openMetadata() tea.Cmd {
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_DIRECTORY:
 		target, valid := model.target.child(row)
 		if !valid {
-			model.status = "Native target exceeds the broker's 64-component/16 KiB bound."
+			model.status = "Native path bound exceeded"
 			return nil
 		}
-		return model.navigate(target, anchor{}, "Opened native directory at page 1; links are never followed.")
+		return model.navigate(target, anchor{}, "Opening directory")
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE:
 		return model.startPreview(0)
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_SYMLINK,
 		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REPARSE_POINT:
-		model.status = "Link/reparse metadata only; traversal and content reads are intentionally prohibited."
+		model.status = "Link traversal disabled"
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_OTHER:
-		model.status = "Special-object metadata only; preview accepts regular files, not devices, sockets, or pipes."
+		model.status = "Special file · no content preview"
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_UNSPECIFIED:
-		model.status = "Native type is unknown; no traversal or content read attempted."
+		model.status = "Unknown file type"
 	default:
-		model.status = "Unsupported native object type; no traversal or content read attempted."
+		model.status = "Unsupported file type"
 	}
 	return nil
 }
@@ -121,27 +127,28 @@ func (model *Model) startPreview(offset uint64) tea.Cmd {
 	}
 	root := model.target.root
 	if !root.GetContentReadAllowed() {
-		model.status = "Content read denied by this root's separate grant; metadata browsing remains available."
+		model.status = "Read disabled for this root"
 		return nil
 	}
 	if !root.GetContentReadSupported() {
-		model.status = "Content read unsupported by the native backend: " + root.GetContentReadReason()
+		model.status = "Read unsupported · " + root.GetContentReadReason()
 		return nil
 	}
 	bound := min(model.readBound, uint32(previewBytes))
 	if bound == 0 {
-		model.status = "No positive content-read bound was negotiated; no preview requested."
+		model.status = "Read disabled · no negotiated byte limit"
 		return nil
 	}
 	if offset > math.MaxInt64-uint64(bound) {
-		model.status = "Preview range exceeds the native signed-offset bound."
+		model.status = "Preview offset bound exceeded"
 		return nil
 	}
 	target, valid := model.target.child(row)
 	if !valid {
-		model.status = "Native preview target exceeds the broker's component/path bound."
+		model.status = "Native path bound exceeded"
 		return nil
 	}
+	model.status = ""
 	model.clearPreview()
 	ctx, cancel := context.WithCancel(model.selectCtx)
 	model.readCancel = cancel
@@ -188,7 +195,7 @@ func (model *Model) shiftRange(direction int) tea.Cmd {
 	switch {
 	case direction > 0:
 		if model.preview.GetEof() {
-			model.status = "Preview observed EOF; Enter rereads from zero after fresh selection metadata."
+			model.status = endOfDataLabel
 			return nil
 		}
 		offset += uint64(len(model.preview.GetData()))
@@ -240,13 +247,13 @@ func describeError(err error) string {
 func statusLabel(code v1.Code) string {
 	switch code {
 	case v1.Code_UNSUPPORTED:
-		return "unsupported by this broker/platform"
+		return "unsupported"
 	case v1.Code_POLICY_DENIED:
-		return "denied by explicit broker policy"
+		return "policy denied"
 	case v1.Code_PERMISSION_DENIED:
-		return "denied by native permissions"
+		return "permission denied"
 	case v1.Code_RESOURCE_GONE, v1.Code_STALE_IDENTITY:
-		return "native object or cursor changed/expired"
+		return "stale"
 	case v1.Code_OK, v1.Code_INVALID_ARGUMENT, v1.Code_NOT_FOUND, v1.Code_RESOURCE_EXHAUSTED,
 		v1.Code_DEADLINE_EXCEEDED, v1.Code_CANCELLED, v1.Code_INTERNAL, v1.Code_TRANSPORT,
 		v1.Code_DATA_GAP, v1.Code_RESYNC_REQUIRED, v1.Code_INCOMPATIBLE_VERSION:

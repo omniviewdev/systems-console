@@ -22,8 +22,10 @@ type fileRow struct {
 	match      string
 	key        string
 	ordinal    uint64
+	size       uint64
 	kind       v1.FilesystemEntryType
 	accessible bool
+	hasSize    bool
 }
 
 type directoryPage struct {
@@ -38,11 +40,12 @@ type rowRef struct {
 }
 
 type directoryRows struct {
-	pages   []directoryPage
-	visible []rowRef
-	bytes   int
-	loaded  int
-	evicted bool
+	pages    []directoryPage
+	visible  []rowRef
+	bytes    int
+	loaded   int
+	encoding v1.FilesystemNameEncoding
+	evicted  bool
 }
 
 func (rows *directoryRows) Len() int { return len(rows.visible) }
@@ -53,9 +56,12 @@ func (rows *directoryRows) Cells(index int, cells []string) {
 	row := rows.at(index)
 	cells[0] = row.display
 	cells[1] = entryType(row.kind)
-	cells[2] = "select to inspect"
+	cells[2] = "—"
+	if row.hasSize {
+		cells[2] = ui.Bytes(row.size)
+	}
 	if !row.accessible {
-		cells[2] = "native name cannot be opened"
+		cells[2] = "denied"
 	}
 }
 
@@ -84,10 +90,12 @@ func (rows *directoryRows) add(entries []*v1.FilesystemEntry, number, firstOrdin
 		native := string(entry.GetName())
 		ordinal := firstOrdinal + uint64(index)
 		key := strconv.FormatUint(ordinal, 10) + ":" + native
-		match := strings.ToLower(entry.GetDisplayName())
+		display := nativeDisplayName(native, entry.GetDisplayName(), rows.encoding)
+		match := strings.ToLower(display)
 		page.rows = append(page.rows, fileRow{
-			native: native, display: entry.GetDisplayName(), match: match, key: key,
+			native: native, display: display, match: match, key: key,
 			ordinal: ordinal, kind: entry.GetType(), accessible: entry.GetAccessibleName(),
+			size: entry.GetMetadata().GetSize(), hasSize: entry.GetMetadata() != nil && entry.GetMetadata().Size != nil,
 		})
 	}
 	rows.pages = append(rows.pages, page)
@@ -95,6 +103,24 @@ func (rows *directoryRows) add(entries []*v1.FilesystemEntry, number, firstOrdin
 	rows.loaded += len(page.rows)
 	rows.filter(filter)
 	return true
+}
+
+func nativeDisplayName(native, escaped string, encoding v1.FilesystemNameEncoding) string {
+	if encoding != v1.FilesystemNameEncoding_FILESYSTEM_NAME_ENCODING_POSIX_BYTES || native == "" {
+		return escaped
+	}
+	for index, character := range native {
+		if character == utf8.RuneError {
+			if _, size := utf8.DecodeRuneInString(native[index:]); size == 1 {
+				return escaped
+			}
+		}
+		// Literal quotes and backslashes must not mimic broker-escaped names.
+		if !unicode.IsGraphic(character) || character == '"' || character == '\\' {
+			return escaped
+		}
+	}
+	return native
 }
 
 func pageCost(entries []*v1.FilesystemEntry, firstOrdinal uint64) int {
@@ -138,9 +164,9 @@ func (rows *rootRows) Key(index int) string {
 
 func (rows *rootRows) Cells(index int, cells []string) {
 	root := rows.roots[index]
-	cells[0] = root.GetReference().GetId()
-	cells[1] = contentPolicy(root)
-	cells[2] = root.GetSource()
+	cells[0] = "Root " + strconv.Itoa(index+1)
+	cells[1] = root.GetSource()
+	cells[2] = contentPolicy(root)
 }
 
 func entryType(kind v1.FilesystemEntryType) string {
@@ -150,31 +176,31 @@ func entryType(kind v1.FilesystemEntryType) string {
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_DIRECTORY:
 		return "directory"
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_SYMLINK:
-		return "symlink (not followed)"
+		return "symlink"
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REPARSE_POINT:
-		return "reparse (not followed)"
+		return "reparse"
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_OTHER:
-		return "special object"
+		return "special"
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_UNSPECIFIED:
-		return "type unknown"
+		return "unknown"
 	default:
-		return "unsupported type"
+		return "unknown"
 	}
 }
 
 func contentPolicy(root *v1.FilesystemRoot) string {
 	if !root.GetContentReadAllowed() {
-		return "content denied by grant"
+		return "disabled"
 	}
 	if !root.GetContentReadSupported() {
-		return "content unsupported"
+		return "n/a"
 	}
-	return "content granted"
+	return "enabled"
 }
 
 func metadataSize(metadata *v1.FilesystemMetadata) string {
 	if metadata == nil || metadata.Size == nil {
-		return "size unavailable"
+		return "—"
 	}
 	return ui.Bytes(metadata.GetSize())
 }

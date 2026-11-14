@@ -8,22 +8,23 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
-// View renders only the current bounded table window and visible preview lines.
-// Native names, identity bytes, and file bytes never become terminal controls.
+const endOfDataLabel = "EOF"
+
+// View renders only the current table window and visible preview lines.
+// Native names and file bytes never become terminal controls.
 func (model *Model) View() tea.View {
 	if model.width == 0 || model.height == 0 {
 		return tea.View{}
 	}
 	if model.width < minimumPaneWidth || model.height < minimumPaneHeight {
-		return tea.View{
-			Content: ui.Clip("Files needs at least 64 columns × 17 rows. Resize to browse safely.", model.width),
-		}
+		return tea.View{Content: ui.Frame(model.theme, "Files", "Resize to browse", model.width, model.height)}
 	}
 	if model.picker {
 		return tea.View{Content: model.rootsView()}
@@ -32,163 +33,320 @@ func (model *Model) View() tea.View {
 }
 
 func (model *Model) rootsView() string {
-	lines := make([]string, 0, model.height)
-	lines = append(lines,
-		model.theme.Heading.Render(ui.Clip("Files · explicitly granted roots", model.width)),
-		model.statusLine(),
-		model.safeLine(model.rootNote()),
-		model.safeLine(fmt.Sprintf("Effective page ≤%d names; preview ≤%s. No local-path inference.",
-			model.pageLimit, ui.Bytes(uint64(model.readBound)))),
-	)
-	for line := range strings.SplitSeq(model.table.View(model.theme, &model.roots), "\n") {
-		lines = append(lines, line)
+	layout := model.dimensions()
+	content := model.table.View(model.theme, &model.roots)
+	if model.roots.Len() == 0 {
+		content = "No roots granted"
+		switch {
+		case model.loading:
+			content = "Loading roots…"
+		case model.restart:
+			content = "Discovery failed"
+		case model.api == nil:
+			content = "Connect to browse"
+		}
 	}
-	lines = append(lines,
-		model.safeLine("↑↓/j/k rows · Enter browse · r discover grants · Esc return to prior target"),
-		model.safeLine("No default roots. No symlink traversal, watches, edits, or external tools."),
-	)
-	return strings.Join(lines[:min(len(lines), model.height)], "\n")
+	return strings.Join([]string{
+		model.headerLine("Locations", strconv.Itoa(model.roots.Len())+" roots"),
+		model.panesView(layout, "Roots", content, model.rootDetails(layout)),
+		model.footerLine(),
+	}, "\n")
 }
 
 func (model *Model) directoryView() string {
-	lines := make([]string, 0, model.height)
-	title := "Files · native order"
-	if model.target != nil {
-		title += " · " + contentPolicy(model.target.root)
-		if model.target.root.GetNameEncoding() == v1.FilesystemNameEncoding_FILESYSTEM_NAME_ENCODING_WINDOWS_UTF16LE {
-			title += " · EXPERIMENTAL Windows"
+	layout := model.dimensions()
+	state := model.coverage()
+	stateWidth := ansi.StringWidth(ui.Clip(state, model.width/toolbarStateWidthDivisor))
+	pathWidth := max(0, model.width-stateWidth-toolbarSectionGap)
+	content := model.table.View(model.theme, &model.rows)
+	if model.rows.Len() == 0 {
+		content = "No entries loaded"
+		switch {
+		case model.loading:
+			content = "Loading directory…"
+		case model.restart:
+			content = "Directory unavailable"
+		case model.filter != "":
+			content = "No loaded matches"
+		case model.target == nil:
+			content = "Choose a root"
+		case model.eof:
+			content = "Empty directory"
 		}
 	}
-	lines = append(lines,
-		model.theme.Heading.Render(ui.Clip(title, model.width)),
-		breadcrumb(model.target, model.width),
-		model.statusLine(),
-		model.safeLine(model.coverage()),
-	)
-	filter := "Loaded-row name filter (/): " + ui.Safe(model.filter)
-	if model.editingFilter {
-		filter += "▏ [Enter accept · Esc restore · Ctrl+u clear]"
-	} else {
-		filter += " [only loaded names; never global search/sort]"
-	}
-	lines = append(lines, ui.Clip(filter, model.width))
-	for line := range strings.SplitSeq(model.table.View(model.theme, &model.rows), "\n") {
-		lines = append(lines, line)
-	}
-	metadata := model.metadataLines()
-	if model.height < expandedPaneHeight {
-		metadata = metadata[:min(1, len(metadata))]
-	}
-	for _, line := range metadata {
-		lines = append(lines, model.safeLine(line))
-	}
-	for _, line := range model.previewLines() {
-		lines = append(lines, ui.Clip(line, model.width))
-	}
-	lines = append(lines,
-		model.safeLine("Enter open · Backspace/u parent · o roots · n next page · r restart"),
-		model.safeLine("↑↓ rows · [/] history · / loaded filter · x text/hex · <> range · Ctrl+↑↓ preview"),
-	)
-	return strings.Join(lines[:min(len(lines), model.height)], "\n")
+	return strings.Join([]string{
+		model.headerLine(model.breadcrumb(pathWidth), state),
+		model.panesView(layout, "Directory", content, model.selectionDetails(layout)),
+		model.footerLine(),
+	}, "\n")
 }
 
-func (model *Model) safeLine(value string) string { return ui.Clip(ui.Safe(value), model.width) }
+func (model *Model) panesView(layout paneLayout, title, listing, details string) string {
+	list := ui.Frame(model.theme, title, listing, layout.listWidth, layout.listHeight)
+	if layout.detailWidth == 0 {
+		return list
+	}
+	detailTitle := "Selection"
+	if model.showDetails {
+		detailTitle = "Details"
+	} else if !model.picker && (model.preview != nil || model.previewBusy || model.previewErr != nil) {
+		detailTitle = "Preview"
+	}
+	detail := ui.Frame(model.theme, detailTitle, details, layout.detailWidth, layout.detailHeight)
+	if layout.detailWidth == model.width {
+		return lipgloss.JoinVertical(lipgloss.Left, list, detail)
+	}
+	if layout.navigator == 0 {
+		return lipgloss.JoinHorizontal(lipgloss.Top, list, " ", detail)
+	}
+	navigator := ui.Frame(model.theme, "Locations", model.navigatorLines(layout),
+		layout.navigator, layout.bodyHeight)
+	return lipgloss.JoinHorizontal(lipgloss.Top, navigator, " ", list, " ", detail)
+}
 
-func (model *Model) statusLine() string {
-	status := model.status
+func (model *Model) headerLine(label, state string) string {
+	state = ui.Clip(ui.Safe(state), model.width/toolbarStateWidthDivisor)
+	remaining := max(0, model.width-ansi.StringWidth(state)-toolbarSectionGap)
+	label = ui.Clip(label, remaining)
+	gap := max(0, model.width-ansi.StringWidth(label)-ansi.StringWidth(state))
+	return model.theme.Heading.Render(label) + strings.Repeat(" ", gap) + model.theme.Dim.Render(state)
+}
+
+func (model *Model) footerLine() string {
+	rows := model.currentRows()
+	selected := 0
+	if rows.Len() > 0 {
+		selected = model.table.Index() + 1
+	}
+	status := fmt.Sprintf("%d/%d", selected, rows.Len())
+	if model.preview != nil && !model.picker {
+		status += fmt.Sprintf(" · @%d · %s", model.preview.GetOffset(), ui.Bytes(uint64(len(model.preview.GetData()))))
+	}
+	if model.status != "" {
+		status = model.status
+	}
 	if model.loading {
-		status = "Loading… " + status
+		status = "Loading…"
 	}
+	if model.editingFilter {
+		status = "/ " + model.filter + "▏ · loaded names"
+	}
+	style := model.theme.Dim
 	if model.cleanupErr != nil {
-		status = "Iterator cleanup failed: " + describeError(model.cleanupErr)
-		return model.theme.Warning.Render(model.safeLine(status))
+		status = "Cleanup failed · " + describeError(model.cleanupErr)
+		style = model.theme.Warning
+	} else if model.restart {
+		style = model.theme.Warning
 	}
-	return model.theme.Dim.Render(model.safeLine(status))
-}
-
-func (model *Model) rootNote() string {
-	if model.roots.Len() == 0 {
-		return "No native root selected. Browsing requires an explicit broker launch grant."
-	}
-	root := model.roots.roots[model.table.Index()]
-	note := fmt.Sprintf("Content grant: %t · native support: %t", root.GetContentReadAllowed(),
-		root.GetContentReadSupported())
-	if root.GetNameEncoding() == v1.FilesystemNameEncoding_FILESYSTEM_NAME_ENCODING_WINDOWS_UTF16LE {
-		note = "EXPERIMENTAL Windows; native runtime acceptance pending. " + note
-	}
-	if root.GetContentReadReason() != "" {
-		note += ". " + root.GetContentReadReason()
-	}
-	return note
+	line := ui.Clip(ui.Safe(status), model.width)
+	return style.Render(line) + strings.Repeat(" ", max(0, model.width-ansi.StringWidth(line)))
 }
 
 func (model *Model) coverage() string {
-	state := "MORE (n)"
+	count := strconv.Itoa(model.rows.loaded) + " loaded"
+	if model.filter != "" {
+		count = fmt.Sprintf("%d/%d loaded", model.rows.Len(), model.rows.loaded)
+	}
+	state := "MORE"
 	if model.eof {
-		state = "iterator EOF; not a snapshot"
+		state = endOfDataLabel
+	}
+	if model.rows.evicted {
+		state = "GAP · " + state
 	}
 	if model.restart {
-		state = "RESTART REQUIRED (r)"
+		state = "STALE"
 	}
-	pages := "none"
-	if len(model.rows.pages) > 0 {
-		pages = strconv.FormatUint(model.rows.pages[0].number, 10) + "–" +
-			strconv.FormatUint(model.rows.pages[len(model.rows.pages)-1].number, 10)
+	return count + " · " + state
+}
+
+func (model *Model) rootDetails(layout paneLayout) string {
+	if model.roots.Len() == 0 || layout.detailWidth <= paneBorderLines || layout.detailHeight <= paneBorderLines {
+		return ""
 	}
-	return fmt.Sprintf("Loaded %d/%d shown · pages %s · seen %d · %s", model.rows.Len(),
-		model.rows.loaded, pages, model.observed, state)
+	index := model.table.Index()
+	root := model.roots.roots[index]
+	lines := []string{
+		"Root " + strconv.Itoa(index+1),
+		"Backend  " + root.GetSource(),
+		"Read     " + contentPolicy(root),
+	}
+	if (!root.GetContentReadAllowed() || !root.GetContentReadSupported()) && root.GetContentReadReason() != "" {
+		lines = append(lines, root.GetContentReadReason())
+	}
+	if model.showDetails {
+		lines = append(lines,
+			"ID  "+root.GetReference().GetId(),
+			"Generation  "+root.GetReference().GetGeneration(),
+			"Encoding  "+root.GetNameEncoding().String(),
+			fmt.Sprintf("Page limit  %d", model.pageLimit),
+			"Read limit  "+ui.Bytes(uint64(model.readBound)),
+		)
+	}
+	height := max(0, layout.detailHeight-paneBorderLines)
+	return model.detailLines(lines[:min(len(lines), height)], max(0, layout.detailWidth-paneBorderLines))
+}
+
+func (model *Model) selectionDetails(layout paneLayout) string {
+	width, height := max(0, layout.detailWidth-paneBorderLines), max(0, layout.detailHeight-paneBorderLines)
+	if width == 0 || height == 0 {
+		return ""
+	}
+	lines := model.metadataLines()
+	switch {
+	case model.showDetails:
+		lines = model.inspectionLines(lines)
+	case model.preview != nil || model.previewBusy || model.previewErr != nil:
+		lines = model.previewDetailLines(lines, width, height)
+	default:
+		lines = model.contentDetailLines(lines, height)
+	}
+	return model.detailLines(lines[:min(len(lines), height)], width)
+}
+
+func (model *Model) inspectionLines(lines []string) []string {
+	if model.metadata != nil {
+		lines = metadataEvidenceLines(lines, model.metadata.GetMetadata())
+	}
+	if model.target != nil {
+		lines = append(lines,
+			"Root ID  "+model.target.root.GetReference().GetId(),
+			"Generation  "+model.target.root.GetReference().GetGeneration(),
+		)
+	}
+	lines = append(lines, fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed))
+	if model.preview != nil {
+		lines = append(lines, previewEvidence(model.preview))
+	}
+	return lines
+}
+
+func metadataEvidenceLines(lines []string, metadata *v1.FilesystemMetadata) []string {
+	if metadata != nil && metadata.Uid != nil && metadata.Gid != nil {
+		lines = append(lines, fmt.Sprintf("Owner  %d:%d", metadata.GetUid(), metadata.GetGid()))
+	}
+	if metadata != nil && metadata.Links != nil {
+		lines = append(lines, fmt.Sprintf("Links  %d", metadata.GetLinks()))
+	}
+	return append(lines,
+		"Native ID  "+shortEvidence(metadata.GetIdentity()),
+		"Weak rev   "+shortEvidence(metadata.GetRevision()),
+		"Changed  "+timestamp(metadata.GetChanged()),
+		"Created  "+timestamp(metadata.GetCreated()),
+	)
+}
+
+func (model *Model) previewDetailLines(lines []string, width, height int) []string {
+	previewHeight := model.previewHeight()
+	separation := 0
+	if height >= expandedSelectionHeight {
+		separation = 1
+	}
+	summaryHeight := max(0, height-previewHeight-separation)
+	lines = lines[:min(len(lines), summaryHeight)]
+	if separation != 0 {
+		lines = append(lines, "")
+	}
+	return append(lines, model.previewLines(width, previewHeight)...)
+}
+
+func (model *Model) contentDetailLines(lines []string, height int) []string {
+	row := model.selectedRow()
+	if row == nil || row.kind != v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE {
+		return lines
+	}
+	if height <= len(lines)+1 {
+		lines = lines[:max(0, height-1)]
+	} else {
+		lines = append(lines, "")
+	}
+	return append(lines, model.contentReadState())
+}
+
+func (model *Model) contentReadState() string {
+	if model.readBound == 0 || model.target != nil && !model.target.root.GetContentReadAllowed() {
+		return "Read disabled"
+	}
+	if model.target != nil && !model.target.root.GetContentReadSupported() {
+		return "Read unsupported"
+	}
+	return "Content not opened"
+}
+
+func (model *Model) detailLines(lines []string, width int) string {
+	for index := range lines {
+		lines[index] = ui.Clip(ui.Safe(lines[index]), width)
+		if index == 0 {
+			lines[index] = model.theme.Heading.Render(lines[index])
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (model *Model) metadataLines() []string {
-	if model.selectedRow() == nil {
-		return []string{"Selected metadata: no loaded row selected.", "", ""}
+	row := model.selectedRow()
+	if row == nil {
+		return []string{"No item selected"}
 	}
+	size := "—"
+	if row.hasSize {
+		size = ui.Bytes(row.size)
+	}
+	lines := []string{row.display, entryType(row.kind) + " · " + size}
 	if model.metadataBusy {
-		return []string{"Selected metadata: inspecting exact native name…", "", ""}
+		return append(lines, "Inspecting…", "")
 	}
 	if model.metadataErr != nil {
-		return []string{
-			"Selected metadata: " + describeError(model.metadataErr),
-			"Inspection failed; this is not an empty file or a permission grant.", "",
-		}
+		return append(lines, describeError(model.metadataErr), "")
 	}
 	if model.metadata == nil {
-		return []string{"Selected metadata unavailable; Enter explicitly inspects before opening.", "", ""}
+		return append(lines, "Metadata —", "")
 	}
 	metadata := model.metadata.GetMetadata()
-	first := entryType(model.metadata.GetType()) + " · " + metadataSize(metadata) + " · " + permissions(metadata)
-	if metadata != nil && metadata.Uid != nil && metadata.Gid != nil {
-		first += fmt.Sprintf(" · uid:gid %d:%d", metadata.GetUid(), metadata.GetGid())
+	mode := "Permissions —"
+	if metadata != nil && metadata.UnixMode != nil {
+		mode = permissions(metadata)
 	}
-	second := "Opaque native ID " + shortEvidence(metadata.GetIdentity()) + " · weak revision " +
-		shortEvidence(metadata.GetRevision()) + " (not a hash, snapshot, or authority)"
-	third := "Modified " + timestamp(metadata.GetModified()) + " · status changed " + timestamp(metadata.GetChanged())
-	return []string{first, second, third}
+	lines[1] = entryType(model.metadata.GetType()) + " · " + metadataSize(metadata)
+	return append(lines, mode, "Modified "+timestamp(metadata.GetModified()))
 }
 
 func timestamp(value *v1.FilesystemTimestamp) string {
 	if value == nil {
-		return "unavailable"
+		return "—"
 	}
-	return time.Unix(value.GetSeconds(), int64(value.GetNanos())).UTC().Format(time.RFC3339Nano)
+	return time.Unix(value.GetSeconds(), int64(value.GetNanos())).UTC().Format("2006-01-02 15:04Z")
 }
 
-func breadcrumb(target *location, width int) string {
-	if target == nil {
-		return "No native directory selected."
+func (model *Model) rootIndex(root *v1.FilesystemRoot) int {
+	for index, candidate := range model.roots.roots {
+		if candidate.GetReference().GetId() == root.GetReference().GetId() &&
+			candidate.GetReference().GetGeneration() == root.GetReference().GetGeneration() {
+			return index
+		}
 	}
-	root := ui.Clip("root:"+ui.Safe(target.root.GetReference().GetId()), width)
-	if len(target.components) == 0 {
-		return root + " (grant root)"
+	return -1
+}
+
+func (model *Model) breadcrumb(width int) string {
+	if model.target == nil {
+		return "Locations"
 	}
-	const separator = " › "
+	root := "Root"
+	if index := model.rootIndex(model.target.root); index >= 0 {
+		root += " " + strconv.Itoa(index+1)
+	}
+	if len(model.target.components) == 0 {
+		return root + " /"
+	}
+	const separator = " / "
 	remaining := max(0, width-ansi.StringWidth(root)-ansi.StringWidth(separator))
-	parts := make([]string, 0, len(target.components))
-	for index := range slices.Backward(target.components) {
+	parts := make([]string, 0, len(model.target.components))
+	for index := range slices.Backward(model.target.components) {
 		if remaining <= 0 {
 			break
 		}
-		label := ui.Clip(ui.Safe(target.components[index].display), remaining)
+		label := ui.Clip(ui.Safe(model.target.components[index].display), remaining)
 		parts = append(parts, label)
 		remaining -= ansi.StringWidth(label) + ansi.StringWidth(separator)
 		if index > 0 && remaining <= 1 {
@@ -198,4 +356,29 @@ func breadcrumb(target *location, width int) string {
 	}
 	slices.Reverse(parts)
 	return ui.Clip(root+separator+strings.Join(parts, separator), width)
+}
+
+func (model *Model) navigatorLines(layout paneLayout) string {
+	height := max(0, layout.bodyHeight-paneBorderLines)
+	selected := -1
+	if model.target != nil {
+		selected = model.rootIndex(model.target.root)
+	}
+	start := max(0, selected-height+1)
+	end := min(model.roots.Len(), start+height)
+	lines := make([]string, 0, max(0, end-start))
+	for index := start; index < end; index++ {
+		label := "  Root " + strconv.Itoa(index+1)
+		if index == selected {
+			label = "› Root " + strconv.Itoa(index+1)
+		}
+		label = ui.Clip(label, max(0, layout.navigator-paneBorderLines))
+		if index == selected {
+			label = model.theme.Selected.Render(label)
+		} else {
+			label = model.theme.Dim.Render(label)
+		}
+		lines = append(lines, label)
+	}
+	return strings.Join(lines, "\n")
 }

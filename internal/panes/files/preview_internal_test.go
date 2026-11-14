@@ -84,7 +84,7 @@ func TestVisiblePreviewSegmentsKeepNULAndControlsBounded(t *testing.T) {
 	payload := make([]byte, previewBytes)
 	payload[7], payload[8] = '\x1b', '\x07'
 	expected := bytes.Clone(payload)
-	lines := textLines(payload, math.MaxInt64-previewBytes, 0, 80, 6)
+	lines := textLines(payload, 0, 80, 6)
 	if len(lines) != 6 || !strings.Contains(lines[0], `\x00`) {
 		t.Fatalf("visible NUL preview = %v", lines)
 	}

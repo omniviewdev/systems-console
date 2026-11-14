@@ -1,5 +1,5 @@
-// Package packages presents offline native package database observations only.
-// Inventory refresh never updates repositories, downloads, or changes packages.
+// Package packages presents a bounded, read-only native package inventory.
+// Compact rows expose native state; selected details retain coverage evidence.
 package packages
 
 import (
@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/session"
@@ -21,16 +22,15 @@ const (
 	maxQueryBytes           = 256
 	maxViewWidth            = 4096
 	maxViewHeight           = 512
-	minimumWidth            = 60
-	minimumHeight           = 12
+	sidebarMinimumWidth     = 110
+	sidebarWidth            = 40
 	requestTimeout          = 15 * time.Second
 	keyEnter                = "enter"
 	keyEscape               = "esc"
-	versionColumnWidth      = 20
-	architectureColumnWidth = 12
-	stateColumnWidth        = 23
-	paneFrameLines          = 7
-	detailPageFrameLines    = paneFrameLines + 1
+	versionColumnWidth      = 18
+	architectureColumnWidth = 8
+	stateColumnWidth        = 16
+	frameBorderCells        = 2
 )
 
 type viewEpoch uint64
@@ -62,6 +62,7 @@ type Model struct {
 	loading      bool
 	searching    bool
 	details      bool
+	diagnostics  bool
 }
 
 var _ pane.Pane = (*Model)(nil)
@@ -74,9 +75,9 @@ func New(theme *ui.Theme) *Model {
 	return &Model{
 		theme: theme,
 		table: ui.NewTable(
-			ui.Column{Title: "Name"},
+			ui.Column{Title: "Package"},
 			ui.Column{Title: "Version", Width: versionColumnWidth},
-			ui.Column{Title: "Architecture", Width: architectureColumnWidth},
+			ui.Column{Title: "Arch", Width: architectureColumnWidth},
 			ui.Column{Title: "State", Width: stateColumnWidth},
 		),
 	}
@@ -89,7 +90,7 @@ func (model *Model) Init() tea.Cmd { return nil }
 func (model *Model) Resize(width, height int) {
 	model.width = min(max(0, width), maxViewWidth)
 	model.height = min(max(0, height), maxViewHeight)
-	model.table.Resize(model.width, max(0, model.height-paneFrameLines))
+	model.resizeTable()
 }
 
 // Bind resets all host facts before starting the active view request.
@@ -116,12 +117,26 @@ func (model *Model) Close() tea.Cmd {
 	}
 	model.viewEpoch++
 	model.active, model.loading, model.searching, model.details = false, false, false, false
+	model.diagnostics = false
 	model.session = nil
 	return nil
 }
 
 // CapturesInput keeps local search and detail navigation ahead of root shortcuts.
 func (model *Model) CapturesInput() bool { return model.searching || model.details }
+
+// Help supplies the root's on-demand key overlay.
+func (model *Model) Help() string {
+	return strings.Join([]string{
+		"↑/↓, j/k  Select package · PgUp/PgDn  Page",
+		"/  Filter · Enter  Selected details",
+		"r  Refresh native inventory · d  Diagnostics",
+		"Esc  Close details / clear filter",
+		"Details: ↑/↓ scroll · Home/End first/last",
+		"Native database only · read-only",
+		"dpkg only; other providers unsupported",
+	}, "\n")
+}
 
 func (model *Model) refresh() tea.Cmd {
 	if !model.active || model.session == nil {
@@ -145,22 +160,9 @@ func (model *Model) refresh() tea.Cmd {
 
 // Update accepts results only from the current host and explicit request epoch.
 func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	defer model.resizeTable()
 	if result, ok := message.(inventoryMsg); ok {
-		if !model.active || result.sessionEpoch != model.sessionEpoch || result.viewEpoch != model.viewEpoch {
-			return model, nil
-		}
-		model.loading = false
-		if model.cancel != nil {
-			model.cancel()
-			model.cancel = nil
-		}
-		if result.err != nil {
-			model.err = boundedSafe(result.err.Error(), maxMetadataBytes)
-			return model, nil
-		}
-		model.inventory = result.result
-		model.filter()
-		model.detailOffset = 0
+		model.acceptInventory(&result)
 		return model, nil
 	}
 	if !model.active {
@@ -171,34 +173,61 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model, nil
 	}
 	if key, ok := message.(tea.KeyPressMsg); ok {
-		if model.details {
-			if key.String() == "r" {
-				command := model.refresh()
-				return model, command
-			}
-			model.updateDetails(key.String())
-			return model, nil
-		}
-		switch key.String() {
-		case "/":
-			model.searching = true
-			model.queryBefore = model.query
-		case "r":
-			command := model.refresh()
-			return model, command
-		case keyEnter:
-			model.details = model.rows.Len() != 0
-			model.detailOffset = 0
-		case keyEscape:
-			model.query = ""
-			model.filter()
-		default:
-			model.table.Update(message, &model.rows)
-		}
-	} else if !model.details {
+		command := model.updateKey(key)
+		return model, command
+	}
+	if !model.details {
 		model.table.Update(message, &model.rows)
 	}
 	return model, nil
+}
+
+func (model *Model) acceptInventory(result *inventoryMsg) {
+	if !model.active || result.sessionEpoch != model.sessionEpoch || result.viewEpoch != model.viewEpoch {
+		return
+	}
+	model.loading = false
+	if model.cancel != nil {
+		model.cancel()
+		model.cancel = nil
+	}
+	if result.err != nil {
+		model.err = boundedSafe(result.err.Error(), maxMetadataBytes)
+		return
+	}
+	model.inventory = result.result
+	model.filter()
+	model.detailOffset = 0
+}
+
+func (model *Model) updateKey(key tea.KeyPressMsg) tea.Cmd {
+	switch key.String() {
+	case "d":
+		model.diagnostics = !model.diagnostics
+		model.details = model.diagnostics
+		model.detailOffset = 0
+		return nil
+	case "r":
+		return model.refresh()
+	}
+	if model.details {
+		model.updateDetails(key.String())
+		return nil
+	}
+	switch key.String() {
+	case "/":
+		model.searching = true
+		model.queryBefore = model.query
+	case keyEnter:
+		model.details = true
+		model.detailOffset = 0
+	case keyEscape:
+		model.query = ""
+		model.filter()
+	default:
+		model.table.Update(key, &model.rows)
+	}
+	return nil
 }
 
 func (model *Model) updateSearch(message tea.Msg) {
@@ -251,77 +280,165 @@ func (model *Model) updateDetails(key string) {
 	switch key {
 	case keyEscape, keyEnter, "q":
 		model.details = false
+		model.diagnostics = false
+		model.detailOffset = 0
 	case "up", "k":
 		model.detailOffset = max(0, model.detailOffset-1)
 	case "down", "j":
 		model.detailOffset++
 	case "pgup", "ctrl+u":
-		model.detailOffset = max(0, model.detailOffset-max(1, model.height-detailPageFrameLines))
+		model.detailOffset = max(0, model.detailOffset-model.detailHeight())
 	case "pgdown", "ctrl+d":
-		model.detailOffset += max(1, model.height-detailPageFrameLines)
+		model.detailOffset += model.detailHeight()
 	case "home", "g":
 		model.detailOffset = 0
 	case "end", "G":
 		model.detailOffset = maxViewHeight
 	}
-	model.detailOffset = min(model.detailOffset, max(0, len(model.detailLines())-max(1, model.height-paneFrameLines)))
+	model.detailOffset = min(model.detailOffset, max(0, len(model.currentDetailLines())-model.detailHeight()))
 }
 
-// View formats only visible table records or the selected bounded detail record.
-func (model *Model) View() tea.View {
-	if model.width < minimumWidth || model.height < minimumHeight {
-		return tea.NewView(ui.Clip("Packages requires at least 60×12 terminal cells.", model.width))
+// bodyHeight reserves a single count strip and an optional filter strip.
+func (model *Model) bodyHeight() int {
+	height := model.height - 1
+	if model.searching || model.query != "" {
+		height--
 	}
-	lines := make([]string, 0, model.height)
-	add := func(line string) { lines = append(lines, ui.Clip(line, model.width)) }
-	add(model.theme.Heading.Render("Packages · offline dpkg only · other providers unsupported"))
-	status := fmt.Sprintf("%d/%d loaded · installed %d · residual %d · broken %d · other %d",
-		model.rows.Len(), len(model.inventory.entries), model.inventory.counts.installed,
-		model.inventory.counts.residual, model.inventory.counts.broken, model.inventory.counts.other)
-	add(status)
-	add(model.inventory.providerLine())
-	add(model.inventory.coverageLine())
-	add(model.inventory.ageLine(time.Now()))
+	return max(0, height)
+}
+
+func (model *Model) detailHeight() int { return max(1, model.bodyHeight()-frameBorderCells) }
+
+func (model *Model) resizeTable() {
+	width := model.width
+	if width >= sidebarMinimumWidth {
+		width -= sidebarWidth + 1
+	}
+	model.table.Resize(max(0, width-frameBorderCells), max(0, model.bodyHeight()-frameBorderCells))
+	model.table.SetIndex(model.table.Index(), &model.rows)
+}
+
+func (model *Model) summary() string {
+	if !model.inventory.received {
+		switch {
+		case model.loading:
+			return model.theme.Accent.Render("READING")
+		case model.err != "":
+			return model.theme.Danger.Render("UNAVAILABLE")
+		case !model.active:
+			return model.theme.Dim.Render("No active host")
+		default:
+			return model.theme.Dim.Render("No inventory")
+		}
+	}
+	count := fmt.Sprintf("%d packages", len(model.inventory.entries))
+	if model.query != "" {
+		count = fmt.Sprintf("%d/%d packages", model.rows.Len(), len(model.inventory.entries))
+	}
+	badge := ""
 	switch {
 	case model.err != "":
-		add(model.theme.Danger.Render("Unavailable · retained facts stale: " + model.err))
+		badge = model.theme.Danger.Render("STALE")
 	case model.loading:
-		add("Reading native database… · previous facts retained until completion")
-	case !model.active:
-		add("No active host · no package provider queried")
-	case model.inventory.partial:
-		reason := "native visibility or continuity is incomplete"
-		if len(model.inventory.limitations) != 0 {
-			reason = model.inventory.limitations[len(model.inventory.limitations)-1]
-		}
-		add(model.theme.Warning.Render("PARTIAL: " + reason))
-	case model.inventory.received:
-		add("Status database only; not payload integrity or an SBOM · no transactions")
-	default:
-		add("No package provider observation available")
+		badge = model.theme.Accent.Render("READING")
+	case model.inventory.partial || !model.inventory.complete || !model.inventory.coverageKnown:
+		badge = model.theme.Warning.Render("PARTIAL")
+	}
+	if badge != "" {
+		count = badge + " · " + count
+	}
+	return fmt.Sprintf("%s · %d installed · %d residual · %d broken · %d other",
+		count, model.inventory.counts.installed, model.inventory.counts.residual,
+		model.inventory.counts.broken, model.inventory.counts.other)
+}
+
+func (model *Model) detailsView(width, height int) string {
+	lines := model.currentDetailLines()
+	available := max(0, height-frameBorderCells)
+	offset := min(model.detailOffset, max(0, len(lines)-available))
+	content := strings.Join(lines[offset:min(len(lines), offset+available)], "\n")
+	title := "Selected"
+	if model.rows.Len() == 0 {
+		title = "Inventory"
+	}
+	if model.diagnostics {
+		title = "Diagnostics"
 	}
 	if model.details {
-		available := model.height - paneFrameLines
-		details := model.detailLines()
-		offset := min(model.detailOffset, max(0, len(details)-available))
-		for _, line := range details[offset:min(len(details), offset+available)] {
-			add(line)
-		}
-		add(fmt.Sprintf("Details %d–%d/%d · ↑↓ scroll · r reread · Esc/Enter back", offset+1,
-			min(len(details), offset+available), len(details)))
-	} else {
-		lines = append(lines, strings.Split(model.table.View(model.theme, &model.rows), "\n")...)
-		if model.rows.Len() == 0 && model.inventory.received {
-			add("No matching loaded entries; coverage above determines whether inventory is complete.")
-		}
-		if model.searching {
-			add("/" + ui.Safe(model.query) + "▏ · loaded facts · Enter apply · Esc cancel")
-		} else {
-			add("↑↓ select · / loaded-fact search · r reread database · Enter details · Esc clear")
-		}
+		title += " · " + fmt.Sprintf("%d/%d", offset+1, len(lines))
 	}
-	if len(lines) > model.height {
-		lines = lines[:model.height]
+	return ui.Frame(model.theme, title, content, width, height)
+}
+
+func (model *Model) currentDetailLines() []string {
+	if model.diagnostics {
+		return model.diagnosticsLines()
 	}
-	return tea.NewView(strings.Join(lines, "\n"))
+	return model.detailLines()
+}
+
+// View formats only visible rows and the selected bounded detail record.
+func (model *Model) View() tea.View {
+	if model.width <= 0 || model.height <= 0 {
+		return tea.NewView("")
+	}
+	lines := []string{ui.Clip(model.summary(), model.width)}
+	if model.searching || model.query != "" {
+		lines = append(lines, model.filterLine())
+	}
+	lines = append(lines, model.bodyView())
+	// Frame owns normal geometry; this bounds even one-row terminal allocations.
+	return tea.NewView(lipgloss.NewStyle().MaxWidth(model.width).MaxHeight(model.height).
+		Render(strings.Join(lines, "\n")))
+}
+
+func (model *Model) filterLine() string {
+	filter := "Filter: " + ui.Safe(model.query)
+	if model.searching {
+		filter += "▏"
+	}
+	return ui.Clip(model.theme.Accent.Render(filter), model.width)
+}
+
+func (model *Model) bodyView() string {
+	height := model.bodyHeight()
+	if model.diagnostics || (model.details && model.width < sidebarMinimumWidth) {
+		return model.detailsView(model.width, height)
+	}
+	width := model.width
+	wide := width >= sidebarMinimumWidth
+	if wide {
+		width -= sidebarWidth + 1
+	}
+	body := model.inventoryFrame(width, height)
+	if !wide {
+		return body
+	}
+	return lipgloss.JoinHorizontal(lipgloss.Top, body, " ",
+		model.detailsView(sidebarWidth, height))
+}
+
+func (model *Model) inventoryFrame(width, height int) string {
+	content := model.table.View(model.theme, &model.rows)
+	if model.rows.Len() == 0 {
+		content += "\n" + model.theme.Dim.Render(model.emptyInventoryLabel())
+	}
+	title := "Packages"
+	if model.inventory.source != "" {
+		title += " · " + model.inventory.source
+	}
+	return ui.Frame(model.theme, title, content, width, height)
+}
+
+func (model *Model) emptyInventoryLabel() string {
+	switch {
+	case model.inventory.received && model.query != "":
+		return "No matching packages"
+	case !model.inventory.received && model.loading:
+		return "Reading native database…"
+	case !model.inventory.received:
+		return "No inventory"
+	default:
+		return "No package records"
+	}
 }

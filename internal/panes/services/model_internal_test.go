@@ -58,7 +58,7 @@ func serviceModel(t *testing.T) (*Model, *recordingSDK) {
 	model.session, model.view, model.watch = 1, 1, 1
 	model.host = "operator@production.example:2222 (production)"
 	model.metadata = &v1.Metadata{
-		Source:           "linux:systemd-system-bus",
+		Source:           sourceSystemdSystemBus,
 		HostId:           "native-production-host",
 		ObservedUnixNano: time.Now().UnixNano(),
 	}

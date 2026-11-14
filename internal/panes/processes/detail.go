@@ -21,7 +21,8 @@ const (
 	maxArgumentBytes  = 256
 	maxCgroupLines    = 4
 	maxLimitations    = 8
-	basicDetailLines  = 5
+	basicDetailLines  = 8
+	maxInspectorNotes = 13
 	argumentNoteLines = 2
 )
 
@@ -38,19 +39,19 @@ func (model *Model) requestDetail() tea.Cmd {
 	model.layout()
 	row := model.selectedRow()
 	if row == nil {
-		model.detailStatus = "No selected process lifetime"
+		model.detailStatus = "No selection"
 		return nil
 	}
 	if !model.continuous || model.loading {
-		model.detailStatus = "Detail disabled: no current baseline; press r to resync"
+		model.detailStatus = "No current baseline"
 		return nil
 	}
 	if !row.Qualified {
-		model.detailStatus = "Detail disabled: incomplete native lifetime identity"
+		model.detailStatus = "Identity unavailable"
 		return nil
 	}
 	model.detailKey, model.detailStamp = row.Key, model.nextStamp()
-	model.detailStatus = "Loading explicit executable / arguments / cgroup / I/O detail…"
+	model.detailStatus = "Loading detail…"
 	ctx, cancel := context.WithTimeout(model.viewContext, requestTimeout)
 	model.cancelDetail = cancel
 	return detailCommand(ctx, cancel, model.broker, row.Record, row.Key, model.detailStamp)
@@ -92,17 +93,17 @@ func matchesDetail(batch *v1.Batch, id string, reference *v1.ProcessRef) bool {
 
 func detailCoverage(batch *v1.Batch) string {
 	if batch.GetMetadata() == nil {
-		return "Detail returned without coverage metadata; field availability unknown"
+		return "Coverage unknown"
 	}
 	if batch.GetMetadata().GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL {
-		return "PARTIAL detail; missing fields are unavailable, not measured zeroes"
+		return "PARTIAL"
 	}
-	return "Explicit detail received; bounded preview, never environment collection"
+	return "Loaded"
 }
 
 func detailPreview(process *v1.Process, metadata *v1.Metadata) []string {
 	lines := make([]string, 0, maxDetailLines)
-	executable := "unavailable or not returned"
+	executable := "—"
 	if process.Executable != nil {
 		executable = knownText(process.GetExecutable())
 	}
@@ -125,36 +126,36 @@ func detailPreview(process *v1.Process, metadata *v1.Metadata) []string {
 		lines = append(lines, "Limitation: "+safeFact(limitation))
 	}
 	if len(limitations) > maxLimitations {
-		lines = append(lines, "Further native limitations omitted at the eight-message preview bound")
+		lines = append(lines, "Limitations: +"+strconv.Itoa(len(limitations)-maxLimitations)+" omitted")
 	}
 	return boundDetail(lines)
 }
 
 func argumentPreview(arguments []string) []string {
 	if len(arguments) == 0 {
-		return []string{"Arguments: none returned (empty or unavailable)"}
+		return []string{"Arguments: —"}
 	}
 	count := min(len(arguments), maxDetailArgs)
 	lines := make([]string, 0, count+argumentNoteLines)
-	lines = append(lines, "Arguments (terminal-safe preview; never executed):")
+	lines = append(lines, "Arguments:")
 	for index, argument := range arguments[:count] {
 		truncated := len(argument) > maxArgumentBytes
 		argument = argument[:min(len(argument), maxArgumentBytes)]
 		line := "  [" + strconv.Itoa(index) + "] " + ui.Safe(argument)
 		if truncated {
-			line += "… [256-byte argument preview bound]"
+			line += "…"
 		}
 		lines = append(lines, line)
 	}
 	if count < len(arguments) {
-		lines = append(lines, "Further arguments omitted at the 24-argument preview bound")
+		lines = append(lines, "Arguments: +"+strconv.Itoa(len(arguments)-count)+" omitted")
 	}
 	return lines
 }
 
 func cgroupPreview(value string) []string {
 	if value == "" {
-		return []string{"Cgroup: none returned (empty or unavailable)"}
+		return []string{"Cgroup: —"}
 	}
 	lines := make([]string, 0, maxCgroupLines+1)
 	for range maxCgroupLines {
@@ -166,7 +167,7 @@ func cgroupPreview(value string) []string {
 		value = rest
 	}
 	if value != "" {
-		lines = append(lines, "Further cgroup lines omitted at the four-line preview bound")
+		lines = append(lines, "Cgroup: more lines omitted")
 	}
 	return lines
 }
@@ -176,7 +177,7 @@ func boundDetail(lines []string) []string {
 	used := 0
 	for index, line := range lines {
 		if index >= maxDetailLines-1 || len(line) > maxDetailBytes-truncationReserve-used {
-			return append(lines[:index], "[Detail truncated at the 16 KiB / 48-line preview bound]")
+			return append(lines[:index], "Detail preview truncated")
 		}
 		used += len(line)
 	}

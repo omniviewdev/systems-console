@@ -66,6 +66,7 @@ type Model struct {
 	previewBusy   bool
 	previewHex    bool
 	previewMode   bool
+	showDetails   bool
 }
 
 // New creates an unbound pane. Root owns the theme pointer and terminal frame.
@@ -74,7 +75,7 @@ func New(theme *ui.Theme) *Model {
 		theme: theme, picker: true, historyIndex: -1,
 		pageLimit: pageEntries, readBound: previewBytes,
 		work:  newRPCGate(),
-		table: rootTable(), status: "Connect to a server to discover explicitly granted roots.",
+		table: rootTable(), status: "Connect to browse files",
 	}
 }
 
@@ -102,14 +103,14 @@ func (model *Model) Bind(bound *session.Session) tea.Cmd {
 		model.roots = rootRows{}
 		model.history, model.target = nil, nil
 		model.historyIndex = -1
-		model.status = "Connect to a server to discover explicitly granted roots."
+		model.status = "Connect to browse files"
 		return cleanup
 	}
 	model.api, model.sessionCtx = bound.Client(), bound.Context()
 	model.sessionEpoch, model.active = bound.Epoch(), true
 	model.cleanupErr = nil
 	if previousEpoch == model.sessionEpoch && model.target != nil && !model.picker {
-		start := model.startDirectory("Resumed at page 1; previous iterator and pages were released.")
+		start := model.startDirectory("Resuming directory")
 		return sequence(cleanup, start)
 	}
 	if previousEpoch != model.sessionEpoch {
@@ -129,7 +130,7 @@ func (model *Model) Close() tea.Cmd {
 	model.rows = directoryRows{}
 	model.loading = false
 	model.editingFilter = false
-	model.status = "Inactive; returning restarts this target at page 1."
+	model.status = "Inactive"
 	model.table.Sync(model.currentRows())
 	return cleanup
 }
@@ -203,15 +204,15 @@ func (model *Model) currentRows() ui.Rows {
 }
 
 func rootTable() *ui.Table {
-	return ui.NewTable(ui.Column{Title: "Granted root"},
-		ui.Column{Title: "Content policy", Width: rootContentColumnWidth},
-		ui.Column{Title: "Native backend", Width: rootBackendColumnWidth})
+	return ui.NewTable(ui.Column{Title: "Root"},
+		ui.Column{Title: "Backend", Width: rootBackendColumnWidth},
+		ui.Column{Title: "Read", Width: rootReadColumnWidth})
 }
 
 func fileTable() *ui.Table {
-	return ui.NewTable(ui.Column{Title: "Native name"},
+	return ui.NewTable(ui.Column{Title: "Name"},
 		ui.Column{Title: "Type", Width: entryTypeColumnWidth},
-		ui.Column{Title: "Metadata", Width: entryDetailColumnWidth})
+		ui.Column{Title: "Size", Width: entrySizeColumnWidth})
 }
 
 func sequence(first, second tea.Cmd) tea.Cmd {

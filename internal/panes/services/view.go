@@ -2,11 +2,13 @@ package services
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
@@ -15,76 +17,268 @@ import (
 )
 
 const (
-	maxDetailLines     = 256
-	detailLineCapacity = 32
-	detailFrameLines   = 3
-	confirmFrameLines  = 4
+	maxDetailLines            = 256
+	detailLineCapacity        = 32
+	toolbarLines              = 2
+	confirmFrameLines         = 5
+	widePaneWidth             = 100
+	frameBorderSize           = 2
+	maxInspectorWidth         = 42
+	inspectorWidthDivisor     = 3
+	maxDrawerHeight           = 8
+	drawerHeightDivisor       = 2
+	toolbarBadgeCapacity      = 4
+	minToolbarLeftWidth       = 16
+	toolbarLeftWidthDivisor   = 3
+	toolbarColumnGap          = 2
+	maxActionLines            = 3
+	staleObservationIntervals = 3
+	inspectorActionCapacity   = len("↵ Inspect   s Start   x Stop   r Restart   l Reload")
 )
+
+type serviceLayout struct {
+	listWidth       int
+	listHeight      int
+	inspectorWidth  int
+	inspectorHeight int
+}
 
 // View returns pane content only; the root owns the terminal frame and alternate screen.
 func (m *Model) View() tea.View {
 	if m.width < minPaneWidth || m.height < minPaneHeight {
-		return tea.View{
-			Content: ui.Clip(
-				"Services needs at least 48 columns × 12 rows; enlarge the pane. No control confirmation is available.",
-				m.width,
-			),
+		message := "Services"
+		if m.confirm != nil {
+			message = "Expand pane to review confirmation"
 		}
+		return tea.View{Content: ui.Frame(m.theme, "Services", message, m.width, m.height)}
 	}
 	if m.confirm != nil {
 		return tea.View{Content: m.confirmView()}
 	}
-	if m.details {
-		return tea.View{Content: m.detailView()}
+	if m.diagnostics {
+		return tea.View{Content: m.diagnosticView()}
 	}
 	return tea.View{Content: m.listView()}
 }
 
-func (m *Model) listView() string {
-	var out strings.Builder
-	out.Grow(m.width * m.height)
-	m.writeLine(&out, m.theme.Heading.Render(ui.Safe("Services · "+knownLabel(m.host))))
-	m.writeLine(&out, ui.Safe(m.coverageLine()))
-	m.writeLine(&out, ui.Safe(m.observationLine()))
-	m.writeLine(&out, m.theme.Dim.Render(ui.Safe(m.sourceLine())))
-	if m.search.Focused() {
-		m.writeLine(&out, m.search.View())
-	} else {
-		m.writeLine(&out, "Loaded-unit filter: /"+ui.Safe(m.search.Value()))
+func (m *Model) layout() serviceLayout {
+	bodyHeight := max(0, m.height-toolbarLines)
+	if m.width >= widePaneWidth {
+		inspectorWidth := min(maxInspectorWidth, m.width/inspectorWidthDivisor)
+		return serviceLayout{
+			listWidth:       m.width - inspectorWidth,
+			listHeight:      bodyHeight,
+			inspectorWidth:  inspectorWidth,
+			inspectorHeight: bodyHeight,
+		}
 	}
-	notice := m.notice
-	if notice == "" {
-		notice = "Read-only until fresh exact-unit inspection; observation never grants control."
+	inspectorHeight := min(maxDrawerHeight, bodyHeight/drawerHeightDivisor)
+	return serviceLayout{
+		listWidth:       m.width,
+		listHeight:      bodyHeight - inspectorHeight,
+		inspectorWidth:  m.width,
+		inspectorHeight: inspectorHeight,
 	}
-	m.writeLine(&out, m.theme.Warning.Render(ui.Safe(notice)))
-	out.WriteString(m.table.View(m.theme, &m.rows))
-	if m.rows.Len() == 0 {
-		out.WriteByte('\n')
-		out.WriteString(ui.Clip("No visible loaded units. This does not prove an empty all-unit inventory.", m.width))
-	}
-	out.WriteByte('\n')
-	m.writeLine(
-		&out,
-		m.theme.Dim.Render("Enter details · / filter · R refresh · s start · x stop · r restart · l reload"),
-	)
-	out.WriteString(ui.Clip(m.theme.Dim.Render(ui.Safe(m.executionSummary())), m.width))
-	return out.String()
 }
 
-func (m *Model) writeLine(out *strings.Builder, value string) {
-	out.WriteString(ui.Clip(value, m.width))
-	out.WriteByte('\n')
+func (m *Model) listView() string {
+	layout := m.layout()
+	content := m.table.View(m.theme, &m.rows)
+	if m.rows.Len() == 0 {
+		empty := "No received units"
+		if m.search.Value() != "" {
+			empty = "No matching units"
+		} else if !m.live {
+			empty = m.status
+		}
+		content += "\n" + m.theme.Dim.Render(ui.Safe(empty))
+	}
+	title := "Received units"
+	if m.metadata.GetSource() == sourceSystemdSystemBus {
+		title = "Loaded units"
+	}
+	if m.rows.Len() != 0 {
+		title += " · " + strconv.Itoa(m.table.Index()+1) + "/" + strconv.Itoa(m.rows.Len())
+	}
+	list := ui.Frame(m.theme, title, content, layout.listWidth, layout.listHeight)
+	inspector := m.inspectorView(layout.inspectorWidth, layout.inspectorHeight)
+	var body string
+	if m.width >= widePaneWidth {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, list, inspector)
+	} else {
+		body = lipgloss.JoinVertical(lipgloss.Left, list, inspector)
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, m.toolbar(), body)
+}
+
+func (m *Model) toolbar() string {
+	count := strconv.Itoa(m.rows.Len()) + "/" + strconv.Itoa(len(m.rows.records))
+	source, coverage := knownLabel(m.metadata.GetSource()), "received"
+	switch m.metadata.GetSource() {
+	case sourceSystemdSystemBus:
+		source, coverage = "systemd/system", "loaded"
+	case sourceWindowsSCM:
+		source, coverage = "SCM/local", "services"
+	}
+	left := m.theme.Heading.Render(ui.Safe(count + " " + coverage + " · " + source))
+	badges := make([]string, 0, toolbarBadgeCapacity)
+	now := time.Now()
+	if !m.live || m.observed <= 0 || now.Before(time.Unix(0, m.observed)) ||
+		now.Sub(time.Unix(0, m.observed)) > staleObservationIntervals*watchIntervalMS*time.Millisecond {
+		badges = append(badges, m.theme.Warning.Render("STALE"))
+	} else {
+		badges = append(badges, m.theme.Success.Render("LIVE"))
+	}
+	if m.metadata.GetPartial() || m.syncState == v1.SyncState_PARTIAL || m.rows.unrecognized != 0 ||
+		(m.metadata != nil && m.metadata.EnumerationComplete != nil && !m.metadata.GetEnumerationComplete()) {
+		badges = append(badges, m.theme.Warning.Render("PARTIAL"))
+	}
+	if m.gap {
+		badges = append(badges, m.theme.Danger.Render("GAP"))
+	}
+	badges = append(badges, m.theme.Dim.Render(observationAge(m.observed, now)))
+	first := alignedLine(left, strings.Join(badges, " "), m.width)
+	if m.search.Focused() {
+		return first + "\n" + alignedLine(m.search.View(), "", m.width)
+	}
+	filter := "Filter  —"
+	if m.search.Value() != "" {
+		filter = "Filter  " + ui.Safe(m.search.Value())
+	}
+	status := m.executionSummary()
+	if !m.live {
+		status = m.status
+	}
+	if m.notice != "" {
+		status = m.notice
+	}
+	return first + "\n" + alignedLine(
+		m.theme.Dim.Render(filter),
+		m.theme.Warning.Render(ui.Safe(status)),
+		m.width,
+	)
+}
+
+func alignedLine(left, right string, width int) string {
+	if right == "" {
+		left = ui.Clip(left, width)
+		return left + strings.Repeat(" ", max(0, width-ansi.StringWidth(left)))
+	}
+	right = ui.Clip(right, max(0, width-max(minToolbarLeftWidth, width/toolbarLeftWidthDivisor)-toolbarColumnGap))
+	left = ui.Clip(left, max(0, width-ansi.StringWidth(right)-toolbarColumnGap))
+	return left + strings.Repeat(" ", max(0, width-ansi.StringWidth(left)-ansi.StringWidth(right))) + right
+}
+
+func (m *Model) inspectorView(width, height int) string {
+	title := "Inspector"
+	if row := m.selected(); row != nil {
+		title = row.native.GetName()
+	}
+	innerWidth, innerHeight := max(0, width-frameBorderSize), max(0, height-frameBorderSize)
+	actions := m.inspectorActions(innerWidth)
+	actions = actions[:min(len(actions), innerHeight)]
+	available := max(0, innerHeight-len(actions))
+	var lines []string
+	if m.details {
+		title = "Details · " + title
+		all := m.detailLines()
+		offset := min(m.detailOffset, max(0, len(all)-available))
+		lines = all[offset:min(len(all), offset+available)]
+	} else {
+		lines = m.inspectorSummary()
+	}
+	body := make([]string, 0, innerHeight)
+	for index := range available {
+		line := ""
+		if index < len(lines) {
+			line = ui.Clip(m.theme.Text.Render(ui.Safe(lines[index])), innerWidth)
+		}
+		body = append(body, line)
+	}
+	for _, action := range actions {
+		body = append(body, m.theme.Accent.Render(action))
+	}
+	return ui.Frame(m.theme, ui.Safe(title), strings.Join(body, "\n"), width, height)
+}
+
+func (m *Model) inspectorSummary() []string {
+	row := m.selected()
+	if row == nil {
+		return []string{"No selected unit"}
+	}
+	native := row.native
+	lines := m.inspectionLines()
+	if len(lines) == 0 {
+		lines = append(lines,
+			"SAMPLED  "+knownLabel(native.GetActiveState())+" / "+knownLabel(native.GetSubState()),
+			"Load  "+knownLabel(native.GetLoadState())+"   PID "+observedPID(native.GetMainPid()),
+		)
+	}
+	lines = append(lines,
+		"Manager  "+knownLabel(native.GetManager())+"/"+row.scope,
+		"Requires  "+strconv.Itoa(len(native.GetRequires()))+"   Wants "+strconv.Itoa(len(native.GetWants())),
+	)
+	if description := native.GetDescription(); description != "" {
+		layout := m.layout()
+		lines = appendWordLines(lines, description, max(1, layout.inspectorWidth-frameBorderSize), maxDetailLines)
+	}
+	return lines
+}
+
+func (m *Model) inspectorActions(width int) []string {
+	if m.executing {
+		return appendWordLines(nil, "Pending · outcome unknown", width, maxActionLines)
+	}
+	if m.inspectPending {
+		return []string{"Inspecting…"}
+	}
+	if !m.active {
+		return []string{"Offline"}
+	}
+	var actions strings.Builder
+	actions.Grow(inspectorActionCapacity)
+	actions.WriteString("↵ Inspect")
+	if m.inspection != nil {
+		if len(m.inspection.GetAllowedActions()) == 0 {
+			actions.WriteString("   Read-only")
+		}
+		for _, option := range [...]struct {
+			label  string
+			action v1.ServiceControlAction
+		}{
+			{"   s Start", v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START},
+			{"   x Stop", v1.ServiceControlAction_SERVICE_CONTROL_ACTION_STOP},
+			{"   r Restart", v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART},
+			{"   l Reload", v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RELOAD},
+		} {
+			if slices.Contains(m.inspection.GetAllowedActions(), option.action) {
+				actions.WriteString(option.label)
+			}
+		}
+	}
+	return appendWordLines(nil, actions.String(), width, maxActionLines)
+}
+
+func (m *Model) detailHeight() int {
+	if m.diagnostics {
+		return max(1, m.height-toolbarLines-frameBorderSize)
+	}
+	layout := m.layout()
+	return max(
+		1,
+		layout.inspectorHeight-frameBorderSize-len(m.inspectorActions(max(0, layout.inspectorWidth-frameBorderSize))),
+	)
 }
 
 func (m *Model) coverageLine() string {
-	return strconv.Itoa(m.rows.Len()) + " shown / " + strconv.Itoa(len(m.rows.records)) + " loaded · " + m.coverage()
+	return strconv.Itoa(m.rows.Len()) + " shown / " + strconv.Itoa(len(m.rows.records)) + " received · " + m.coverage()
 }
 
 func (m *Model) coverage() string {
 	switch m.metadata.GetSource() {
-	case "linux:systemd-system-bus":
+	case sourceSystemdSystemBus:
 		return "loaded system .service units only; unloaded files and user managers excluded"
-	case "windows:local-service-control-manager":
+	case sourceWindowsSCM:
 		return "readable local SCM services only; drivers excluded; control unsupported"
 	default:
 		return "native coverage unknown; only received records are shown"
@@ -112,11 +306,7 @@ func (m *Model) observationLine() string {
 }
 
 func (m *Model) sourceLine() string {
-	line := m.status + " · source " + knownLabel(m.metadata.GetSource())
-	if limitations := m.metadata.GetLimitations(); len(limitations) != 0 {
-		line += " · " + limitations[0]
-	}
-	return line
+	return m.status + " · source " + knownLabel(m.metadata.GetSource())
 }
 
 func observationAge(observed int64, now time.Time) string {
@@ -133,117 +323,87 @@ func observationAge(observed int64, now time.Time) string {
 	return age.Truncate(time.Second).String()
 }
 
-func (m *Model) detailView() string {
-	lines := m.detailLines()
-	height := m.height - detailFrameLines
-	offset := min(m.detailOffset, max(0, len(lines)-height))
-	var out strings.Builder
-	out.Grow(m.width * m.height)
-	m.writeLine(&out, m.theme.Heading.Render(ui.Safe("Service details · "+m.host)))
-	for _, line := range lines[offset:min(len(lines), offset+height)] {
-		m.writeLine(&out, line)
-	}
-	m.writeLine(&out, m.theme.Warning.Render(ui.Safe(m.notice)))
-	out.WriteString(
-		ui.Clip(
-			m.theme.Dim.Render("Esc units · ↑↓/PgUp/PgDn scroll · Enter inspect · s/x/r/l action · R refresh"),
-			m.width,
-		),
-	)
-	return out.String()
-}
-
 func (m *Model) detailLines() []string {
+	layout := m.layout()
 	lines := make([]string, 0, detailLineCapacity)
 	if row := m.selected(); row != nil {
-		native := row.native
-		lines = append(
+		lines = appendWordLines(
 			lines,
-			"Exact observed unit: "+native.GetName(),
-			"Manager: "+knownLabel(native.GetManager())+" · scope: "+row.scope,
-			"Observed state: "+knownLabel(
-				native.GetLoadState(),
-			)+" / "+knownLabel(
-				native.GetActiveState(),
-			)+" / "+knownLabel(
-				native.GetSubState(),
-			),
-			"Description: "+knownLabel(native.GetDescription()),
-			"Main PID association: "+observedPID(native.GetMainPid())+"; never a process-control reference",
-			"Dependencies observed: "+strconv.Itoa(
-				len(native.GetRequires()),
-			)+" requires / "+strconv.Itoa(
-				len(native.GetWants()),
-			)+" wants; missing properties may be unknown",
-		)
-	} else {
-		lines = append(lines, "No selected loaded unit. This is not proof that no native units exist.")
-	}
-	lines = append(lines, m.coverageLine(), m.observationLine(), "Observation: "+m.status,
-		"Source: "+knownLabel(m.metadata.GetSource())+" · "+enumerationText(m.metadata))
-	for _, limitation := range m.metadata.GetLimitations() {
-		lines = append(lines, "Observation limit: "+limitation)
-	}
-	if m.rows.unrecognized != 0 {
-		lines = append(
-			lines,
-			"Partial: "+strconv.Itoa(m.rows.unrecognized)+" records lacked a usable native service identity",
+			"Unit  "+row.native.GetName(),
+			max(1, layout.inspectorWidth-frameBorderSize),
+			maxDetailLines,
 		)
 	}
-	lines = append(lines, m.inspectionLines()...)
-	lines = append(lines, m.executionLines()...)
-	return wrapLines(lines, m.width, maxDetailLines)
+	lines = append(lines, m.inspectorSummary()...)
+	return lines[:min(len(lines), maxDetailLines)]
 }
 
 func (m *Model) inspectionLines() []string {
-	if m.inspectPending {
-		return []string{"Inspection pending: native state and grants are unknown; all controls disabled."}
-	}
 	if m.inspection == nil {
-		return []string{
-			"No current native inspection. Enter inspects this exact unit; cached observation cannot authorize control.",
-		}
+		return nil
 	}
 	inspection := m.inspection
-	reference := inspection.GetReference()
-	lines := []string{
-		"Fresh inspection: " + optionalText(
-			inspection.LoadState,
-		) + " / " + optionalText(
-			inspection.ActiveState,
-		) + " / " + optionalText(
-			inspection.SubState,
-		),
-		"Inspected MainPID: " + optionalPID(inspection.MainPid) + "; association only",
-		"Broker instance: " + reference.GetInstanceId(),
-		"Manager generation: " + reference.GetManagerGeneration(),
-		"Explicitly allowed actions: " + allowedActions(
-			inspection.GetAllowedActions(),
-		) + "; native permission remains separate",
+	return []string{
+		"VERIFIED  " + optionalText(inspection.ActiveState) + " / " + optionalText(inspection.SubState),
+		"Load  " + optionalText(inspection.LoadState) + "   PID " + optionalPID(inspection.MainPid),
 	}
-	for _, limitation := range inspection.GetLimitations() {
-		lines = append(lines, "Inspection limit: "+limitation)
+}
+
+func (m *Model) diagnosticView() string {
+	lines := m.diagnosticLines(max(1, m.width-frameBorderSize))
+	height := m.detailHeight()
+	offset := min(m.detailOffset, max(0, len(lines)-height))
+	end := min(len(lines), offset+height)
+	title := "Diagnostics · " + strconv.Itoa(offset+1) + "–" + strconv.Itoa(end) + "/" + strconv.Itoa(len(lines))
+	frame := ui.Frame(m.theme, title, strings.Join(lines[offset:end], "\n"), m.width, m.height-toolbarLines)
+	return lipgloss.JoinVertical(lipgloss.Left, m.toolbar(), frame)
+}
+
+func (m *Model) diagnosticLines(width int) []string {
+	lines := []string{m.coverageLine(), m.observationLine(), m.sourceLine(), enumerationText(m.metadata)}
+	if m.notice != "" {
+		lines = append(lines, m.notice)
 	}
-	return lines
+	if inspection := m.inspection; inspection != nil {
+		reference := inspection.GetReference()
+		lines = append(lines,
+			"Broker instance: "+reference.GetInstanceId(),
+			"Manager generation: "+reference.GetManagerGeneration(),
+			"Granted actions: "+allowedActions(inspection.GetAllowedActions()),
+		)
+		for _, limitation := range inspection.GetLimitations() {
+			if len(lines) == maxDetailLines {
+				break
+			}
+			lines = append(lines, "Inspection limit: "+limitation)
+		}
+	}
+	lines = append(lines, m.executionLines()...)
+	for _, limitation := range m.metadata.GetLimitations() {
+		if len(lines) >= maxDetailLines {
+			break
+		}
+		lines = append(lines, "Observation limit: "+limitation)
+	}
+	if m.rows.unrecognized != 0 {
+		lines = append(lines, "Unrecognized service records: "+strconv.Itoa(m.rows.unrecognized))
+	}
+	return wrapLines(lines, width, maxDetailLines)
 }
 
 func (m *Model) executionSummary() string {
 	if m.execution == nil {
-		return "MainPID is observation only. No elevation, shell fallback, or implicit service grants."
+		return ""
 	}
 	target := actionName(m.execution.action) + " " + m.execution.target.GetUnit() + " @ " + m.execution.host
 	if m.executing {
-		return "Last operation: submission pending / outcome unknown · " + target + " · Enter details"
+		return "Pending / outcome unknown · " + target
 	}
 	if m.execution.err != nil {
-		return "Last operation: " + statusText(m.execution.err) + " / outcome unknown; no automatic retry · " + target
+		return "Outcome unknown · no automatic retry · " + target + " · " + statusText(m.execution.err)
 	}
 	result := m.execution.result
-	return "Last operation: " + submissionName(
-		result.GetSubmission(),
-	) + " / " + outcomeName(
-		result.GetOutcome(),
-	) + " · " + target + " · Enter details"
+	return submissionName(result.GetSubmission()) + " · outcome " + outcomeName(result.GetOutcome()) + " · " + target
 }
 
 func (m *Model) executionLines() []string {
@@ -319,9 +479,9 @@ func (m *Model) detailUpdate(message tea.Msg) {
 		case "up", "k":
 			step = -1
 		case "pgdown", "ctrl+d", "end", "G":
-			step = m.height - detailFrameLines
+			step = m.detailHeight()
 		case "pgup", "ctrl+u", "home", "g":
-			step = -(m.height - detailFrameLines)
+			step = -m.detailHeight()
 		}
 	}
 	if wheel, ok := message.(tea.MouseWheelMsg); ok {
@@ -337,10 +497,13 @@ func (m *Model) detailUpdate(message tea.Msg) {
 		}
 	}
 	if step != 0 {
-		m.detailOffset = min(
-			max(0, m.detailOffset+step),
-			max(0, len(m.detailLines())-max(1, m.height-detailFrameLines)),
-		)
+		var count int
+		if m.diagnostics {
+			count = len(m.diagnosticLines(max(1, m.width-frameBorderSize)))
+		} else {
+			count = len(m.detailLines())
+		}
+		m.detailOffset = min(max(0, m.detailOffset+step), max(0, count-m.detailHeight()))
 	}
 }
 
@@ -358,32 +521,37 @@ func (m *Model) confirmLines() []string {
 		"Native permission is separate from the explicit broker grant.",
 		"Submission can outlive cancellation or disconnect. Unknown outcomes are never retried automatically.",
 		"Only y confirms this exact action. Enter does not submit. n or Esc cancels.",
-	}, m.width, 0)
+	}, max(1, m.width-frameBorderSize), 0)
 }
 
 func (m *Model) confirmView() string {
 	lines := m.confirmLines()
 	height := m.height - confirmFrameLines
 	offset := min(m.confirm.offset, max(0, len(lines)-height))
-	var out strings.Builder
-	out.Grow(m.width * m.height)
-	m.writeLine(&out, m.theme.Danger.Render("Confirm native service operation"))
-	for _, line := range lines[offset:min(len(lines), offset+height)] {
-		m.writeLine(&out, line)
+	body := make([]string, 0, m.height-frameBorderSize)
+	for index := range height {
+		line := ""
+		if offset+index < len(lines) {
+			line = lines[offset+index]
+		}
+		body = append(body, line)
 	}
-	m.writeLine(&out, m.theme.Warning.Render(ui.Safe(m.notice)))
-	m.writeLine(
-		&out,
-		"Review "+strconv.Itoa(
-			offset+1,
-		)+"–"+strconv.Itoa(
-			min(len(lines), offset+height),
-		)+"/"+strconv.Itoa(
-			len(lines),
-		)+" lines; scroll to the end before confirming.",
+	body = append(body, m.theme.Warning.Render(ui.Safe(m.notice)))
+	review := "Reviewed"
+	if !m.confirmationReviewed() {
+		review = "Scroll to end to enable confirmation"
+	}
+	body = append(body,
+		m.theme.Warning.Render(review+" · "+strconv.Itoa(min(len(lines), offset+height))+"/"+strconv.Itoa(len(lines))),
+		m.theme.Danger.Render("y submit once · n/Esc cancel · ↑↓ scroll"),
 	)
-	out.WriteString(ui.Clip(m.theme.Danger.Render("y submit once · n/Esc cancel · ↑↓/PgUp/PgDn scroll"), m.width))
-	return out.String()
+	return ui.Frame(
+		m.theme,
+		"Confirm "+strings.ToUpper(actionName(m.confirm.action)),
+		strings.Join(body, "\n"),
+		m.width,
+		m.height,
+	)
 }
 
 func (m *Model) scrollConfirmation(step int) {
@@ -482,4 +650,17 @@ func submissionName(submission v1.ServiceControlSubmission) string {
 
 func outcomeName(outcome v1.ServiceControlOutcome) string {
 	return strings.ToLower(strings.TrimPrefix(outcome.String(), "SERVICE_CONTROL_OUTCOME_"))
+}
+
+func appendWordLines(lines []string, value string, width, limit int) []string {
+	if len(lines) >= limit {
+		return lines
+	}
+	for line := range strings.SplitSeq(ansi.Wrap(ui.Safe(value), max(1, width), ""), "\n") {
+		if len(lines) == limit {
+			break
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }

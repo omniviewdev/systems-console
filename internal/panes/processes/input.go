@@ -78,9 +78,9 @@ func (model *Model) processKey(message tea.KeyPressMsg) tea.Cmd {
 	case keyEscape:
 		model.escape()
 	case "[":
-		model.detailOffset = max(0, model.detailOffset-1)
+		model.scrollDetail(-1)
 	case "]":
-		model.detailOffset = min(maxDetailLines+basicDetailLines, model.detailOffset+1)
+		model.scrollDetail(1)
 	case "t":
 		return model.confirmSignal(signalTerminate, "TERM")
 	case "K":
@@ -136,7 +136,7 @@ func (model *Model) toggleCollapse() {
 	}
 	model.projectRows(key)
 	if model.rows.filtered {
-		model.notice = "Search reveals matching ancestry; collapse applies after Esc clears search"
+		model.notice = "Filtered ancestry · fold saved"
 	}
 }
 

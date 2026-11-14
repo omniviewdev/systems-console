@@ -112,7 +112,7 @@ func (model *Model) chooseHost() tea.Cmd {
 		return model.connect(choice.server)
 	}
 	model.connectID++
-	model.connecting, model.status, model.err = true, "Resolving selected SSH configuration", ""
+	model.connecting, model.err = true, ""
 	id, ctx, path, alias := model.connectID, model.ctx, model.settings.SSHConfig, choice.alias
 	return func() tea.Msg {
 		server, err := sshconfig.Resolve(ctx, path, alias)

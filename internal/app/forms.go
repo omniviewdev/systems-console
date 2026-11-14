@@ -207,5 +207,4 @@ func (model *Model) saved(message savedMsg) {
 	model.hostTable.SetIndex(len(model.hosts)-1, hostRows(model.hosts))
 	model.form = nil
 	model.screen, model.err = screenHosts, ""
-	model.status = "Profile saved privately. Press Enter to connect."
 }

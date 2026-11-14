@@ -6,81 +6,117 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
-type helpText struct {
-	summary string
-	detail  string
-}
-
-// View renders only visible table rows and one bounded selected-process preview.
+// View formats only visible rows and one bounded selected-process inspector.
 func (model *Model) View() tea.View {
 	if model.width == 0 || model.height == 0 {
 		return tea.NewView("")
 	}
-	if model.width < minPaneWidth || model.height < minPaneHeight {
-		return tea.NewView(ui.Clip("Processes needs at least 52×14 cells. "+model.watchStatus, model.width))
+	if model.height <= paneStatusLines {
+		return tea.NewView(ui.Frame(model.theme, "Processes", model.summaryLine(), model.width, model.height))
 	}
-	lines := make([]string, 0, model.height)
-	lines = append(lines,
-		model.theme.Heading.Render(ui.Clip("Processes • "+strconv.Itoa(model.forest.Len())+
-			" lifetimes • "+strconv.Itoa(model.rows.Len())+" shown", model.width)),
-		model.theme.Warning.Render(ui.Clip(model.continuityText(), model.width)),
-		model.theme.Dim.Render(ui.Clip(model.coverageText(), model.width)),
-		model.theme.Dim.Render(ui.Clip(model.limitationsText(), model.width)),
-		model.theme.Accent.Render(ui.Clip(model.controlsText(), model.width)),
-	)
-	body := model.table.View(model.theme, &model.rows)
-	if model.rows.Len() == 0 && model.tableHeight > tableHeaderLines {
-		body += "\n" + model.theme.Warning.Render(ui.Clip(model.emptyText(), model.width))
+	contentHeight := model.height - paneStatusLines
+	var content string
+	switch {
+	case model.confirmation != nil:
+		content = ui.Frame(model.theme, "Confirm "+model.confirmation.label,
+			strings.Join(model.confirmationView(), "\n"), model.width, contentHeight)
+	case model.tableWidth == 0:
+		content = ui.Frame(model.theme, "Inspector",
+			strings.Join(model.detailView(), "\n"), model.detailWidth, contentHeight)
+	default:
+		body := model.table.View(model.theme, &model.rows)
+		if model.rows.Len() == 0 && model.tableHeight > tableHeaderLines {
+			body += "\n" + model.theme.Dim.Render(model.emptyText())
+		}
+		content = ui.Frame(model.theme, "Process tree", body, model.tableWidth, contentHeight)
+		if model.detailWidth > 0 {
+			inspector := ui.Frame(model.theme, "Inspector",
+				strings.Join(model.detailView(), "\n"), model.detailWidth, contentHeight)
+			content = lipgloss.JoinHorizontal(lipgloss.Top, content, inspector)
+		}
 	}
-	lines = append(lines, fitLines(body, model.tableHeight)...)
-	if model.confirmation != nil {
-		lines = append(lines, model.confirmationView()...)
-	} else if model.detailsOpen {
-		lines = append(lines, model.detailView()...)
-	}
-	lines = append(lines, ui.Clip(model.searchLine(), model.width))
-	help := model.helpLines()
-	lines = append(lines, model.theme.Dim.Render(ui.Clip(help.summary, model.width)),
-		model.theme.Dim.Render(ui.Clip(help.detail, model.width)))
-	return tea.NewView(strings.Join(lines[:min(len(lines), model.height)], "\n"))
+	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left, model.summaryLine(), content, model.footerLine()))
 }
 
-func fitLines(content string, height int) []string {
-	if height <= 0 {
-		return nil
+func (model *Model) totalProcesses() (int, bool) {
+	known := model.committed && model.continuous && !model.loading &&
+		model.metadata.GetEnumerationComplete() && model.forest.ignored == 0
+	return model.forest.Len(), known
+}
+
+func (model *Model) summaryLine() string {
+	total := "—"
+	if count, known := model.totalProcesses(); known {
+		total = strconv.Itoa(count)
 	}
-	lines := strings.SplitN(content, "\n", height+1)
-	lines = lines[:min(len(lines), height)]
-	for len(lines) < height {
-		lines = append(lines, "")
+	left := "Total " + total + " · loaded " + strconv.Itoa(model.forest.Len()) +
+		" · shown " + strconv.Itoa(model.rows.Len())
+	if model.width < fullSummaryWidth {
+		left = "Loaded " + strconv.Itoa(model.forest.Len()) + " · shown " + strconv.Itoa(model.rows.Len())
 	}
-	return lines
+	badge := "LIVE"
+	switch {
+	case model.syncState == v1.SyncState_SYNC_RESYNC_REQUIRED:
+		badge = "GAP"
+	case model.loading:
+		badge = "LOADING"
+	case !model.active:
+		badge = "OFFLINE"
+	case !model.continuous || !model.lastReceived.IsZero() &&
+		time.Since(model.lastReceived) > sampleStaleAfter(model.intervalMS):
+		badge = "STALE"
+	}
+	if model.committed && (model.syncState == v1.SyncState_PARTIAL || model.metadata.GetPartial() ||
+		!model.metadata.GetEnumerationComplete() || model.forest.ignored != 0) {
+		badge += " · PARTIAL"
+	}
+	if !model.lastReceived.IsZero() {
+		badge += " · " + max(time.Duration(0), time.Since(model.lastReceived)).Truncate(time.Second).String()
+	}
+	style := model.theme.Success
+	if !strings.HasPrefix(badge, "LIVE") || strings.Contains(badge, "PARTIAL") {
+		style = model.theme.Warning
+	}
+	return joinLine(model.theme.Heading.Render(left), style.Render(badge), model.width)
+}
+
+func (model *Model) footerLine() string {
+	position := "—"
+	if model.rows.Len() > 0 {
+		position = strconv.Itoa(model.table.Index()+1) + "/" + strconv.Itoa(model.rows.Len())
+	}
+	if model.searching || model.actionStatus != "" {
+		return joinLine(model.searchLine(), "", model.width)
+	}
+	return joinLine(model.searchLine(), model.theme.Dim.Render(position), model.width)
+}
+
+func joinLine(left, right string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if right != "" {
+		left = ui.Clip(left, max(0, width-lipgloss.Width(right)-statusColumnGap))
+	}
+	gap := max(0, width-lipgloss.Width(left)-lipgloss.Width(right))
+	return ui.Clip(left+strings.Repeat(" ", gap)+right, width)
 }
 
 func (model *Model) continuityText() string {
-	if model.watchStatus != "" {
-		return model.watchStatus
+	state := model.watchStatus
+	if state == "" {
+		state = model.syncState.String()
 	}
-	state := "SYNCHRONIZED watch"
-	if model.syncState == v1.SyncState_PARTIAL || model.metadata.GetPartial() {
-		state = "PARTIAL native visibility"
-	}
-	age := max(time.Duration(0), time.Since(model.lastReceived))
-	if !model.lastReceived.IsZero() && age > sampleStaleAfter(model.intervalMS) {
-		state = "STALE sample; watch continuity is not freshness"
-	}
-	text := state + " • age=" + observedAge(model.metadata) + " • received " + receivedAge(model.lastReceived)
-	if model.intervalMS != 0 {
-		text += " • sampling " + strconv.FormatUint(uint64(model.intervalMS), 10) + "ms"
-	}
-	text += " • seq=" + strconv.FormatUint(model.sequence, 10)
-	return text
+	return state + " · observed " + observedAge(model.metadata) + " · received " +
+		receivedAge(model.lastReceived) + " · " + strconv.FormatUint(uint64(model.intervalMS), 10) +
+		"ms · seq " + strconv.FormatUint(model.sequence, 10)
 }
 
 func sampleStaleAfter(interval uint32) time.Duration {
@@ -131,22 +167,23 @@ func (model *Model) controlsText() string {
 	if reason := model.controlDisabledReason(); reason != "" {
 		return "Signals disabled: " + reason
 	}
-	return "Signals enabled by profile + broker policy; t TERM / K KILL require typed confirmation"
+	return "Signals enabled"
 }
 
 func (model *Model) emptyText() string {
 	switch {
 	case model.forest.Len() != 0:
-		return "No search matches; Esc clears the contextual filter"
+		return "No matches"
+	case model.loading:
+		return "Loading processes…"
 	case !model.committed:
-		return "No committed snapshot; empty display does not prove an empty host"
+		return "No snapshot"
 	case !model.continuous:
-		return "No current baseline; press r to resync"
-	case model.metadata == nil || !model.metadata.GetEnumerationComplete() ||
-		model.metadata.GetPartial() || model.syncState == v1.SyncState_PARTIAL || model.forest.ignored != 0:
-		return "No visible records; incomplete/unknown coverage is not a healthy empty host"
+		return "No current baseline"
+	case !model.metadata.GetEnumerationComplete() || model.forest.ignored != 0:
+		return "No visible processes · coverage unknown"
 	default:
-		return "Zero processes in the completed caller-scoped native sample"
+		return "No processes in scope"
 	}
 }
 
@@ -158,64 +195,112 @@ func (model *Model) searchLine() string {
 		return model.theme.Warning.Render(model.actionStatus)
 	}
 	if model.search.Value() != "" {
-		return "/ " + ui.Safe(model.search.Value()) + " • contextual ancestry; Esc clears"
+		return model.theme.Accent.Render("/ " + ui.Safe(model.search.Value()))
 	}
 	if model.notice != "" {
 		return model.theme.Warning.Render(model.notice)
 	}
-	return "CPU/core = supplied cpu_cores × 100%; no subtree sums. — means unavailable, not zero."
+	if model.watchStatus != "" {
+		return model.theme.Dim.Render(model.watchStatus)
+	}
+	return model.theme.Dim.Render("All processes")
 }
 
-func (model *Model) helpLines() helpText {
-	if model.confirmation != nil {
-		return helpText{
-			summary: "Exact phrase + Enter sends signal • Esc cancels • no automatic retries",
-			detail:  "TERM=15 • KILL=9 • broker/native permission and lifetime checks still apply",
-		}
-	}
-	if model.searching {
-		return helpText{
-			summary: "Search name / PID / user ID / state; matches keep verified ancestors",
-			detail:  "Enter keeps filter and exits typing • Esc clears filter and exits",
-		}
-	}
-	return helpText{
-		summary: "↑↓/jk move • PgUp/Dn • / search • space fold • Enter detail/reload",
-		detail:  "Esc clear/close • [ ] detail scroll • r resync • t TERM • K KILL",
-	}
+// Help is shown only by the root's on-demand help overlay.
+func (model *Model) Help() string {
+	return "↑↓ / j k   Select process       PgUp/PgDn   Page\n" +
+		"/          Filter name, PID, user, or state\n" +
+		"Space      Fold tree           Enter       Load selected detail\n" +
+		"Esc        Clear filter / close detail\n" +
+		"[ / ]      Scroll inspector    r           Resync\n" +
+		"t / K      Confirm TERM / KILL; requires process-control grant\n" +
+		"CPU/core   Supplied CPU × 100%; — means unavailable\n" +
+		"Total      Complete caller-scoped sample; loaded/shown differ"
 }
 
 func (model *Model) detailView() []string {
-	lines := make([]string, 0, basicDetailLines+len(model.detailLines))
-	row := model.selectedRow()
-	if row != nil {
-		process := row.Record.GetProcess()
-		lines = append(lines,
-			"Lifetime: "+processTarget(process.GetRef())+" • "+knownText(process.GetName())+rowFlags(row),
-			"Host="+knownText(process.GetRef().GetHostId())+" boot="+knownText(process.GetRef().GetBootId()),
-			"Namespace="+knownText(process.GetRef().GetNamespace())+" • parent "+parentText(process),
-			"Virtual="+optionalBytes(process.GetVirtualBytes(), process.VirtualBytes != nil)+
-				" • threads="+threadText(process),
-			"cwd / fds / maps: unsupported by the broker process schema",
-		)
-	}
-	lines = append(lines, model.detailLines...)
-	visible := max(0, model.detailHeight-1)
+	lines := model.inspectorLines()
+	visible := max(0, model.detailHeight)
 	offset := min(model.detailOffset, max(0, len(lines)-visible))
-	heading := "Detail • " + model.detailStatus + " • [ ] scroll " + strconv.Itoa(
-		offset+1,
-	) + "/" + strconv.Itoa(
-		len(lines),
-	)
-	result := make([]string, 0, model.detailHeight)
-	result = append(result, model.theme.Heading.Render(ui.Clip(heading, model.width)))
+	result := make([]string, 0, visible)
 	for _, line := range lines[offset:min(len(lines), offset+visible)] {
-		result = append(result, ui.Clip(line, model.width))
+		result = append(result, ui.Clip(line, max(0, model.detailWidth-panelBorderCells)))
 	}
-	for len(result) < model.detailHeight {
+	for len(result) < visible {
 		result = append(result, "")
 	}
 	return result
+}
+
+func (model *Model) inspectorLines() []string {
+	row := model.selectedRow()
+	if row == nil {
+		return []string{"No selection"}
+	}
+	process := row.Record.GetProcess()
+	lines := make([]string, 0, basicDetailLines+len(model.detailLines)+maxInspectorNotes)
+	lines = append(
+		lines,
+		model.theme.Heading.Render(knownText(process.GetName())+rowFlags(row)),
+		"PID "+strconv.FormatUint(uint64(process.GetRef().GetPid()), 10)+" · "+knownText(process.GetState()),
+		"CPU/core "+cpuText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
+		"Virtual="+optionalBytes(
+			process.GetVirtualBytes(),
+			process.VirtualBytes != nil,
+		)+" • threads="+threadText(
+			process,
+		),
+		"User "+knownText(process.GetUserId())+" · group "+knownText(process.GetGroupId()),
+		"Parent "+parentText(process),
+		"Started "+processStarted(process),
+		"CPU user "+cpuDuration(process.CpuUserNs)+" · system "+cpuDuration(process.CpuSystemNs),
+	)
+	if model.detailsOpen {
+		lines = append(lines, model.theme.Accent.Render(knownText(model.detailStatus)))
+		lines = append(lines, model.detailLines...)
+		lines = append(lines,
+			"Lifetime "+processTarget(process.GetRef()),
+			"Host "+knownText(process.GetRef().GetHostId()),
+			"Boot "+knownText(process.GetRef().GetBootId()),
+			"Namespace "+knownText(process.GetRef().GetNamespace()),
+			model.continuityText(),
+			model.coverageText(),
+			model.limitationsText(),
+			model.controlsText(),
+			"[O] orphan · [C] cycle · [?] identity unavailable · [A] filter ancestor",
+			"Parent edges use complete lifetimes, including zero start tokens; never PID alone.",
+			"Filter reveals verified ancestors without changing saved folds.",
+			"Total is caller-scoped, not a host-global process count.",
+		)
+	}
+	width := max(0, model.detailWidth-panelBorderCells)
+	if model.detailsOpen && width > 0 {
+		lines = strings.Split(lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n")
+	}
+	return lines
+}
+
+func (model *Model) scrollDetail(delta int) {
+	if model.detailHeight > 0 {
+		model.detailOffset = min(max(0, model.detailOffset+delta),
+			max(0, len(model.inspectorLines())-model.detailHeight))
+	}
+}
+
+func processStarted(process *v1.Process) string {
+	if process.GetStartUnixNano() == 0 {
+		return "—"
+	}
+	return time.Unix(0, process.GetStartUnixNano()).Format("Jan 02 15:04:05")
+}
+
+func cpuDuration(value *uint64) string {
+	if value == nil {
+		return "—"
+	}
+	const nanosPerSecond = uint64(time.Second)
+	return strconv.FormatUint(*value/nanosPerSecond, 10) + "." +
+		strconv.FormatUint(*value%nanosPerSecond/uint64(time.Millisecond)/100, 10) + "s"
 }
 
 func threadText(process *v1.Process) string {
@@ -238,17 +323,21 @@ func parentText(process *v1.Process) string {
 func (model *Model) confirmationView() []string {
 	target := model.confirmation
 	lines := []string{
-		model.theme.Danger.Render("Confirm " + target.label + " (" + strconv.FormatInt(int64(target.signal), 10) +
-			"); native signal does not prove process exit"),
-		"Target " + processTarget(target.reference) + " • " + target.name,
-		"Host: " + knownText(target.reference.GetHostId()),
-		"Boot: " + knownText(target.reference.GetBootId()),
-		"Namespace: " + knownText(target.reference.GetNamespace()),
+		model.theme.Danger.Render(
+			target.label + " (" + strconv.FormatInt(int64(target.signal), 10) + ") · exit unverified",
+		),
+		"Target " + processTarget(target.reference) + " · " + target.name,
+		"Host " + knownText(target.reference.GetHostId()),
+		"Boot " + knownText(target.reference.GetBootId()),
+		"Namespace " + knownText(target.reference.GetNamespace()),
 		"Type exactly: " + target.phrase,
 		model.confirmInput.View(),
 	}
+	if model.actionStatus != "" {
+		lines = append(lines, model.theme.Warning.Render(model.actionStatus))
+	}
 	for index := range lines {
-		lines[index] = ui.Clip(lines[index], model.width)
+		lines[index] = ui.Clip(lines[index], max(0, model.width-panelBorderCells))
 	}
 	return lines
 }

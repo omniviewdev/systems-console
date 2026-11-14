@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"math/bits"
+	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -99,19 +102,15 @@ func textLike(data []byte) bool {
 	return true
 }
 
-func (model *Model) previewLines() []string {
-	height := model.previewHeight()
-	if height == 0 {
+func (model *Model) previewLines(width, height int) []string {
+	if height <= 0 {
 		return nil
 	}
 	if model.previewBusy {
-		return []string{"Preview: reading one bounded regular-file range…"}
+		return []string{"Reading…"}
 	}
 	if model.previewErr != nil {
-		return []string{
-			"Preview: " + ui.Safe(describeError(model.previewErr)),
-			"No retry or fallback read. Enter inspects fresh metadata and requests a new range.",
-		}
+		return []string{describeError(model.previewErr)}
 	}
 	result := model.preview
 	if result == nil {
@@ -121,21 +120,40 @@ func (model *Model) previewLines() []string {
 	if model.previewHex {
 		mode = "hex"
 	}
+	badges := make([]string, 0, previewBadgeCapacity)
+	if result.GetSourceChanged() ||
+		!bytes.Equal(result.GetBefore().GetRevision(), result.GetAfter().GetRevision()) ||
+		!bytes.Equal(result.GetBefore().GetIdentity(), result.GetAfter().GetIdentity()) {
+		badges = append(badges, "CHANGED")
+	}
+	if len(result.GetData()) < int(result.GetRequestedLength()) {
+		badges = append(badges, "PARTIAL")
+	}
+	if result.GetEof() {
+		badges = append(badges, "EOF")
+	}
+	badges = append(badges, "@"+strconv.FormatUint(result.GetOffset(), 10))
 	lines := make([]string, 0, height)
-	lines = append(lines,
-		fmt.Sprintf("Preview %s · offset %d · count %d/%d · EOF %t", mode,
-			result.GetOffset(), len(result.GetData()), result.GetRequestedLength(), result.GetEof()),
-		previewEvidence(result),
-	)
+	if previewHeaderHeight(height) == 1 {
+		lines = append(lines, mode+" · "+strings.Join(badges, " · "))
+	} else {
+		lines = append(lines, mode+" · "+ui.Bytes(uint64(len(result.GetData()))), strings.Join(badges, " · "))
+	}
+	if height <= len(lines) {
+		return lines[:height]
+	}
 	if len(result.GetData()) == 0 {
-		return append(lines, "(empty range; no file bytes retained)")
+		return append(lines, "(empty range)")
 	}
+	contentHeight := height - len(lines)
 	if model.previewHex {
-		return append(lines, hexLines(result.GetData(), result.GetOffset(), model.previewLine,
-			model.width, height-previewHeaderLines)...)
+		content := hexLines(result.GetData(), result.GetOffset(), model.previewLine, width, contentHeight)
+		if len(content) == 0 {
+			return append(lines, "Widen for hex")
+		}
+		return append(lines, content...)
 	}
-	return append(lines, textLines(result.GetData(), result.GetOffset(), model.previewLine,
-		model.width, height-previewHeaderLines)...)
+	return append(lines, textLines(result.GetData(), model.previewLine, width, contentHeight)...)
 }
 
 func previewEvidence(result *v1.FilesystemReadResult) string {
@@ -168,7 +186,9 @@ func shortEvidence(value []byte) string {
 
 func hexLines(data []byte, offset uint64, skip, width, count int) []string {
 	lines := make([]string, 0, max(0, count))
-	lineBytes := hexLineBytes(width)
+	lastOffset := max(offset, offset+uint64(len(data)))
+	offsetWidth := hexOffsetWidth(lastOffset)
+	lineBytes := hexLineBytes(width, lastOffset)
 	if lineBytes <= 0 || skip < 0 || skip > len(data)/lineBytes {
 		return lines
 	}
@@ -178,7 +198,7 @@ func hexLines(data []byte, offset uint64, skip, width, count int) []string {
 	for len(lines) < count && len(data) > 0 {
 		chunk := data[:min(len(data), lineBytes)]
 		var out strings.Builder
-		fmt.Fprintf(&out, "%016x  ", offset)
+		fmt.Fprintf(&out, "%0*x  ", offsetWidth, offset)
 		for _, value := range chunk {
 			fmt.Fprintf(&out, "%02x ", value)
 		}
@@ -199,30 +219,27 @@ func hexLines(data []byte, offset uint64, skip, width, count int) []string {
 	return lines
 }
 
-func textLines(data []byte, offset uint64, skip, width, count int) []string {
+func textLines(data []byte, skip, width, count int) []string {
 	lines := make([]string, 0, max(0, count))
-	limit := textSegmentBytes(width)
 	start := 0
 	for index := 0; index < skip && start < len(data); index++ {
-		start = textSegment(data, start, limit).next
+		start = textSegment(data, start, width).next
 	}
 	for len(lines) < count && start < len(data) {
-		segment := textSegment(data, start, limit)
-		line := fmt.Sprintf("%016x  %s", offset+uint64(start), ui.Safe(string(data[start:segment.end])))
-		lines = append(lines, line)
+		segment := textSegment(data, start, width)
+		lines = append(lines, ui.Safe(string(data[start:segment.end])))
 		start = segment.next
 	}
 	return lines
 }
 
-func textSegmentBytes(width int) int {
-	// Each raw byte may expand to four terminal-safe characters. Names and file
-	// bytes stay untouched; only this bounded visible segment becomes a string.
-	return max(utf8.UTFMax, (width-previewOffsetMargin)/maximumEscapedByteCells)
+func hexLineBytes(width int, offset uint64) int {
+	offsetWidth := hexOffsetWidth(offset)
+	return min(hexMaximumLineBytes, max(0, (width-offsetWidth-hexFixedCells)/hexCellsPerByte))
 }
 
-func hexLineBytes(width int) int {
-	return min(hexMaximumLineBytes, max(1, (width-hexFixedCells)/hexCellsPerByte))
+func hexOffsetWidth(offset uint64) int {
+	return max(minimumHexOffsetDigits, (bits.Len64(offset)+hexDigitBits-1)/hexDigitBits)
 }
 
 type textRange struct {
@@ -230,18 +247,37 @@ type textRange struct {
 	next int
 }
 
-func textSegment(data []byte, start, limit int) textRange {
-	end := min(len(data), start+limit)
-	if newline := bytes.IndexByte(data[start:end], '\n'); newline >= 0 {
-		end = start + newline
-		return textRange{end: end, next: end + 1}
-	}
-	if end < len(data) {
-		for end > start && !utf8.RuneStart(data[end]) {
-			end--
+func textSegment(data []byte, start, width int) textRange {
+	end, cells := start, 0
+	for end < len(data) {
+		if data[end] == '\n' {
+			return textRange{end: end, next: end + 1}
 		}
-		if end == start {
-			end = min(len(data), start+limit)
+		character, size := utf8.DecodeRune(data[end:])
+		var cellWidth int
+		switch {
+		case character == utf8.RuneError && size == 1:
+			cellWidth = 4
+		case character == '\\' || character == '"':
+			// Safe quotes these characters when the segment also has controls.
+			cellWidth = 2
+		case character >= ' ' && character <= '~':
+			cellWidth = 1
+		case unicode.IsGraphic(character):
+			// Reserve two cells so emoji presentation cannot widen a segment.
+			cellWidth = 2
+		default:
+			var scratch [16]byte
+			quoted := strconv.AppendQuoteToGraphic(scratch[:0], string(data[end:end+size]))
+			cellWidth = len(quoted) - quoteDelimiterBytes
+		}
+		if cells+cellWidth > width && end > start {
+			break
+		}
+		end += size
+		cells += cellWidth
+		if cells >= max(1, width) {
+			break
 		}
 	}
 	return textRange{end: end, next: end}
@@ -252,13 +288,21 @@ func (model *Model) previewLineCount() int {
 		return 0
 	}
 	data := model.preview.GetData()
+	width := max(0, model.dimensions().detailWidth-paneBorderLines)
+	if width == 0 {
+		return 0
+	}
 	if model.previewHex {
-		lineBytes := hexLineBytes(model.width)
+		offset := model.preview.GetOffset()
+		lineBytes := hexLineBytes(width, max(offset, offset+uint64(len(data))))
+		if lineBytes == 0 {
+			return 0
+		}
 		return (len(data) + lineBytes - 1) / lineBytes
 	}
 	count, start := 0, 0
 	for start < len(data) {
-		start = textSegment(data, start, textSegmentBytes(model.width)).next
+		start = textSegment(data, start, width).next
 		count++
 	}
 	return count
