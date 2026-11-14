@@ -2,7 +2,7 @@
 
 Systems Console inspects a local machine or an SSH target through a session-owned Systems Broker. Start with observation, check the target and coverage, and grant additional authority only when needed.
 
-This guide describes the current controls and source contracts. It is not a claim that every platform or workflow has passed native acceptance. See [platforms and native providers](#platforms-and-native-providers) for that distinction.
+This guide describes the current controls and source contracts. It is not a claim that every platform or workflow has passed native acceptance. The [acceptance ledger](acceptance.md) records observed checks and runtime scenarios; [platforms and native providers](#platforms-and-native-providers) distinguishes those results from source availability.
 
 ## Contents
 
@@ -392,7 +392,8 @@ Current acceptance boundaries:
 - The newer broker filesystem slice has Linux arm64 and macOS arm64 native evidence. Its Windows implementation remains **experimental and native-unverified**; other architectures do not inherit arm64 proof.
 - **Windows console integration is unverified.** A cross-build, a workflow definition, or an older broker-only native run is not a Windows console pass.
 - Current native Linux broker SDK proof covers 663 dpkg entries across three pages, one explicit filesystem root, a real systemd restart reported as `SUBMITTED` / `SUCCEEDED` / `done`, a native other-unit denial, an independent broker-policy denial, and remote SSH cleanup observed at 353 ms. These are backend SDK observations, not a terminal-UI visual or native frontend pass, and the cleanup timing is not a guarantee.
-- Final combined console checks and runtime proof after the current audit fixes are pending. This guide does not claim complete Linux/macOS acceptance, passing CI, or a published stable console release.
+- Recorded console verification includes `make check`, native Darwin arm64 and Linux arm64 race suites with zero-issue golden lint, Windows arm64 cross-platform golden analysis, six built target archives, and a real extracted Darwin arm64 archive session that committed native host metrics, quit, and removed its staged broker. Other archive targets were built, not runtime-tested. See the [acceptance ledger](acceptance.md) for the exact scope.
+- Hosted CI is configured, not claimed to have passed. It needs an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. These private development artifacts are not a claim of a public stable release.
 
 For current source-pinned broker evidence and native caveats, see [platform support](https://github.com/omniviewdev/systems-broker/blob/main/docs/platform-support.md). On a real target, inspect Capabilities and each pane's source/coverage text rather than assuming the source matrix guarantees availability.
 
