@@ -179,3 +179,25 @@ func cleanupDarwinAuthACL(t *testing.T, path string) {
 		}
 	})
 }
+
+func TestDarwinNativeVarAliasRemainsUsableForHostTrust(t *testing.T) {
+	t.Parallel()
+	base := privateTestDirectory(t)
+	canonical, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateVar := filepath.Join(string(filepath.Separator), "private", "var") + string(filepath.Separator)
+	if !strings.HasPrefix(canonical, privateVar) {
+		t.Skip("native temporary fixture is not beneath the Darwin /var alias")
+	}
+	key := testSigner(t, "native-var-alias").PublicKey()
+	writeTestFile(t, filepath.Join(base, "known_hosts"), []byte(hostLine("target.test:22", key)))
+	relative := strings.TrimPrefix(canonical, privateVar)
+	path := filepath.Join(string(filepath.Separator), "var", relative, "known_hosts")
+	profile := hostProfile(path)
+	client := buildConfig(t, &profile)
+	if verificationErr := client.HostKeyCallback("target.test:22", testRemote(), key); verificationErr != nil {
+		t.Fatalf("native Darwin /var alias rejected trusted host data: %v", verificationErr)
+	}
+}

@@ -251,12 +251,21 @@ func (model *Model) CapturesInput() bool { return model.searching }
 func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch event := message.(type) {
 	case openedMsg:
+		if !model.owns(event.stamp) {
+			return model, nil
+		}
 		command := model.acceptOpen(event)
 		return model, command
 	case receivedMsg:
+		if !model.owns(event.stamp) {
+			return model, nil
+		}
 		command := model.acceptBatch(event)
 		return model, command
 	case disposedMsg:
+		if !model.owns(event.stamp) {
+			return model, nil
+		}
 		if model.accepts(event.stamp) && event.err != nil {
 			model.status = "Subscription close: " + operationError(event.err)
 		}
@@ -370,8 +379,14 @@ func (model *Model) stamp() messageStamp {
 	}
 }
 
+// Ownership is routed before freshness: only the originating model may dispose
+// an abandoned open. Root broadcasts this package's results to all five panes.
+func (model *Model) owns(stamp messageStamp) bool {
+	return stamp.owner == model.owner && stamp.destination == model.destination
+}
+
 func (model *Model) accepts(stamp messageStamp) bool {
-	return model.bound && stamp.owner == model.owner && stamp.destination == model.destination &&
+	return model.bound && model.owns(stamp) &&
 		stamp.session == model.sessionEpoch && stamp.view == model.epoch
 }
 

@@ -63,7 +63,7 @@ func TestOptionalZeroIsNotAbsent(t *testing.T) {
 
 func TestSnapshotReplacementWaitsForEndAndRejectsOversizedField(t *testing.T) {
 	t.Parallel()
-	initial := snapshot("old", "first", 1)
+	initial := snapshot("old", "first")
 	pending := []v1.EventKind{v1.EventKind_SNAPSHOT_START, v1.EventKind_SNAPSHOT}
 	batches := append([]*v1.Batch(nil), initial...)
 	for _, kind := range pending {
@@ -92,7 +92,7 @@ func TestSnapshotReplacementWaitsForEndAndRejectsOversizedField(t *testing.T) {
 
 func TestViewRejectsSequenceGapWithoutInventingContinuity(t *testing.T) {
 	t.Parallel()
-	batches := snapshot("old", "source", 1)
+	batches := snapshot("old", "source")
 	gap := envelope(v1.EventKind_UPDATE, "source", 3)
 	gap.Records = []*v1.Record{hostRecord("old", "must not appear")}
 	records, err := observations.SnapshotForTest(append(batches, gap))
@@ -165,7 +165,7 @@ func TestCancelledSubviewAndOldSessionCannotPublishLateRows(t *testing.T) {
 
 func TestRepeatedSnapshotEnvelopesDoNotMultiplyKnownLoss(t *testing.T) {
 	t.Parallel()
-	batches := snapshot("host", "source", 1)
+	batches := snapshot("host", "source")
 	for _, batch := range batches {
 		batch.Lost = 7
 	}
@@ -181,7 +181,8 @@ func TestRepeatedSnapshotEnvelopesDoNotMultiplyKnownLoss(t *testing.T) {
 	}
 }
 
-func snapshot(id, generation string, sequence uint64) []*v1.Batch {
+func snapshot(id, generation string) []*v1.Batch {
+	const sequence = uint64(1)
 	start := envelope(v1.EventKind_SNAPSHOT_START, generation, sequence)
 	chunk := envelope(v1.EventKind_SNAPSHOT, generation, sequence)
 	chunk.Records = []*v1.Record{hostRecord(id, "native host")}

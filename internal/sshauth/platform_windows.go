@@ -24,7 +24,7 @@ func dialNativeAgent(ctx context.Context, path string) (agentConnection, error) 
 		return nil, err
 	}
 	if !strings.HasPrefix(strings.ToLower(path), `\\.\pipe\`) {
-		return nil, errors.New("Windows SSH agents require an explicit local named-pipe path")
+		return nil, errors.New("windows SSH agents require an explicit local named-pipe path")
 	}
 	nativePath, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -72,7 +72,7 @@ func checkTrustFileAuthority(file *os.File) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("Windows SSH trust databases must be regular files")
+		return errors.New("windows SSH trust databases must be regular files")
 	}
 
 	return checkWindowsPathAuthority(file, info)
@@ -125,7 +125,7 @@ func checkEnrollmentACL(acl *windows.ACL, owner *windows.SID, private bool) erro
 			sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) || sid.String() == trustedInstallerSID ||
 			sid.IsWellKnown(windows.WinCreatorOwnerSid) && entry.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0
 		if !trusted && entry.Mask != 0 && (private || entry.Mask&untrustedWriteAccess != 0) {
-			return errors.New("Windows SSH DACL grants other users private access or write authority")
+			return errors.New("windows SSH DACL grants other users private access or write authority")
 		}
 	}
 
@@ -228,7 +228,7 @@ func trustedDirectoryComponent(path string, info os.FileInfo) bool {
 func checkWindowsPathAuthority(file *os.File, expected os.FileInfo) error {
 	actual, err := file.Stat()
 	if err != nil || !os.SameFile(actual, expected) {
-		return errors.New("Windows SSH trust path changed during inspection")
+		return errors.New("windows SSH trust path changed during inspection")
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -247,11 +247,11 @@ func checkWindowsPathAuthority(file *os.File, expected os.FileInfo) error {
 	}
 	if !owner.Equals(user.User.Sid) && !owner.IsWellKnown(windows.WinLocalSystemSid) &&
 		!owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) && owner.String() != trustedInstallerSID {
-		return errors.New("Windows SSH trust path has an untrusted owner")
+		return errors.New("windows SSH trust path has an untrusted owner")
 	}
 	acl, _, err := descriptor.DACL()
 	if err != nil || acl == nil {
-		return errors.New("Windows SSH trust path requires an explicit DACL")
+		return errors.New("windows SSH trust path requires an explicit DACL")
 	}
 
 	return checkEnrollmentACL(acl, user.User.Sid, false)

@@ -3,6 +3,8 @@ package sshauth
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"syscall"
 
 	"github.com/omniviewdev/systems-console/internal/darwinacl"
 )
@@ -84,7 +86,7 @@ func checkDarwinCreationRoot(root *os.Root) error {
 		return err
 	}
 	info, statErr := file.Stat()
-	if statErr != nil || !trustedPOSIXDirectoryComponent(root.Name(), info) {
+	if statErr != nil || !trustedPOSIXDirectoryComponent(info) {
 		return errors.Join(errors.New("untrusted Darwin SSH creation parent"), file.Close())
 	}
 	aclErr := darwinacl.Check(file)
@@ -94,23 +96,25 @@ func checkDarwinCreationRoot(root *os.Root) error {
 }
 
 func trustedDirectoryComponent(path string, info os.FileInfo) bool {
-	if !trustedPOSIXDirectoryComponent(path, info) {
-		return false
-	}
 	expected := info
-	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Stat(path)
-		if err != nil {
+	alias := info.Mode()&os.ModeSymlink != 0
+	if alias {
+		target, aliasErr := darwinSystemAliasTarget(path, info)
+		if aliasErr != nil {
 			return false
 		}
 		expected = target
+	}
+	if !trustedPOSIXDirectoryComponent(expected) {
+		return false
 	}
 	file, err := os.Open(path)
 	if err != nil {
 		return false
 	}
 	actual, statErr := file.Stat()
-	if statErr != nil || !os.SameFile(actual, expected) || !trustedPOSIXDirectoryComponent(path, actual) {
+	if statErr != nil || !os.SameFile(actual, expected) || !trustedPOSIXDirectoryComponent(actual) ||
+		alias && !darwinRootOwned(actual) {
 		_ = file.Close()
 		return false
 	}
@@ -118,4 +122,38 @@ func trustedDirectoryComponent(path string, info os.FileInfo) bool {
 	closeErr := file.Close()
 
 	return aclErr == nil && closeErr == nil
+}
+
+func darwinSystemAliasTarget(path string, info os.FileInfo) (os.FileInfo, error) {
+	if path != "/etc" && path != "/tmp" && path != "/var" {
+		return nil, errors.New("only native Darwin system directory aliases are supported")
+	}
+	if info.Mode()&os.ModeSymlink == 0 || !darwinRootOwned(info) {
+		return nil, errors.New("darwin system directory aliases must be root-owned symlinks")
+	}
+	target, readErr := os.Readlink(path)
+	if readErr != nil {
+		return nil, readErr
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(path), target)
+	}
+	expected := filepath.Join(string(filepath.Separator), "private", filepath.Base(path))
+	if filepath.Clean(target) != expected {
+		return nil, errors.New("darwin system directory alias has an unexpected target")
+	}
+	actual, statErr := os.Lstat(expected)
+	if statErr != nil {
+		return nil, statErr
+	}
+	if !actual.IsDir() || !darwinRootOwned(actual) {
+		return nil, errors.New("darwin system directory alias target must be a root-owned real directory")
+	}
+
+	return actual, nil
+}
+
+func darwinRootOwned(info os.FileInfo) bool {
+	native, ok := info.Sys().(*syscall.Stat_t)
+	return ok && native.Uid == 0
 }

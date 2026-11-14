@@ -24,6 +24,6 @@ func createEnrollmentFile(root *os.Root, name string) (*os.File, error) {
 	return createPOSIXEnrollmentFile(root, name)
 }
 
-func trustedDirectoryComponent(path string, info os.FileInfo) bool {
-	return trustedPOSIXDirectoryComponent(path, info)
+func trustedDirectoryComponent(_ string, info os.FileInfo) bool {
+	return trustedPOSIXDirectoryComponent(info)
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -163,6 +164,7 @@ func TestAuthRefusesFileAndDirectoryTrustSymlinks(t *testing.T) {
 }
 
 type trustSymlinkFixture struct {
+	link   string
 	path   string
 	target string
 }
@@ -191,6 +193,7 @@ func createTrustSymlink(t *testing.T, linkKind string) trustSymlinkFixture {
 	if err := os.Symlink(target, path); err != nil {
 		t.Fatal(err)
 	}
+	link := path
 	if linkKind != "file" {
 		if linkKind == "ancestor" {
 			path = filepath.Join(path, "child")
@@ -198,7 +201,7 @@ func createTrustSymlink(t *testing.T, linkKind string) trustSymlinkFixture {
 		path = filepath.Join(path, "known_hosts")
 	}
 
-	return trustSymlinkFixture{path: path, target: realPath}
+	return trustSymlinkFixture{link: link, path: path, target: realPath}
 }
 
 func TestConcurrentEnrollmentNeverDuplicatesOrOverwritesRecords(t *testing.T) {
@@ -302,5 +305,52 @@ func TestEnrollmentRejectsSymlinkSubstitutionAfterApprovalWasPrepared(t *testing
 	info, err := os.Lstat(path)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("rejected enrollment replaced the substituted symlink: %v", err)
+	}
+}
+
+func TestRootOwnedNonSystemTrustDirectoryAliasesAreRejected(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() != 0 {
+		t.Skip("requires root ownership; exercised by the native Linux root test run")
+	}
+	for _, linkKind := range []string{"directory", "ancestor"} {
+		t.Run(linkKind, func(t *testing.T) {
+			t.Parallel()
+			fixture := createTrustSymlink(t, linkKind)
+			assertRootDirectoryAliasFixture(t, fixture.link)
+			profile := hostProfile(fixture.path)
+			_, closer, err := sshauth.Build(t.Context(), &profile, nil)
+			if closer != nil {
+				closer.Close()
+			}
+			if err == nil {
+				t.Fatal("root ownership incorrectly authorized an arbitrary directory alias")
+			}
+			if string(readTestFile(t, fixture.target)) != "# preserve target\n" {
+				t.Fatal("rejecting a root-owned alias changed its target")
+			}
+		})
+	}
+}
+
+func assertRootDirectoryAliasFixture(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkStat, linkOK := info.Sys().(*syscall.Stat_t)
+	if !linkOK || linkStat.Uid != 0 || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("fixture is not an actual root-owned directory symlink")
+	}
+	for _, directory := range []string{path, filepath.Dir(path)} {
+		actual, statErr := os.Stat(directory)
+		if statErr != nil || !actual.IsDir() || actual.Mode().Perm()&0o022 != 0 {
+			t.Fatalf("root-owned alias fixture has an unsafe target or parent: %v", statErr)
+		}
+		directoryStat, directoryOK := actual.Sys().(*syscall.Stat_t)
+		if !directoryOK || directoryStat.Uid != 0 {
+			t.Fatal("alias fixture target and parent must actually be root-owned")
+		}
 	}
 }

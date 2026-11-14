@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -112,30 +111,7 @@ func openEnrollmentFile(root *os.Root, name string) (*os.File, error) {
 	return root.OpenFile(name, os.O_RDWR|os.O_APPEND|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 }
 
-func trustedDirectoryAlias(path string, info os.FileInfo) bool {
-	link, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || link.Uid != 0 {
-		return false
-	}
-	// System-owned aliases such as Darwin /var are safe; user aliases are not.
-	for _, directory := range []string{path, filepath.Dir(path)} {
-		target, err := os.Stat(directory)
-		if err != nil || !target.IsDir() || target.Mode().Perm()&0o022 != 0 {
-			return false
-		}
-		native, nativeOK := target.Sys().(*syscall.Stat_t)
-		if !nativeOK || native.Uid != 0 {
-			return false
-		}
-	}
-
-	return true
-}
-
-func trustedPOSIXDirectoryComponent(path string, info os.FileInfo) bool {
-	if info.Mode()&os.ModeSymlink != 0 {
-		return trustedDirectoryAlias(path, info)
-	}
+func trustedPOSIXDirectoryComponent(info os.FileInfo) bool {
 	if !info.IsDir() {
 		return false
 	}

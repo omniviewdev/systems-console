@@ -1,8 +1,11 @@
 package observations
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/omniviewdev/systems-console/internal/pane"
@@ -42,10 +45,10 @@ func RowKeyForTest(probe, resource, child string) string {
 }
 
 // PresentForTest renders typed fixtures without a client or replacement backend.
-func PresentForTest(destination pane.ID, subview int, records []*v1.Record, context *v1.Batch) *Model {
+func PresentForTest(destination pane.ID, subview int, records []*v1.Record, batchContext *v1.Batch) *Model {
 	model := New(ui.NewTheme(true, true), destination)
 	model.active = subview
-	model.metadata = context
+	model.metadata = batchContext
 	model.status = "Committed fixture"
 	model.resetTable()
 	model.Resize(120, 24)
@@ -74,4 +77,11 @@ func ObservedLossForTest(batches []*v1.Batch) uint64 {
 		}
 	}
 	return model.lost
+}
+
+// OpenResultForTest attaches a real subscription's result to one model's epoch.
+func OpenResultForTest(ctx context.Context, model *Model, stream *client.Subscription) tea.Msg {
+	model.bound = true
+	model.view = &boundedView{ctx: ctx}
+	return openedMsg{stream: stream, stamp: model.stamp()}
 }
