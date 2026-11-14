@@ -101,10 +101,9 @@ func (rows *observationRows) Cells(index int, cells []string) {
 
 const (
 	metricLabelWidth     = 22
-	metricValueWidth     = 26
 	cpuLabelWidth        = 10
 	cpuRateWidth         = 12
-	cpuCounterWidth      = 16
+	cpuCounterWidth      = 12
 	mountTypeWidth       = 10
 	byteCounterWidth     = 13
 	mountModeWidth       = 6
@@ -121,13 +120,13 @@ const (
 	protocolWidth        = 7
 	socketStateWidth     = 13
 	socketOwnershipWidth = 19
-	identityIDWidth      = 16
-	identityKindWidth    = 12
-	membershipCountWidth = 10
+	identityIDWidth      = 12
+	identityKindWidth    = 11
+	membershipCountWidth = 8
 	probeIDWidth         = 24
-	availabilityWidth    = 22
-	wireTypeWidth        = 18
-	fieldPresenceWidth   = 28
+	availabilityWidth    = 16
+	wireTypeWidth        = 16
+	fieldPresenceWidth   = 10
 	historySequenceWidth = 12
 	historyKindWidth     = 18
 	historyRecordsWidth  = 9
@@ -138,9 +137,8 @@ func columns(mode rowMode) []ui.Column {
 	switch mode {
 	case hostRows, diagnosticRows, metadataRows:
 		return []ui.Column{
-			{Title: "Observation", Width: metricLabelWidth},
-			{Title: "Value", Width: metricValueWidth},
-			{Title: "Meaning", Width: 0},
+			{Title: "Metric", Width: metricLabelWidth},
+			{Title: "Value", Width: 0},
 		}
 	case cpuRows:
 		return []ui.Column{
@@ -199,7 +197,7 @@ func columns(mode rowMode) []ui.Column {
 		}
 	case identityRows:
 		return []ui.Column{
-			{Title: "Account / context", Width: 0},
+			{Title: "Account", Width: 0},
 			{Title: "User ID", Width: identityIDWidth},
 			{Title: "Group ID", Width: identityIDWidth},
 			{Title: "Kind", Width: identityKindWidth},
@@ -209,7 +207,7 @@ func columns(mode rowMode) []ui.Column {
 		return []ui.Column{
 			{Title: "Probe", Width: probeIDWidth},
 			{Title: "Availability", Width: availabilityWidth},
-			{Title: "Reason / facility", Width: 0},
+			{Title: "Source / reason", Width: 0},
 		}
 	case schemaRows:
 		return []ui.Column{

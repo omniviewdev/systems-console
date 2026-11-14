@@ -1,0 +1,256 @@
+package observations
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+
+	"github.com/omniviewdev/systems-console/internal/ui"
+)
+
+const (
+	panelBorderSize               = 2
+	minimumPaneHeight             = panelBorderSize + 1
+	detailSplitMinimumHeight      = 8
+	detailSidebarMinimumWidth     = 104
+	detailSidebarMaximumWidth     = 46
+	detailSidebarShareNumerator   = 2
+	detailSidebarShareDenominator = 5
+	detailDrawerMaximumHeight     = 10
+	detailDrawerHeightDivisor     = 2
+	mountSummaryMinimumHeight     = 9
+	mountSummaryHeight            = 2
+	compactTabsMinimumWidth       = 44
+	dashboardMinimumWidth         = 60
+	dashboardMinimumHeight        = 20
+	badgeInitialCapacity          = 5
+)
+
+type paneLayout struct {
+	width, height             int
+	detailWidth, detailHeight int
+	headers, summary          int
+	horizontal                bool
+}
+
+func (model *Model) layout() paneLayout {
+	layout := paneLayout{width: model.width, height: max(0, model.height-1), headers: 1}
+	if (model.searching || model.query != "") && model.height >= minimumPaneHeight {
+		layout.headers++
+		layout.height--
+	}
+	if model.details && layout.height >= detailSplitMinimumHeight {
+		if model.width >= detailSidebarMinimumWidth {
+			layout.horizontal = true
+			layout.detailWidth = min(detailSidebarMaximumWidth,
+				model.width*detailSidebarShareNumerator/detailSidebarShareDenominator)
+			layout.detailHeight = layout.height
+			layout.width -= layout.detailWidth
+		} else {
+			layout.detailHeight = min(detailDrawerMaximumHeight, layout.height/detailDrawerHeightDivisor)
+			layout.detailWidth = model.width
+			layout.height -= layout.detailHeight
+		}
+	}
+	if model.current().mode == mountRows && layout.height >= mountSummaryMinimumHeight {
+		layout.summary = mountSummaryHeight
+	}
+	return layout
+}
+
+// View fills only the body allocation; the application owns global navigation.
+func (model *Model) View() tea.View {
+	if model.width <= 0 || model.height <= 0 {
+		return tea.NewView("")
+	}
+	if model.width < panelBorderSize || model.height < minimumPaneHeight {
+		return tea.NewView(fitArea(model.tabs(), model.width, model.height))
+	}
+	layout := model.layout()
+	lines := []string{fitArea(model.tabs(), model.width, 1)}
+	if layout.headers > 1 {
+		query := "/ " + ui.Safe(model.query)
+		if model.searching {
+			query += "▏"
+		}
+		lines = append(lines, fitArea(model.theme.Accent.Render(query), model.width, 1))
+	}
+	body := model.primaryView(layout)
+	if layout.detailHeight > 0 {
+		details := model.detailView(layout.detailWidth, layout.detailHeight)
+		if layout.horizontal {
+			body = lipgloss.JoinHorizontal(lipgloss.Top, body, details)
+		} else {
+			body = lipgloss.JoinVertical(lipgloss.Left, body, details)
+		}
+	}
+	lines = append(lines, body)
+	return tea.NewView(strings.Join(lines, "\n"))
+}
+
+func (model *Model) primaryView(layout paneLayout) string {
+	if model.details && layout.detailHeight == 0 {
+		return model.detailView(layout.width, layout.height)
+	}
+	if model.current().mode == hostRows && model.rows.Len() > 0 && model.query == "" &&
+		!model.searching && layout.width >= dashboardMinimumWidth && layout.height >= dashboardMinimumHeight {
+		return model.dashboard(layout.width, layout.height)
+	}
+	content := model.theme.Dim.Render(ui.Safe(model.emptyReason()))
+	if model.rows.Len() > 0 {
+		content = model.table.View(model.theme, &model.rows)
+		if layout.summary > 0 {
+			content = model.mountSummary(max(0, layout.width-panelBorderSize)) + "\n" + content
+		}
+	}
+	return ui.Frame(model.theme, model.viewTitle(), content, layout.width, layout.height)
+}
+
+func (model *Model) tabs() string {
+	if model.width < compactTabsMinimumWidth {
+		return model.theme.Accent.Render(model.current().name)
+	}
+	tabs := make([]string, 0, len(model.views))
+	for index, view := range model.views {
+		label := " " + view.name + " "
+		if index == model.active {
+			tabs = append(tabs, model.theme.Selected.Render(label))
+		} else {
+			tabs = append(tabs, model.theme.Dim.Render(label))
+		}
+	}
+	return strings.Join(tabs, " ")
+}
+
+func (model *Model) viewTitle() string {
+	title := model.current().name
+	if model.current().mode == schemaRows {
+		title += " · " + model.schemaProbe
+	}
+	if model.rows.Len() > 0 {
+		title += " · " + strconv.Itoa(model.table.Index()+1) + "/" + strconv.Itoa(model.rows.Len())
+		if model.query != "" {
+			title += " of " + strconv.Itoa(len(model.rows.items))
+		}
+	}
+	if badges := model.badges(); badges != "" {
+		title += " · " + badges
+	}
+	return title
+}
+
+func (model *Model) badges() string {
+	badges := make([]string, 0, badgeInitialCapacity)
+	if model.current().mode == traceAccessRows {
+		badges = append(badges, "INVENTORY")
+	}
+	if model.loading {
+		badges = append(badges, "SYNC")
+	}
+	if model.stale && model.rows.Len() > 0 {
+		badges = append(badges, "STALE")
+	}
+	badges = model.appendCoverageBadges(badges)
+	badges = model.appendContinuityBadge(badges)
+	if model.rows.Len() == 0 && !model.loading && strings.HasPrefix(model.status, "Unavailable") {
+		badges = append(badges, "ERROR")
+	}
+	if age := model.ageBadge(); age != "" {
+		badges = append(badges, age)
+	}
+	return strings.Join(badges, " · ")
+}
+
+func (model *Model) appendCoverageBadges(badges []string) []string {
+	partial := model.limited
+	if batch := model.metadata; batch != nil {
+		metadata := batch.GetMetadata()
+		partial = partial || metadata.GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL
+		if model.enumeratedView() {
+			message := metadata.ProtoReflect()
+			field := message.Descriptor().Fields().ByName("enumeration_complete")
+			if !message.Has(field) {
+				badges = append(badges, "COV?")
+			} else if !metadata.GetEnumerationComplete() {
+				partial = true
+			}
+		}
+	}
+	if partial {
+		badges = append(badges, "PARTIAL")
+	}
+	return badges
+}
+
+func (model *Model) appendContinuityBadge(badges []string) []string {
+	batch := model.metadata
+	gap := model.gap || model.lost > 0 || batch.GetSyncState() == v1.SyncState_GAP_DETECTED ||
+		batch.GetSyncState() == v1.SyncState_SYNC_RESYNC_REQUIRED
+	if !gap {
+		return badges
+	}
+	badge := "GAP"
+	if model.lost > 0 {
+		badge += " " + number(model.lost)
+	}
+	return append(badges, badge)
+}
+
+func (model *Model) ageBadge() string {
+	observed := model.metadata.GetMetadata().GetObservedUnixNano()
+	if observed <= 0 {
+		return ""
+	}
+	now := time.Now()
+	age := observedAge(observed, now)
+	if observed > now.UnixNano() {
+		age = "clock?"
+	}
+	return "age " + age
+}
+
+func (model *Model) enumeratedView() bool {
+	switch model.current().mode {
+	case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
+		identityRows, capabilityRows, schemaRows, traceAccessRows:
+		return true
+	case hostRows, cpuRows, metadataRows, diagnosticRows, historyRows:
+		return false
+	}
+	return false
+}
+
+// Help is used only by the application's on-demand help overlay.
+func (model *Model) Help() string {
+	return "Tab / Shift+Tab  Switch subview\n" +
+		"↑/↓ · j/k · PgUp/PgDn · Home/End  Select row\n" +
+		"/  Search loaded rows\n" +
+		"Enter  Toggle selected detail and coverage\n" +
+		"[ / ]  Scroll selected detail\n" +
+		"Esc  Clear search\n" +
+		"r / Ctrl+R  Refresh active dataset"
+}
+
+func fitArea(content string, width, height int) string {
+	if width <= 0 || height <= 0 {
+		return ""
+	}
+	var out strings.Builder
+	out.Grow(width * height)
+	for index := range height {
+		if index > 0 {
+			out.WriteByte('\n')
+		}
+		line, rest, _ := strings.Cut(content, "\n")
+		content = rest
+		line = ui.Clip(line, width)
+		out.WriteString(line)
+		out.WriteString(strings.Repeat(" ", max(0, width-ansi.StringWidth(line))))
+	}
+	return out.String()
+}

@@ -34,56 +34,27 @@ func (text *detailText) add(label, value string) {
 	}
 }
 
-func (model *Model) coverageLine() string {
-	batch := model.metadata
-	if batch == nil {
-		return "Probe " + model.current().probe + " · availability/coverage not yet observed"
-	}
-	metadata := batch.GetMetadata()
-	coverage := "coverage " + enumeration(metadata)
-	if metadata.GetPartial() {
-		coverage += " · PARTIAL"
-	}
-	if len(metadata.GetLimitations()) > 0 {
-		return coverage + " · " + ui.Safe(metadata.GetLimitations()[0]) + " · enter: all limitations"
-	}
-	return coverage + " · source " + known(metadata.GetSource()) + " · Σ=cumulative; scalar zero may be unreported"
-}
-
-func (model *Model) detailView() string {
+func (model *Model) detailView(width, height int) string {
 	row := model.selected()
-	text := detailText{width: model.width, lines: make([]string, 0, maxSelectedDetailLines)}
+	text := detailText{width: max(1, width-panelBorderSize), lines: make([]string, 0, maxSelectedDetailLines)}
 	if row == nil {
 		text.add("Observation", model.emptyReason())
 	} else {
-		text.add("Selected native ID", row.key.resource)
+		text.add("Native ID", row.key.resource)
 		model.rowDetails(&text, row)
 	}
+	text.add("Status", model.status)
+	text.add("Known loss / resyncs", number(model.lost)+" / "+number(model.resyncs))
 	contextDetails(&text, model.metadata)
 	if text.clipped {
-		text.lines[len(text.lines)-1] = "More selected detail text exceeds console 256-line bound."
+		text.lines[len(text.lines)-1] = "Detail limit: 256 lines"
 	}
-	height := min(detailLines, max(0, (model.height-frameLines)/detailHeightDivisor))
-	if height <= 0 {
-		return ""
-	}
-	offset := min(model.detailOffset, max(0, len(text.lines)-max(1, height-1)))
-	end := min(len(text.lines), offset+max(0, height-1))
-	lines := make([]string, 0, height)
-	lines = append(lines, model.theme.Accent.Render(ui.Clip(
-		"Selected details "+strconv.Itoa(
-			offset+1,
-		)+"–"+strconv.Itoa(
-			end,
-		)+"/"+strconv.Itoa(
-			len(text.lines),
-		)+" · [/] scroll",
-		model.width,
-	)))
-	for _, line := range text.lines[offset:end] {
-		lines = append(lines, model.theme.Text.Render(ui.Clip(line, model.width)))
-	}
-	return strings.Join(lines, "\n")
+	visible := max(0, height-panelBorderSize)
+	offset := min(model.detailOffset, max(0, len(text.lines)-visible))
+	end := min(len(text.lines), offset+visible)
+	title := "Details " + strconv.Itoa(min(offset+1, end)) + "–" +
+		strconv.Itoa(end) + "/" + strconv.Itoa(len(text.lines))
+	return ui.Frame(model.theme, title, strings.Join(text.lines[offset:end], "\n"), width, height)
 }
 
 func (model *Model) rowDetails(text *detailText, row *observationRow) {
@@ -248,7 +219,7 @@ func neighborDetails(text *detailText, neighbor *v1.Neighbor) {
 	text.add("Address", neighbor.GetAddress())
 	text.add("Link address", neighbor.GetHardwareAddress())
 	text.add("Interface index", reportedNumber(uint64(neighbor.GetInterfaceIndex())))
-	text.add("Namespace", neighbor.GetNamespace())
+	text.add(namespaceLabel, neighbor.GetNamespace())
 	text.add("Native state", neighbor.GetState())
 	text.add(
 		"Coverage",

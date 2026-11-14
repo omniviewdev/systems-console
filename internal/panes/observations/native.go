@@ -90,7 +90,7 @@ func identityCells(row *observationRow, cells []string) {
 		cells[3] = "credentials"
 		cells[0] = row.key.resource + " · " + known(identity.GetName())
 	}
-	cells[4] = strconv.Itoa(len(identity.GetMemberIds())) + " observed"
+	cells[4] = strconv.Itoa(len(identity.GetMemberIds())) + " seen"
 }
 
 func capabilityCells(capability *v1.Capability, cells []string) {
@@ -114,11 +114,11 @@ func schemaCells(row *observationRow, cells []string) {
 	}
 	switch {
 	case field.IsList(), field.IsMap():
-		cells[2] = "empty ≠ coverage proof"
+		cells[2] = "collection"
 	case field.HasPresence():
-		cells[2] = "explicit; absent ≠ zero"
+		cells[2] = "explicit"
 	default:
-		cells[2] = "no scalar presence"
+		cells[2] = "scalar"
 	}
 }
 

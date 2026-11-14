@@ -18,13 +18,19 @@ const (
 )
 
 const (
-	hostLabel       = "Host"
-	observedLabel   = "Observed"
-	sequenceLabel   = "Sequence"
-	stateLabel      = "State"
-	unknownText     = "unknown"
-	unreportedText  = "not reported"
-	zeroUnknownText = "0 / unknown"
+	hostLabel           = "Host"
+	observedLabel       = "Observed"
+	sequenceLabel       = "Sequence"
+	stateLabel          = "State"
+	namespaceLabel      = "Namespace"
+	deliveryLabel       = "Delivery"
+	swapTotalLabel      = "Swap total"
+	swapFreeLabel       = "Swap free"
+	bootLabel           = "Boot"
+	monotonicClockLabel = "Monotonic clock"
+	unknownText         = "unknown"
+	unreportedText      = "not reported"
+	zeroUnknownText     = "0 / unknown"
 )
 
 type metricValue struct {
@@ -35,14 +41,13 @@ type metricValue struct {
 func hostMetrics() []string {
 	return []string{
 		hostLabel, "Platform", "Kernel", "Logical CPUs", "CPU busy", "Memory total", "Memory available",
-		"Memory used", "Swap total", "Swap free", "Load 1m", "Load 5m", "Load 15m", "Boot", "Monotonic clock",
+		"Memory used", swapTotalLabel, swapFreeLabel, "Load 1m", "Load 5m", "Load 15m", bootLabel, monotonicClockLabel,
 	}
 }
 
 func hostCells(row *observationRow, rates map[uint32]float64, cells []string) {
 	cells[0] = row.metric
-	value := hostMetric(row.metric, row.record.GetHost(), rates)
-	cells[1], cells[2] = value.text, value.interpretation
+	cells[1] = hostMetric(row.metric, row.record.GetHost(), rates).text
 }
 
 func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricValue {
@@ -90,12 +95,12 @@ func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricVa
 			text:           ui.Bytes(host.GetMemoryTotalBytes() - host.GetMemoryAvailableBytes()),
 			interpretation: "Total minus platform available estimate",
 		}
-	case "Swap total":
+	case swapTotalLabel:
 		return metricValue{
 			text:           reportedBytes(host.GetSwapTotalBytes()),
 			interpretation: "Zero and unavailable are not distinct in wire schema",
 		}
-	case "Swap free":
+	case swapFreeLabel:
 		return metricValue{
 			text:           reportedBytes(host.GetSwapFreeBytes()),
 			interpretation: "Native swap/pagefile counter, when reported",
@@ -109,9 +114,9 @@ func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricVa
 		return metricValue{text: optionalLoad(host, "load5"), interpretation: "Five-minute native load average"}
 	case "Load 15m":
 		return metricValue{text: optionalLoad(host, "load15"), interpretation: "Fifteen-minute native load average"}
-	case "Boot":
+	case bootLabel:
 		return metricValue{text: wallTime(host.GetBootUnixNano()), interpretation: "Native boot wall-clock time"}
-	case "Monotonic clock":
+	case monotonicClockLabel:
 		return metricValue{
 			text:           reportedSeconds(host.GetMonotonicNs()),
 			interpretation: "Native monotonic clock; suspend semantics vary",
@@ -153,6 +158,7 @@ func (model *Model) updateCPU(records []*v1.Record) {
 		}
 	}
 	model.previousHost, model.cpuRates = host, rates
+	model.recordUtilization(host)
 }
 
 // A wrap, reset, non-increasing total, or a missing sample never becomes 0% CPU.
@@ -192,7 +198,7 @@ func cpuRate(rates map[uint32]float64, index uint32) string {
 	if value, exists := rates[index]; exists {
 		return strconv.FormatFloat(value, 'f', 1, 64) + "%"
 	}
-	return "sampling / unknown"
+	return "sampling ?"
 }
 
 func optionalLoad(host *v1.Host, name protoreflect.Name) string {
@@ -218,8 +224,7 @@ func diagnosticMetrics() []string {
 
 func diagnosticCells(metric string, diagnostics *v1.Diagnostics, cells []string) {
 	cells[0] = metric
-	value := diagnosticMetric(metric, diagnostics)
-	cells[1], cells[2] = value.text, value.interpretation
+	cells[1] = diagnosticMetric(metric, diagnostics).text
 }
 
 func diagnosticMetric(metric string, diagnostics *v1.Diagnostics) metricValue {
@@ -314,17 +319,15 @@ func optionalDiagnostic(diagnostics *v1.Diagnostics, name protoreflect.Name, byt
 
 func metadataMetrics() []string {
 	return []string{
-		"Broker instance", "Source generation", sequenceLabel, "Native source", "Delivery", observedLabel,
-		"Collection start", "Collection end", "Effective interval", "Host identity", "Boot identity", "Namespace",
-		"Enumeration", "Wire version", "Broker limit contract", "Console records", "Console view bytes",
-		"Console field bytes", "Console record bytes", "Field availability",
+		"Broker instance", "Source generation", sequenceLabel, "Native source", deliveryLabel, observedLabel,
+		"Collection start", "Collection end", "Effective interval", "Host identity", "Boot identity", namespaceLabel,
+		"Enumeration",
 	}
 }
 
 func metadataCells(row *observationRow, batch *v1.Batch, cells []string) {
 	cells[0] = row.metric
-	value := metadataMetric(row.metric, batch)
-	cells[1], cells[2] = value.text, value.interpretation
+	cells[1] = metadataMetric(row.metric, batch).text
 }
 
 func metadataMetric(metric string, batch *v1.Batch) metricValue {
@@ -344,7 +347,7 @@ func metadataMetric(metric string, batch *v1.Batch) metricValue {
 		}
 	case "Native source":
 		return metricValue{text: known(metadata.GetSource()), interpretation: "Broker-reported collection facility"}
-	case "Delivery":
+	case deliveryLabel:
 		return metricValue{
 			text:           known(batch.GetSourceType()),
 			interpretation: "Broker-reported polling or native provenance",
@@ -373,47 +376,12 @@ func metadataMetric(metric string, batch *v1.Batch) metricValue {
 		}
 	case "Boot identity":
 		return metricValue{text: known(metadata.GetBootId()), interpretation: "Absent is unknown"}
-	case "Namespace":
+	case namespaceLabel:
 		return metricValue{text: known(metadata.GetNamespace()), interpretation: "Collector-visible namespace only"}
 	case "Enumeration":
 		return metricValue{
 			text:           enumeration(metadata),
 			interpretation: "Only explicit true proves enumeration completed",
-		}
-	case "Wire version":
-		return metricValue{
-			text:           "not exposed by SDK",
-			interpretation: "Do not infer negotiated protocol version from probe version",
-		}
-	case "Broker limit contract":
-		return metricValue{
-			text:           "not advertised as typed fields",
-			interpretation: "Inspect descriptor cost/reason; console does not guess configured limits",
-		}
-	case "Console records":
-		return metricValue{
-			text:           strconv.Itoa(maxRetainedRecords),
-			interpretation: "Per committed/staging view; limit stops stream, never silently truncates",
-		}
-	case "Console view bytes":
-		return metricValue{
-			text:           ui.Bytes(maxRetainedBytes),
-			interpretation: "Per view; SDK committed/staging plus displayed snapshot are separately bounded",
-		}
-	case "Console field bytes":
-		return metricValue{
-			text:           ui.Bytes(maxFieldBytes),
-			interpretation: "Each string/bytes field, including native record IDs",
-		}
-	case "Console record bytes":
-		return metricValue{
-			text:           ui.Bytes(maxRecordBytes),
-			interpretation: "Maximum encoded native record retained by this pane",
-		}
-	case "Field availability":
-		return metricValue{
-			text:           "schema presence, not discovery",
-			interpretation: "Fields tab shows wire schema; actual availability comes from native limitations",
 		}
 	}
 	return metricValue{text: unknownText, interpretation: "Not advertised"}
@@ -481,4 +449,12 @@ func known(value string) string {
 		return unreportedText
 	}
 	return ui.Safe(value)
+}
+
+func hostUptime(host *v1.Host, observed int64) string {
+	boot := host.GetBootUnixNano()
+	if boot <= 0 || observed < boot {
+		return unknownText
+	}
+	return time.Duration(observed - boot).Truncate(time.Second).String()
 }

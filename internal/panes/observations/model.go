@@ -1,5 +1,6 @@
 // Package observations presents the broker's native read-only host, network,
 // identity, capability, and diagnostic domains. It never runs remote commands.
+// Panels use only the active dataset and never start auxiliary probes.
 package observations
 
 import (
@@ -7,8 +8,6 @@ import (
 	"errors"
 	"io"
 	"strconv"
-	"strings"
-	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,15 +22,10 @@ import (
 const (
 	maxWidth             = 512
 	maxHeight            = 200
-	minWidth             = 44
-	minHeight            = 12
-	maxQueryBytes        = 256
-	frameLines           = 7
-	detailLines          = 7
-	detailHeightDivisor  = 2
 	defaultIntervalMS    = 2000
 	capabilityIntervalMS = 10000
 	historyLimit         = 128
+	maxQueryBytes        = 256
 )
 
 const (
@@ -69,6 +63,7 @@ type Model struct {
 	metadata       *v1.Batch
 	previousHost   *v1.Host
 	cpuRates       map[uint32]float64
+	utilization    *utilizationSamples
 	status         string
 	query          string
 	schemaProbe    string
@@ -94,6 +89,9 @@ type Model struct {
 	details        bool
 	loading        bool
 	resyncing      bool
+	stale          bool
+	limited        bool
+	gap            bool
 }
 
 // A nonzero-size, per-model token also distinguishes concurrent models of the
@@ -146,7 +144,7 @@ func destinationViews(destination pane.ID) []subview {
 	switch destination {
 	case pane.Overview:
 		return []subview{
-			{name: "Metrics", probe: probeHostMetrics, mode: hostRows},
+			{name: "Summary", probe: probeHostMetrics, mode: hostRows},
 			{name: "CPUs", probe: probeHostMetrics, mode: cpuRows},
 			{name: "Mounts", probe: probeHostFilesystems, mode: mountRows},
 			{name: "Disks", probe: probeHostDisks, mode: diskRows},
@@ -162,7 +160,7 @@ func destinationViews(destination pane.ID) []subview {
 		return []subview{
 			{name: "Users", probe: probeIdentityUsers, mode: identityRows},
 			{name: "Groups", probe: probeIdentityGroups, mode: identityRows},
-			{name: "Effective context", probe: probeIdentityCurrent, mode: identityRows},
+			{name: "Context", probe: probeIdentityCurrent, mode: identityRows},
 		}
 	case pane.Capabilities:
 		return []subview{
@@ -174,7 +172,7 @@ func destinationViews(destination pane.ID) []subview {
 		return []subview{
 			{name: "Health", probe: probeDiagnostics, mode: diagnosticRows},
 			{name: "History", probe: probeDiagnostics, mode: historyRows},
-			{name: "Trace access", probe: probeCapabilities, mode: traceAccessRows},
+			{name: "Trace", probe: probeCapabilities, mode: traceAccessRows},
 		}
 	case pane.Processes, pane.Files, pane.Services, pane.Packages, pane.Count:
 		return nil
@@ -189,11 +187,9 @@ func (model *Model) Init() tea.Cmd { return nil }
 func (model *Model) Resize(width, height int) {
 	model.width = min(max(0, width), maxWidth)
 	model.height = min(max(0, height), maxHeight)
-	tableHeight := model.height - frameLines
-	if model.details {
-		tableHeight -= min(detailLines, max(0, tableHeight/detailHeightDivisor))
-	}
-	model.table.Resize(model.width, max(0, tableHeight))
+	layout := model.layout()
+	model.table.Resize(max(0, layout.width-panelBorderSize), max(0, layout.height-panelBorderSize-layout.summary))
+	model.table.SetIndex(model.table.Index(), &model.rows)
 }
 
 // Bind starts only the active subview using the session's immutable context.
@@ -230,7 +226,8 @@ func (model *Model) Close() tea.Cmd {
 
 func (model *Model) clearView() {
 	model.metadata = nil
-	model.previousHost = nil
+	model.resetUtilization()
+	model.utilization = nil
 	model.cpuRates = nil
 	model.view = nil
 	model.history = nil
@@ -241,6 +238,7 @@ func (model *Model) clearView() {
 	model.searching = false
 	model.loading = false
 	model.resyncing = false
+	model.stale, model.limited = false, false
 	model.resetLoss()
 }
 
@@ -294,6 +292,7 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 	switch event.String() {
 	case "/":
 		model.searching = true
+		model.Resize(model.width, model.height)
 	case "tab":
 		return model.changeSubview(1)
 	case "shift+tab":
@@ -310,6 +309,7 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		model.query = ""
 		model.filter()
+		model.Resize(model.width, model.height)
 	case "[":
 		model.detailOffset = max(0, model.detailOffset-1)
 	case "]":
@@ -342,6 +342,7 @@ func (model *Model) searchKey(event tea.KeyPressMsg) {
 		}
 	}
 	model.filter()
+	model.Resize(model.width, model.height)
 }
 
 func (model *Model) changeSubview(direction int) tea.Cmd {
@@ -426,6 +427,7 @@ func (model *Model) acceptOpen(message openedMsg) tea.Cmd {
 	}
 	if message.err != nil {
 		model.loading = false
+		model.stale = model.rows.Len() > 0
 		model.status = "Unavailable: " + operationError(message.err)
 		return model.stop()
 	}
@@ -448,10 +450,12 @@ func (model *Model) acceptBatch(message receivedMsg) tea.Cmd {
 				len(model.history),
 			) + " point-in-time native batches"
 			if len(model.history) == historyLimit {
+				model.limited = true
 				model.status = "History capped at 128 native batches; later retained batches not loaded"
 			}
 		} else {
 			model.status = "Unavailable; retained data stale: " + operationError(message.err)
+			model.stale = model.rows.Len() > 0
 		}
 		return model.stop()
 	}
@@ -461,7 +465,9 @@ func (model *Model) acceptBatch(message receivedMsg) tea.Cmd {
 	if err := model.view.apply(message.batch); err != nil {
 		model.observeLoss(message.batch)
 		model.loading = false
+		model.stale = model.rows.Len() > 0
 		if errors.Is(err, client.ErrResync) {
+			model.gap = true
 			if model.resyncing {
 				model.status = "Fresh baseline also requires resync; stopped. Press r to refresh explicitly."
 				return model.stop()
@@ -471,6 +477,7 @@ func (model *Model) acceptBatch(message receivedMsg) tea.Cmd {
 			model.status = "Continuity lost; obtaining fresh committed snapshot"
 			return model.start(true)
 		}
+		model.limited = true
 		model.status = "Console retention limit; data stale: " + err.Error()
 		return model.stop()
 	}
@@ -485,90 +492,21 @@ func committedKind(kind v1.EventKind) bool {
 		kind == v1.EventKind_UPDATE || kind == v1.EventKind_DELETE || kind == v1.EventKind_PROGRESS
 }
 
-// View returns content only. Root owns the alternate screen, frame, and theme.
-func (model *Model) View() tea.View {
-	if model.width < minWidth || model.height < minHeight {
-		return tea.NewView(model.theme.Warning.Render(ui.Clip(
-			"Observations need at least 44 columns × 12 rows", model.width)))
-	}
-	lines := []string{
-		model.theme.Heading.Render(ui.Clip(model.tabs(), model.width)),
-		model.theme.Dim.Render(ui.Clip(model.statusLine(), model.width)),
-		model.theme.Dim.Render(ui.Clip(model.coverageLine(), model.width)),
-	}
-	if model.current().mode == traceAccessRows {
-		lines = append(lines, model.theme.Warning.Render(ui.Clip(
-			"Not collecting: profiles have no explicit tracing grant. Capability alone is not consent.", model.width)))
-	} else {
-		lines = append(lines, model.theme.Dim.Render(ui.Clip(model.searchLine(), model.width)))
-	}
-	if model.rows.Len() == 0 {
-		lines = append(lines, model.theme.Warning.Render(ui.Clip(model.emptyReason(), model.width)))
-	} else {
-		lines = append(lines, model.table.View(model.theme, &model.rows))
-	}
-	if model.details {
-		lines = append(lines, model.detailView())
-	}
-	lines = append(lines, model.theme.Dim.Render(ui.Clip(
-		"tab/shift+tab subview · / loaded search · r refresh · enter details · [/] scroll details", model.width)))
-	return tea.NewView(strings.Join(lines, "\n"))
-}
-
-func (model *Model) tabs() string {
-	var out strings.Builder
-	out.WriteString(model.destination.String())
-	out.WriteString("  ")
-	for index, view := range model.views {
-		if index != 0 {
-			out.WriteString("  ")
-		}
-		if index == model.active {
-			out.WriteByte('[')
-		}
-		out.WriteString(view.name)
-		if index == model.active {
-			out.WriteByte(']')
-		}
-	}
-	return out.String()
-}
-
-func (model *Model) statusLine() string {
-	state := model.status
-	if model.loading {
-		state = "Loading committed snapshot; previous rows stale"
-	}
-	return ui.Safe(state) + " · age " + observedAge(model.metadata.GetMetadata().GetObservedUnixNano(), time.Now()) +
-		" · loss " + strconv.FormatUint(model.lost, 10) + " · resync " + strconv.FormatUint(model.resyncs, 10)
-}
-
-func (model *Model) searchLine() string {
-	prefix := "Loaded search: "
-	if model.searching {
-		prefix = "Search loaded rows (enter done, esc clear): "
-	}
-	return prefix + ui.Safe(model.query) + " · " + strconv.Itoa(model.rows.Len()) + "/" +
-		strconv.Itoa(len(model.rows.items)) + " loaded rows"
-}
-
 func (model *Model) emptyReason() string {
 	if model.loading {
-		return "Waiting for SNAPSHOT_END; partial snapshot is not displayed."
+		return "Waiting for committed snapshot…"
 	}
 	if model.query != "" {
-		return "No loaded rows match; search does not query unseen or remote records."
+		return "No matching loaded rows"
 	}
 	if model.current().mode == schemaRows {
-		return "No typed payload schema advertised for " + ui.Safe(
-			model.schemaProbe,
-		) + "; descriptor remains available in Probes."
+		return "No typed schema: " + ui.Safe(model.schemaProbe)
 	}
 	if model.current().mode == traceAccessRows {
-		return "Tracing capabilities missing from broker inventory; no events requested or fabricated."
+		return "No tracing capabilities reported"
 	}
 	if model.metadata == nil {
-		return model.status
+		return ui.Safe(model.status)
 	}
-	return "No observed records. This is not proof of availability or complete native coverage; inspect status and details."
+	return "No observed records"
 }

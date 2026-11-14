@@ -157,15 +157,17 @@ func (model *Model) start(preserve bool) tea.Cmd {
 	ctx, cancel := context.WithCancel(model.session.Context())
 	model.cancel = cancel
 	model.view = &boundedView{ctx: ctx}
-	model.previousHost = nil
+	model.resetUtilization()
 	if !preserve {
 		model.resyncing = false
+		model.limited = false
 		model.rows = observationRows{}
 		model.metadata = nil
 		model.cpuRates = nil
 		model.resetLoss()
 		model.table.Sync(&model.rows)
 	}
+	model.stale = model.rows.Len() > 0
 	model.loading = true
 	model.status = "Waiting for native " + view.probe
 	request := &v1.Request{
@@ -181,7 +183,7 @@ func (model *Model) start(preserve bool) tea.Cmd {
 		if model.historyToken.SourceGeneration == "" {
 			cancel()
 			model.loading = false
-			model.status = "History unavailable: open Health first to obtain a committed, source-qualified broker token"
+			model.status = "History unavailable · Health sample required"
 			return dispose
 		}
 		cancel()
@@ -214,11 +216,12 @@ func receive(ctx context.Context, stream *client.Subscription, stamp messageStam
 func (model *Model) install(batch *v1.Batch) {
 	model.observeLoss(batch)
 	if !sameCPUContext(model.metadata, batch) {
-		model.previousHost = nil
+		model.resetUtilization()
 	}
 	model.metadata = batchContext(batch)
 	model.rows.context = model.metadata
 	model.loading = false
+	model.stale, model.limited = false, false
 	if batch.GetKind() == v1.EventKind_SNAPSHOT_END {
 		model.resyncing = false
 	}
@@ -256,6 +259,8 @@ func batchContext(batch *v1.Batch) *v1.Batch {
 
 func (model *Model) acceptHistory(batch *v1.Batch) tea.Cmd {
 	if batch == nil {
+		model.loading = false
+		model.stale = model.rows.Len() > 0
 		model.status = "History returned an absent batch"
 		return model.stop()
 	}
@@ -264,18 +269,27 @@ func (model *Model) acceptHistory(batch *v1.Batch) tea.Cmd {
 		!boundedFields(batch.ProtoReflect(), 0) {
 		model.status = "Retained history clipped at console 128-batch / 1 MiB bound; later batches not loaded"
 		model.loading = false
+		model.limited = true
 		return model.stop()
 	}
 	if batch.GetInstanceId() != model.historyToken.InstanceID ||
 		batch.GetSourceGeneration() != model.historyToken.SourceGeneration {
+		model.loading = false
+		model.stale = model.rows.Len() > 0
+		model.gap = true
 		model.status = "History source changed; obtain a new Health snapshot"
 		return model.stop()
+	}
+	if len(model.history) == 0 {
+		// The first accepted batch replaces the previous bounded history read.
+		model.rows.items = nil
 	}
 	model.history = append(model.history, batch)
 	model.historyBytes += size
 	model.observeLoss(batch)
 	model.metadata = batchContext(batch)
 	model.loading = false
+	model.stale = false
 	model.rows.items = append(model.rows.items, observationRow{
 		key: rowKey{
 			probe: probeDiagnostics, resource: batch.GetSourceGeneration(),
@@ -299,6 +313,13 @@ func (model *Model) observeLoss(batch *v1.Batch) {
 	if batch == nil {
 		return
 	}
+	discontinuity := batch.GetLost() > 0 || batch.GetKind() == v1.EventKind_GAP ||
+		batch.GetKind() == v1.EventKind_RESET || batch.GetSyncState() == v1.SyncState_GAP_DETECTED ||
+		batch.GetSyncState() == v1.SyncState_SYNC_RESYNC_REQUIRED
+	if discontinuity {
+		model.resetUtilization()
+	}
+	model.gap = model.gap || discontinuity
 	if batch.GetInstanceId() == model.lossInstance && batch.GetSourceGeneration() == model.lossGeneration &&
 		batch.GetSequence() <= model.lossSequence {
 		return
@@ -311,6 +332,7 @@ func (model *Model) observeLoss(batch *v1.Batch) {
 func (model *Model) resetLoss() {
 	model.lost, model.lossSequence = 0, 0
 	model.lossInstance, model.lossGeneration = "", ""
+	model.gap = false
 }
 
 func addLoss(current, next uint64) uint64 {
