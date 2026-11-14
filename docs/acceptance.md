@@ -1,0 +1,62 @@
+# Acceptance ledger
+
+Acceptance means observed behavior, not a compiled interface, a configured workflow, or a generated recording. This ledger distinguishes native execution from cross-platform analysis and preserves failed scenarios until their fixes are exercised.
+
+## Source and toolchain
+
+- Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
+- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261114212735-8e8c2407d5c0`.
+- Console core milestone: `ea64f5b`; runtime acceptance fixes follow that checkpoint.
+- No production module replacements or neighboring workspace. The temporary pre-push integration workspace was removed after standalone checks passed.
+- Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
+
+## Observed checks
+
+| Surface | Observation | Scope limit |
+| --- | --- | --- |
+| Darwin arm64 | All standalone `go test -race ./...` packages passed; whole-module golden lint reported zero issues | Native Apple arm64 workstation, not every macOS version or Intel runtime |
+| Linux arm64 | All native Docker race suites passed; whole-module golden lint reported zero issues | Container kernel/user namespace differs from the SSH VM |
+| Windows arm64 | Whole-module golden cross-platform analysis reported zero issues | Cross-platform analysis is not native Windows execution |
+| Packaging | Three Python packaging regressions passed; all six real pinned broker binaries and manifests built | Unsigned integrity metadata does not authenticate a publisher |
+| Offline distribution | Six console archives, dependency-source archive, and checksum record built; extracted Darwin arm64 archive committed native host metrics, quit normally, and removed its staged broker | Other archive targets were built, not runtime-tested |
+| Visible-row bound | A million-record logical dataset rendered only the bounded visible rows under extreme terminal dimensions | Regression of bounded formatting, not a frame-rate benchmark |
+
+
+The repository's `make check` also passed with its own pinned lint tool: format check, zero-issue golden lint, all race suites, three packaging tests, and native build. The offline PTY harness initially misclassified the short interval between terminal EOF and child reaping as a shutdown timeout; waiting for the child after EOF fixed the harness. No application shutdown change was needed.
+Hosted CI is configured, not claimed to have passed. It requires an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. Do not upload an administrator's broad token or interpret a private development checkpoint as a public release.
+
+## Native management dependency proof
+
+An isolated Ubuntu arm64 VM used QEMU HVF, two vCPUs, 2 GiB RAM, and a loopback-only SSH forward. The non-root account had an ephemeral fixture key, pre-pinned host trust, no password authentication, no sudo grant, and no host filesystem shares.
+
+The actual SDK scenario read **663 native dpkg records over three LIST pages**, verified installed `dpkg` version `1.22.6ubuntu6.6` and `arm64`, observed an approved harmless systemd restart as `SUBMITTED` / `SUCCEEDED` / `done`, distinguished native permission rejection from broker policy denial, discovered exactly one explicit filesystem root, and completed owned-session cleanup. One fixture run took **353 ms**; this is not a throughput benchmark. See the broker's [source-recorded evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/console-management-native-arm64.json).
+
+This is SDK/backend proof. It does not substitute for terminal interaction with the console.
+
+## Runtime defects discovered before recording
+
+### Foreign observation views canceled the active subscription
+
+The first actual VHS run authenticated and connected to the native VM, then displayed `context canceled` before receiving its first Overview snapshot. No GIF was promoted. The root correctly forwards asynchronous messages to inactive owners for cleanup, but the five observation destinations share one message type. A foreign destination rejected the active owner's message and closed its subscription.
+
+The repaired invariant is ownership before staleness: ignore another destination's messages entirely; dispose only stale resources belonging to this destination. A real SDK transport regression covers fanout, continuation and stale-owner cleanup. The actual remote terminal then committed 15 Overview rows with honest partial native coverage.
+
+### Root-owned test aliases bypassed the intended trust-path rule
+
+Native Linux tests execute as UID 0 inside the isolated container. The POSIX trust-alias helper accepted arbitrary root-owned symlinks whose targets and parents were root-owned and nonwritable. That unintentionally included the directory/ancestor symlink fixtures. Native system aliases such as Darwin `/var` need a narrow platform-specific rule, not a general root-owned alias exemption.
+
+The fix now permits only the three exact native Darwin aliases (`/etc`, `/tmp`, `/var`) with trusted held paths. Linux accepts no such exemption. Native Linux and Darwin regressions passed.
+
+### Windows static analysis exposed error-style drift
+
+Six Windows-only SSH errors began with `Windows`. Error text now follows the unchanged lower-case rule without changing native DACL, named-pipe, or trust policy behavior. Whole-module Windows arm64 analysis passed with zero issues.
+
+## Terminal recording gate
+
+`docs/demo.tape` and `scripts/capture-demo.sh` drive the actual executable and an explicitly supplied private capture profile. The profile allows only the isolated loopback SSH host, a single read-enabled demo root, and the harmless demo unit's restart action. It disables ambient agent selection, process control, certificate/hop configuration, and ambient SSH discovery.
+
+The recorder must wait for real committed states, preserve failures rather than manufacture frames, decode the resulting GIF, and expose representative frames for visual inspection. A missing or failed recording is not an accepted demo. The README must not link an ungenerated GIF.
+
+## Boundaries that remain deliberate
+
+Filesystem browsing is read-only, native-order and paginated. Previews require separate content permission and retain at most one bounded range. Directory watches, file edits, arbitrary commands and package transactions are not hidden features. Package inventory defaults to Linux dpkg; service mutation targets Linux systemd system scope only. Trace-access capability information does not enable privileged tracing. Windows filesystem behavior remains explicitly experimental and unverified, separate from older broker telemetry acceptance.
