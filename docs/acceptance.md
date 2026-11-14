@@ -53,6 +53,8 @@ Six Windows-only SSH errors began with `Windows`. Error text now follows the unc
 
 ## Terminal recording gate
 
+The final actual recording passed full FFmpeg decoding: **52.84 seconds**, **1152 × 800**, **2,057,740 bytes**. It shows native process, filesystem, service and package views, help and palette interaction, and Ctrl+C returning to the shell prompt. The recorder owner reviewed all ten stages; the integration owner independently inspected decoded filesystem, service-detail and shell-exit frames. Native partial coverage remains visible. The final GIF's SHA-256 is `c801cb5cd0402d25a723b73552c946829ba3fd15a502622d4e14e608f1198968`.
+
 `docs/demo.tape` and `scripts/capture-demo.sh` drive the actual executable and an explicitly supplied private capture profile. The profile allows only the isolated loopback SSH host, a single read-enabled demo root, and the harmless demo unit's restart action. It disables ambient agent selection, process control, certificate/hop configuration, and ambient SSH discovery.
 
 The recorder must wait for real committed states, preserve failures rather than manufacture frames, decode the resulting GIF, and expose representative frames for visual inspection. A missing or failed recording is not an accepted demo. The README must not link an ungenerated GIF.
