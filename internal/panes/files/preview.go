@@ -46,6 +46,9 @@ func (model *Model) previewLines(width, height int) []string {
 		mode = "hex"
 	}
 	badges := make([]string, 0, previewBadgeCapacity)
+	if model.selectionStale {
+		badges = append(badges, "STALE")
+	}
 	if result.GetSourceChanged() ||
 		!bytes.Equal(result.GetBefore().GetRevision(), result.GetAfter().GetRevision()) ||
 		!bytes.Equal(result.GetBefore().GetIdentity(), result.GetAfter().GetIdentity()) {

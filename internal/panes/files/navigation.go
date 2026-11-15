@@ -40,6 +40,8 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		}
 	case "r":
 		return model.restartBrowsing()
+	case "w":
+		return model.toggleObservation()
 	case "S":
 		return model.toggleOrder()
 	case "[", "alt+left":
@@ -53,7 +55,7 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		}
 	case "esc":
 		return model.escape()
-	case "i":
+	case "i", "d":
 		model.showDetails = !model.showDetails
 		model.status = ""
 	case "x":
@@ -80,7 +82,7 @@ func (model *Model) restartBrowsing() tea.Cmd {
 		return model.showRoots(true)
 	}
 	model.saveSelection()
-	return model.startDirectory("Restarting directory")
+	return model.startDirectory("Refreshing directory")
 }
 
 func (model *Model) toggleOrder() tea.Cmd {
@@ -250,6 +252,9 @@ func (model *Model) restoreSelection() {
 
 func sameLocation(first, second *location) bool {
 	firstRoot, secondRoot := first.root.GetReference(), second.root.GetReference()
+	if first.root.GetNameEncoding() != second.root.GetNameEncoding() {
+		return false
+	}
 	if firstRoot.GetId() != secondRoot.GetId() || firstRoot.GetGeneration() != secondRoot.GetGeneration() ||
 		len(first.components) != len(second.components) {
 		return false
@@ -317,11 +322,12 @@ func (*Model) Help() []pane.HelpBinding {
 		{Keys: "o", Action: "Choose granted root", Group: helpGroupBrowse},
 		{Keys: "[ / ]", Action: "Back / forward history", Group: helpGroupBrowse},
 		{Keys: "S", Action: "Toggle global Name / streaming Native order", Group: helpGroupDirectory},
-		{Keys: "r", Action: "Restart directory", Group: helpGroupDirectory},
+		{Keys: "r", Action: "Refresh selected order; keep observation", Group: helpGroupDirectory},
+		{Keys: "w", Action: "Start / stop this directory observation", Group: helpGroupDirectory},
 		{Keys: "n", Action: "Load next page", Group: helpGroupDirectory},
 		{Keys: "/", Action: "Filter loaded names only", Group: helpGroupDirectory},
 		{Keys: "Esc", Action: "Clear filter / preview / return", Group: helpGroupDirectory},
-		{Keys: "i", Action: "Item or root details", Group: helpGroupInspect},
+		{Keys: "i / d", Action: "Item or root details", Group: helpGroupInspect},
 		{Keys: "x", Action: "Toggle text / hex preview", Group: helpGroupInspect},
 		{Keys: "< / >", Action: "Previous / next content range", Group: helpGroupInspect},
 		{Keys: "Ctrl+↑ ↓ / Ctrl+PgUp PgDn", Action: "Scroll preview", Group: helpGroupInspect},

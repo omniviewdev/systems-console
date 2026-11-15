@@ -71,7 +71,7 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 | --- | --- |
 | **Overview** | Real CPU/memory history, per-core bars, host facts, mounts, and disk counters. |
 | **Processes** | CPU/memory rankings or a lifetime-aware tree, with selected resource bars and real history. |
-| **Files** | Name-sorted directories, granted locations, selected metadata, and bounded text/hex preview. |
+| **Files** | Name-sorted browsing, bounded text/hex preview, and separately granted native change hints with honest stale state. |
 | **Services** | Native service state; macOS launchd labels and scopes; separately granted Linux systemd actions. |
 | **Packages** | Offline dpkg/APK or Homebrew inventory, selected metadata, and typed provider/field coverage. |
 | **Network** | Interfaces, routes, neighbors, and sockets where available. |

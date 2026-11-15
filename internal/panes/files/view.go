@@ -134,6 +134,9 @@ func (model *Model) footerLine() string {
 	}
 	if model.loading {
 		status = "Loading…"
+		if !model.picker && !model.nativeOrder && model.pageNumber == 0 {
+			status = "INDEXING · S Native"
+		}
 	}
 	if model.editingFilter {
 		status = "/ " + model.filter + "▏ · loaded names"
@@ -151,7 +154,7 @@ func (model *Model) footerLine() string {
 
 func (model *Model) coverage() string {
 	if model.loading && !model.nativeOrder && model.pageNumber == 0 {
-		return "Name · indexing · S Native"
+		return model.observationCoverage("Name · INDEXING · S Native")
 	}
 	count := strconv.Itoa(model.rows.loaded) + " loaded"
 	if model.filter != "" {
@@ -170,7 +173,7 @@ func (model *Model) coverage() string {
 	if !model.nativeOrder {
 		count += " / " + strconv.Itoa(model.indexTotal) + " indexed"
 	}
-	return model.orderName() + " · " + count + " · " + state
+	return model.observationCoverage(model.orderName() + " · " + count + " · " + state)
 }
 
 func (model *Model) rootDetails(layout paneLayout) string {
@@ -183,6 +186,7 @@ func (model *Model) rootDetails(layout paneLayout) string {
 		rootLabel(root, index),
 		"Access   read-only",
 		"Preview  " + contentPolicy(root),
+		"Observe  " + observationPolicy(root),
 	}
 	if (!root.GetContentReadAllowed() || !root.GetContentReadSupported()) && root.GetContentReadReason() != "" {
 		lines = append(lines, root.GetContentReadReason())
@@ -229,6 +233,9 @@ func (model *Model) inspectionLines(lines []string) []string {
 		)
 	}
 	lines = append(lines, fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed))
+	if state := model.observationStatus(); state != "" {
+		lines = append(lines, state)
+	}
 	if !model.nativeOrder {
 		charged := unknownValue
 		if indexBytes := model.indexBytes; indexBytes >= 0 {
@@ -315,6 +322,9 @@ func (model *Model) metadataLines() []string {
 		size = ui.Bytes(row.size)
 	}
 	lines := []string{row.display, entryType(row.kind) + " · " + size}
+	if model.selectionStale {
+		lines[1] += " · STALE"
+	}
 	if model.metadataBusy {
 		return append(lines, "Inspecting…", "")
 	}
@@ -322,6 +332,9 @@ func (model *Model) metadataLines() []string {
 		return append(lines, describeError(model.metadataErr), "")
 	}
 	if model.metadata == nil {
+		if model.selectionStale {
+			return append(lines, "STALE · r refresh", "")
+		}
 		return append(lines, "Metadata —", "")
 	}
 	metadata := model.metadata.GetMetadata()
@@ -330,6 +343,9 @@ func (model *Model) metadataLines() []string {
 		mode = permissions(metadata)
 	}
 	lines[1] = entryType(model.metadata.GetType()) + " · " + metadataSize(metadata)
+	if model.selectionStale {
+		lines[1] += " · STALE"
+	}
 	return append(lines, mode, "Modified "+timestamp(metadata.GetModified()))
 }
 

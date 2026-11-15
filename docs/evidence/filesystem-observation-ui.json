@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-15",
+  "broker_source_checkpoint": "2e8b8133adeff87742a31cf9d7f4abad8fd48093",
+  "broker_module": "github.com/omniviewdev/systems-broker@v0.1.1-0.20261115183008-2e8b8133adef",
+  "scope": "Actual native Darwin arm64 Console and Broker in 120x40 and 80x24 PTYs. Owned fixture/config mutations only; not View mocks or native Linux/Windows TUI execution.",
+  "directory_observation": {
+    "explicit_start_only": true,
+    "ready_badge": "OBSERVING; not a baseline or freshness claim",
+    "retained_name_order_and_window": true,
+    "immediate_child_changes": "CHANGED, cached rows/metadata/preview remain STALE; paging blocked until explicit refresh",
+    "descendant_only_changes": "Did not invalidate the root directory view; observation is nonrecursive",
+    "explicit_refresh": "New names and fresh metadata observed; established observation retained",
+    "native_order": "Lazy first page retained until explicit n; observation survived sort switch",
+    "manual_stop": "Later fixture writes and explicit r did not reactivate observation",
+    "navigation_and_help": "2/3, ?/Esc and native directory/parent navigation passed without implicit reattachment",
+    "ancestor_move_out": "Moved selected ancestor into an owned, ungranted sibling: STOPPED/STALE, retained rows, explicit resync reason",
+    "initial_review_defect": "Cached preview range action could reach a nil selection context; fixed at content admission with Dirty and terminal regression cases",
+    "initial_live_defect": "Enter after CHANGED cleared cached stale evidence and requested metadata against canceled view",
+    "live_fix": "Metadata/Enter admission now rejects invalidated inspection before mutation; actual <, >, Enter and i preserve cached @32768 and item STALE at both geometries; no crash or context canceled; r restores metadata and OBSERVING",
+    "console_exit_codes": [0, 0],
+    "v2_console_exit_codes": [0, 0]
+  },
+  "consent": {
+    "form_default": "no",
+    "both_terminal_sizes": "Full consent label/input and Escape hint visible; keyboard traversal/wrap across all12fields passed",
+    "escape_no_persistence": true,
+    "saved_grant": "Exactly one owned root, observe_metadata:true, read_content:false",
+    "content_independence": "Content remained denied; w reached OBSERVING and owned child creation caused CHANGED/STALE",
+    "invalid_flag_probes": "Missing explicit roots and filesystem opt-out conflict each exited1 with specific authority errors",
+    "local_defaults": "Owned replacement HOME/cwd kept observation disabled; w started nothing; opt-out exposed zero roots",
+    "inspected_native_images": 13,
+    "normal_session_exits": 4
+  },
+  "integration_owner_visual_review": [
+    "120x40 live OBSERVING directory",
+    "120x40 CHANGED cached second-range preview",
+    "120x40 explicit default-off metadata observation consent form",
+    "80x24 v2 stale preview retained after Enter/range controls"
+  ],
+  "cleanup": "All verifier-owned application trees, terminal servers, fixtures, configs and capture helpers removed. Private original failed and accepted PNGs/reports retained under .test.",
+  "limits": "One original OBSERVING image had frame gaps; seven later steady captures did not. Cause unproven; no rendering fix claimed. Native coverage remains partial. No automatic reconciliation/deletion deltas, content watching, history, edits or native Windows observation."
+}

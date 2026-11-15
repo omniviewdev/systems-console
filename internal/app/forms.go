@@ -25,6 +25,7 @@ const (
 	fieldIdentity
 	fieldRoot
 	fieldRead
+	fieldObserve
 	fieldUnit
 	fieldActions
 	fieldProcess
@@ -49,6 +50,8 @@ func formLabel(index int) string {
 		return "Native filesystem root (optional; no root by default)"
 	case fieldRead:
 		return "Allow file contents: yes or no"
+	case fieldObserve:
+		return "Allow metadata observation: yes or no"
 	case fieldUnit:
 		return "Exact systemd unit (optional; no control by default)"
 	case fieldActions:
@@ -72,6 +75,7 @@ func (model *Model) openForm() tea.Cmd {
 	model.form[fieldConnection].SetValue("ssh")
 	model.form[fieldPort].SetValue("22")
 	model.form[fieldRead].SetValue("no")
+	model.form[fieldObserve].SetValue("no")
 	model.form[fieldProcess].SetValue("no")
 	if current, err := user.Current(); err == nil {
 		model.form[fieldUser].SetValue(current.Username)
@@ -143,6 +147,10 @@ func (model *Model) formServer() (*config.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	observe, err := yesNo(model.form[fieldObserve].Value(), "metadata observation")
+	if err != nil {
+		return nil, err
+	}
 	process, err := yesNo(model.form[fieldProcess].Value(), "process actions")
 	if err != nil {
 		return nil, err
@@ -159,9 +167,13 @@ func (model *Model) formServer() (*config.Server, error) {
 		server.IdentityFiles = []string{identity}
 	}
 	if root := model.form[fieldRoot].Value(); root != "" {
-		server.FilesystemRoots = []filesystem.RootGrant{{ID: "browse", Path: root, ReadContent: read}}
+		server.FilesystemRoots = []filesystem.RootGrant{
+			{ID: "browse", Path: root, ReadContent: read, ObserveMetadata: observe},
+		}
 	} else if read {
 		return nil, fmt.Errorf("file content permission requires an explicit native root")
+	} else if observe {
+		return nil, fmt.Errorf("metadata observation permission requires an explicit native root")
 	}
 	unit, actions := model.form[fieldUnit].Value(), model.form[fieldActions].Value()
 	switch {

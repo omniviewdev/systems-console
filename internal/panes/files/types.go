@@ -129,3 +129,17 @@ type cleanupMsg struct {
 	err     error
 	session uint64
 }
+
+type observationMsg struct {
+	err     error
+	batch   *v1.Batch
+	owner   *observationOwner
+	session uint64
+	epoch   uint64
+}
+
+type observationRefresh struct {
+	owner      *observationOwner
+	checkpoint client.FilesystemObservationCheckpoint
+	valid      bool
+}

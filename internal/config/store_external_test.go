@@ -192,8 +192,8 @@ func TestSavePreservesTargetNativeRootsAndOmitsImportMetadata(t *testing.T) {
 	settings.Servers[0].SourceLine = 937
 	settings.Servers[0].FilesystemRoots = []filesystem.RootGrant{
 		{ID: "drive", Path: `C:\Program Files\Demo\..\Data`, ReadContent: true},
-		{ID: "unc", Path: `\\fileserver\share\root`},
-		{ID: "drive-relative", Path: `C:operator-selected`},
+		{ID: "unc", Path: `\\fileserver\share\root`, ObserveMetadata: true},
+		{ID: "drive-relative", Path: `C:operator-selected`, ReadContent: true, ObserveMetadata: true},
 		{ID: "posix", Path: `/var//lib/../data`},
 	}
 	path := filepath.Join(t.TempDir(), "private", "config.json")
@@ -221,6 +221,67 @@ func TestSavePreservesTargetNativeRootsAndOmitsImportMetadata(t *testing.T) {
 	}
 	if loaded.Servers[0].Source != "" || loaded.Servers[0].SourceLine != 0 {
 		t.Fatal("load invented import provenance")
+	}
+}
+
+func TestLoadFilesystemObservationRequiresExplicitIndependentConsent(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		fields  string
+		read    bool
+		observe bool
+	}{
+		{name: "existing metadata grant"},
+		{name: "existing content grant", fields: `,"read_content":true`, read: true},
+		{name: "observation only", fields: `,"observe_metadata":true`, observe: true},
+		{
+			name: "content and observation", fields: `,"read_content":true,"observe_metadata":true`,
+			read: true, observe: true,
+		},
+		{name: "explicit observation off", fields: `,"read_content":true,"observe_metadata":false`, read: true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			document := `{"version":1,"servers":[{"id":"local","name":"Local","local":true,` +
+				`"filesystem_roots":[{"id":"data","path":"/operator-selected"` + test.fields + `}]}]}`
+			settings, err := config.Load(configurationFixture(t, document))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(settings.Servers) != 1 || len(settings.Servers[0].FilesystemRoots) != 1 {
+				t.Fatal("load changed the explicit root set")
+			}
+			want := filesystem.RootGrant{
+				ID: "data", Path: "/operator-selected", ReadContent: test.read, ObserveMetadata: test.observe,
+			}
+			if got := settings.Servers[0].FilesystemRoots[0]; got != want {
+				t.Fatalf("load inferred or lost filesystem consent: got %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsMalformedObservationConsent(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		member string
+	}{
+		{name: "string instead of boolean", member: `"observe_metadata":"yes"`},
+		{name: "number instead of boolean", member: `"observe_metadata":1`},
+		{name: "unknown observation authority", member: `"observe_contents":true`},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			document := `{"version":1,"servers":[{"id":"local","name":"Local","local":true,` +
+				`"filesystem_roots":[{"id":"data","path":"/operator-selected",` + test.member + `}]}]}`
+			if _, err := config.Load(configurationFixture(t, document)); err == nil {
+				t.Fatal("load accepted malformed observation consent")
+			}
+		})
 	}
 }
 

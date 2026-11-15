@@ -25,7 +25,7 @@ const (
 	stackedDetailHeight          = 7
 	metadataSummaryLines         = 4
 	previewHeaderLines           = 2
-	previewBadgeCapacity         = 4
+	previewBadgeCapacity         = 5
 	rootAccessColumnWidth        = 12
 	rootReadColumnWidth          = 8
 	entryTypeColumnWidth         = 9

@@ -15,62 +15,73 @@ import (
 // Model owns one active directory view and one selected-file preview.
 // SDK commands capture immutable inputs; Update alone changes presentation state.
 type Model struct {
-	api           filesystemAPI
-	sessionCtx    context.Context
-	viewCtx       context.Context
-	selectCtx     context.Context
-	cleanupErr    error
-	metadataErr   error
-	previewErr    error
-	theme         *ui.Theme
-	work          *rpcGate
-	viewCancel    context.CancelFunc
-	selectCancel  context.CancelFunc
-	readCancel    context.CancelFunc
-	table         *ui.Table
-	owner         *cursorOwner
-	target        *location
-	metadata      *v1.FilesystemEntry
-	preview       *client.FilesystemPreviewContent
-	readOwner     *client.FilesystemPreview
-	status        string
-	filter        string
-	filterBefore  string
-	metadataKey   string
-	history       []historyEntry
-	roots         rootRows
-	restore       anchor
-	rows          directoryRows
-	sessionEpoch  uint64
-	viewEpoch     uint64
-	request       uint64
-	rootsID       uint64
-	listID        uint64
-	metadataID    uint64
-	readID        uint64
-	width         int
-	height        int
-	historyIndex  int
-	pageNumber    uint64
-	observed      uint64
-	indexTotal    int
-	indexBytes    int
-	previewLine   int
-	pageLimit     uint32
-	readBound     uint32
-	active        bool
-	picker        bool
-	loading       bool
-	eof           bool
-	restart       bool
-	editingFilter bool
-	metadataBusy  bool
-	openAfterStat bool
-	previewBusy   bool
-	previewHex    bool
-	previewMode   bool
-	showDetails   bool
-	nativeOrder   bool
+	api                  filesystemAPI
+	observationSource    observationSource
+	observation          *observationOwner
+	observationTarget    *location
+	refresh              observationRefresh
+	sessionCtx           context.Context
+	viewCtx              context.Context
+	selectCtx            context.Context
+	cleanupErr           error
+	metadataErr          error
+	previewErr           error
+	theme                *ui.Theme
+	work                 *rpcGate
+	viewCancel           context.CancelFunc
+	selectCancel         context.CancelFunc
+	readCancel           context.CancelFunc
+	table                *ui.Table
+	owner                *cursorOwner
+	target               *location
+	metadata             *v1.FilesystemEntry
+	preview              *client.FilesystemPreviewContent
+	readOwner            *client.FilesystemPreview
+	status               string
+	filter               string
+	filterBefore         string
+	metadataKey          string
+	history              []historyEntry
+	roots                rootRows
+	restore              anchor
+	rows                 directoryRows
+	sessionEpoch         uint64
+	viewEpoch            uint64
+	observationEpoch     uint64
+	request              uint64
+	rootsID              uint64
+	listID               uint64
+	metadataID           uint64
+	readID               uint64
+	width                int
+	height               int
+	historyIndex         int
+	pageNumber           uint64
+	observed             uint64
+	indexTotal           int
+	indexBytes           int
+	previewLine          int
+	pageLimit            uint32
+	readBound            uint32
+	observationLimit     uint32
+	observationPathLimit uint32
+	active               bool
+	picker               bool
+	loading              bool
+	eof                  bool
+	restart              bool
+	editingFilter        bool
+	metadataBusy         bool
+	openAfterStat        bool
+	previewBusy          bool
+	previewHex           bool
+	previewMode          bool
+	showDetails          bool
+	nativeOrder          bool
+	observationReady     bool
+	observationStopped   bool
+	knownChanged         bool
+	selectionStale       bool
 }
 
 // New creates an unbound pane. Root owns the theme pointer and terminal frame.
@@ -103,6 +114,8 @@ func (model *Model) Bind(bound *session.Session) tea.Cmd {
 	cleanup := model.Close()
 	if bound == nil {
 		model.api, model.sessionCtx = nil, nil
+		model.observationSource = nil
+		model.observationLimit, model.observationPathLimit = 0, 0
 		model.sessionEpoch = 0
 		model.roots = rootRows{}
 		model.history, model.target = nil, nil
@@ -111,6 +124,7 @@ func (model *Model) Bind(bound *session.Session) tea.Cmd {
 		return cleanup
 	}
 	model.api, model.sessionCtx = bound.Client(), bound.Context()
+	model.observationSource = sdkObservationSource{client: bound.Client()}
 	model.sessionEpoch, model.active = bound.Epoch(), true
 	model.cleanupErr = nil
 	if previousEpoch == model.sessionEpoch && model.target != nil && !model.picker {
@@ -130,7 +144,7 @@ func (model *Model) Bind(bound *session.Session) tea.Cmd {
 func (model *Model) Close() tea.Cmd {
 	model.saveSelection()
 	model.active = false
-	cleanup := model.stopView()
+	cleanup := sequence(model.resetObservation(), model.stopView())
 	model.rows = directoryRows{}
 	model.loading = false
 	model.editingFilter = false
@@ -154,6 +168,8 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		command = model.acceptMetadata(&event)
 	case previewMsg:
 		model.acceptPreview(&event)
+	case observationMsg:
+		command = model.acceptObservation(&event)
 	case cleanupMsg:
 		if model.active && event.session == model.sessionEpoch && event.err != nil {
 			model.cleanupErr = event.err
@@ -187,6 +203,7 @@ func (model *Model) beginView() {
 
 func (model *Model) stopView() tea.Cmd {
 	model.viewEpoch++
+	model.refresh = observationRefresh{}
 	if model.viewCancel != nil {
 		model.viewCancel()
 		model.viewCancel = nil

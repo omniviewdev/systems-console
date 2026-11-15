@@ -12,7 +12,12 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/client"
 )
 
+const staleSelectionStatus = "Selection stale · r refresh"
+
 func (model *Model) inspectSelection() tea.Cmd {
+	if model.selectionInspectionBlocked() {
+		return nil
+	}
 	row := model.selectedRow()
 	if row == nil {
 		model.clearSelection()
@@ -71,6 +76,9 @@ func (model *Model) acceptMetadata(message *metadataMsg) tea.Cmd {
 }
 
 func (model *Model) enterSelected() tea.Cmd {
+	if model.selectionInspectionBlocked() {
+		return nil
+	}
 	row := model.selectedRow()
 	if row == nil {
 		return nil
@@ -124,6 +132,10 @@ func (model *Model) startPreview(offset uint64) tea.Cmd {
 		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE {
 		return nil
 	}
+	if model.selectionStale || model.selectCtx == nil || model.selectCtx.Err() != nil {
+		model.status = staleSelectionStatus
+		return nil
+	}
 	root := model.target.root
 	if !root.GetContentReadAllowed() {
 		model.status = "Read disabled for this root"
@@ -168,6 +180,14 @@ func (model *Model) startPreview(offset uint64) tea.Cmd {
 		fetchErr := fetchPreview(ctx, sessionCtx, work, owner)
 		return previewMsg{epoch: stamp, key: key, owner: owner, err: fetchErr}
 	}
+}
+
+func (model *Model) selectionInspectionBlocked() bool {
+	if !model.knownChanged && model.viewCtx != nil && model.viewCtx.Err() == nil {
+		return false
+	}
+	model.status = staleSelectionStatus
+	return true
 }
 
 func (model *Model) acceptPreview(message *previewMsg) {
@@ -218,6 +238,7 @@ func (model *Model) clearSelection() {
 		model.selectCancel = nil
 	}
 	model.selectCtx = nil
+	model.selectionStale = false
 	model.metadata, model.metadataErr = nil, nil
 	model.metadataKey = ""
 	model.metadataID = 0

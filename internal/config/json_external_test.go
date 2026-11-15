@@ -31,6 +31,11 @@ func TestLoadRejectsDuplicateMembersBeforeAuthorityCanBeRetained(t *testing.T) {
 			doc:  `{"version":1,"servers":[{"id":"a","name":"A","local":true,"filesystem_roots":[{"id":"data","path":"/data","read_content":true,"read_content":false}]}]}`,
 		},
 		{
+			name: "nested observation authority",
+			doc: `{"version":1,"servers":[{"id":"a","name":"A","local":true,` +
+				`"filesystem_roots":[{"id":"data","path":"/data","observe_metadata":true,"observe_metadata":false}]}]}`,
+		},
+		{
 			name: "nested service units",
 			doc:  `{"version":1,"servers":[{"id":"a","name":"A","local":true,"service_grants":[{"manager":"systemd","scope":"system","units":["sshd.service"],"units":[]}]}]}`,
 		},
@@ -63,6 +68,12 @@ func TestLoadRejectsCaseFoldAliasesAndExcessiveNesting(t *testing.T) {
 		{
 			name: "casefold permission alias",
 			doc:  `{"version":1,"servers":[{"id":"a","name":"A","local":true,"PROCESS_CONTROL":true}]}`,
+			want: "lowercase ASCII snake_case",
+		},
+		{
+			name: "casefold observation permission alias",
+			doc: `{"version":1,"servers":[{"id":"a","name":"A","local":true,` +
+				`"filesystem_roots":[{"id":"data","path":"/data","Observe_Metadata":true}]}]}`,
 			want: "lowercase ASCII snake_case",
 		},
 		{

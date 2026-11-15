@@ -1,0 +1,16 @@
+{
+  "date": "2026-11-15",
+  "go_version": "1.27.4",
+  "broker_module": "github.com/omniviewdev/systems-broker@v0.1.1-0.20261115183008-2e8b8133adef",
+  "dependency_mode": "Published immutable pin and observed checksums; temporary integration workspace removed; GOWORK=off, GOTOOLCHAIN=local, -mod=readonly.",
+  "golden_format": "Clean in both repositories after anchored formatter suggestions",
+  "golden_lint": {"broker_issues": 0, "console_issues": 0, "new_waivers": 0},
+  "protobuf": "Pinned automatic fmt-check, lint and generation passed, including filesystem_observe.proto; protoc33.0/protoc-gen-go1.36.11.",
+  "broker_checks": "Affected filesystem/protocol/runtime/extension/client/policy/CLI race suites passed. Focused observation and opaque known-field shadow regressions passed after readable test refactors. Native root-deletion acceptance uses kqueue loss, not an unsupported APFS immediate-link-count assumption.",
+  "console_checks": "Affected cmd/config/session/app/Files race suites passed. Full Files race suite passed after stale metadata admission fix. Final standalone observation/consent/invalidated-selection regressions passed with real published dependency.",
+  "linux_native_checks": "Full internal/filesystem race suite passed in cached golang1.27.4-bookworm, non-root UID65534, no network, readonly source and dependency mounts.",
+  "native_build": "make build passed",
+  "pinned_broker_artifacts": "make brokers built all six darwin/linux/windows amd64/arm64 executables and manifest",
+  "review": "Initial architecture review, mid-implementation native/authority review, integrated native-core/wire-SDK/Console review, and actual UI follow-up. Stream abort priority, aggregate bounds and stale inspection defects received concrete fixes.",
+  "scope": "Native arm64 Darwin/Linux SDK and Darwin TUI acceptance; builds do not prove native Windows/Intel execution. No broader test-suite, hosted-CI, SSH-specific observation or full-plan completion claim."
+}

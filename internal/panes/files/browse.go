@@ -8,7 +8,7 @@ import (
 )
 
 func (model *Model) showRoots(discover bool) tea.Cmd {
-	cleanup := model.stopView()
+	cleanup := sequence(model.resetObservation(), model.stopView())
 	model.picker = true
 	model.rows = directoryRows{}
 	model.filter, model.filterBefore = "", ""
@@ -57,6 +57,8 @@ func (model *Model) acceptRoots(message *rootsMsg) {
 	model.roots.roots = message.result.GetRoots()
 	model.pageLimit = min(uint32(pageEntries), message.result.GetMaxPageEntries())
 	model.readBound = min(uint32(previewBytes), message.result.GetMaxReadBytes())
+	model.observationLimit = message.result.GetMaxObservations()
+	model.observationPathLimit = message.result.GetMaxObservationPathComponents()
 	model.table.Sync(&model.roots)
 	if model.roots.Len() == 0 {
 		model.status = "No roots granted"
@@ -66,7 +68,14 @@ func (model *Model) acceptRoots(message *rootsMsg) {
 }
 
 func (model *Model) startDirectory(status string) tea.Cmd {
-	cleanup := model.stopView()
+	var observationCleanup tea.Cmd
+	if model.observationTarget != nil && !sameLocation(model.observationTarget, model.target) {
+		observationCleanup = model.resetObservation()
+	}
+	cleanup := sequence(observationCleanup, model.stopView())
+	if model.observation != nil {
+		model.refresh = model.observation.checkpoint()
+	}
 	model.picker = false
 	model.rows = directoryRows{encoding: model.target.root.GetNameEncoding()}
 	model.filter, model.filterBefore = "", ""
@@ -97,6 +106,10 @@ func (model *Model) startDirectory(status string) tea.Cmd {
 }
 
 func (model *Model) loadNext() tea.Cmd {
+	if model.knownChanged && model.restart {
+		model.status = "CHANGED · r refresh"
+		return nil
+	}
 	if model.loading || model.picker || model.target == nil {
 		return nil
 	}
@@ -144,6 +157,14 @@ func (model *Model) acceptPage(message *pageMsg) tea.Cmd {
 	model.status = ""
 	if model.restore.native != "" {
 		model.status = "Previous selection not loaded"
+	}
+	if model.pageNumber == 1 && model.refresh.valid {
+		refresh := model.refresh
+		model.refresh = observationRefresh{}
+		if refresh.owner != model.observation || !refresh.owner.unchanged(refresh.checkpoint) {
+			return model.invalidateDirectory()
+		}
+		model.knownChanged, model.selectionStale = false, false
 	}
 	return model.inspectSelection()
 }

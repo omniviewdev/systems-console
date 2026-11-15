@@ -16,6 +16,7 @@ func localRoots(options *arguments) (rootFlags, error) {
 	if len(options.roots) != 0 {
 		for index := range options.roots {
 			options.roots[index].ReadContent = options.readContent
+			options.roots[index].ObserveMetadata = options.observeMetadata
 		}
 		return options.roots, nil
 	}
