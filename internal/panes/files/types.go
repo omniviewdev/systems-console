@@ -24,13 +24,9 @@ const (
 	rowOverheadBytes   = 160
 )
 
-type readAPI interface {
-	FilesystemRead(context.Context, *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error)
-}
-
 type filesystemAPI interface {
 	client.FilesystemDirectoryClient
-	readAPI
+	client.FilesystemPreviewClient
 	FilesystemRoots(context.Context) (*v1.FilesystemRootsResult, error)
 	FilesystemStat(context.Context, *v1.FilesystemTarget) (*v1.FilesystemEntry, error)
 }
@@ -124,7 +120,7 @@ type metadataMsg struct {
 
 type previewMsg struct {
 	err   error
-	owner *previewOwner
+	owner *client.FilesystemPreview
 	key   string
 	epoch epoch
 }

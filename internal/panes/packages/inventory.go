@@ -32,6 +32,7 @@ const (
 	unknownValue            = "unknown"
 	providerDpkg            = "dpkg"
 	providerHomebrew        = "homebrew"
+	providerAPK             = "apk"
 	stateInstalled          = "installed"
 	stateResidual           = "residual"
 	stateBroken             = "broken"
@@ -270,6 +271,9 @@ func (result *inventory) count(native *v1.InstalledPackage) {
 }
 
 func stateClass(native *v1.InstalledPackage) string {
+	if native.GetProvider() == providerAPK && native.GetErrorState() != "" {
+		return stateBroken
+	}
 	if native.GetProvider() != providerDpkg {
 		if native.GetState() == "" {
 			return unknownValue
@@ -442,6 +446,9 @@ func (model *Model) detailLines() []string {
 		native = inspection.native
 	}
 	lines := appendPackageDetails(make([]string, 0, detailLineCapacity), native)
+	if model.providers.snapshot.received {
+		lines = model.appendProviderJoin(lines, native)
+	}
 	return model.appendInspectionStatus(lines)
 }
 
@@ -467,6 +474,7 @@ func (model *Model) diagnosticsLines() []string {
 			lines = append(lines, inspection.limitations...)
 		}
 		lines = appendPackageDiagnostics(lines, native)
+		lines = model.appendProviderJoin(lines, native)
 	}
 	return lines
 }

@@ -2,13 +2,11 @@ package files
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
 	"fmt"
 	"math/bits"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -16,79 +14,6 @@ import (
 
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
-
-// previewOwner also covers the interval after a command returns but before Tea
-// delivers its message. Closing the pane wipes those undelivered bytes as well.
-type previewOwner struct {
-	api        readAPI
-	sessionCtx context.Context
-	work       *rpcGate
-	value      *v1.FilesystemReadResult
-	mu         sync.Mutex
-	closed     bool
-}
-
-func newPreviewOwner(sessionCtx context.Context, api readAPI, work *rpcGate) *previewOwner {
-	return &previewOwner{api: api, sessionCtx: sessionCtx, work: work}
-}
-
-func (owner *previewOwner) fetch(ctx context.Context, request *v1.FilesystemReadRequest) error {
-	if err := owner.work.acquire(ctx, owner.sessionCtx); err != nil {
-		owner.close()
-		return err
-	}
-	defer owner.work.release()
-	owner.mu.Lock()
-	closed := owner.closed
-	owner.mu.Unlock()
-	if closed || ctx.Err() != nil {
-		owner.close()
-		return context.Canceled
-	}
-	result, err := owner.api.FilesystemRead(owner.sessionCtx, request)
-	if ctx.Err() != nil {
-		err = ctx.Err()
-	}
-	if err != nil {
-		clearReadResult(result)
-		owner.close()
-	} else {
-		owner.store(result)
-	}
-	return err
-}
-
-func (owner *previewOwner) store(result *v1.FilesystemReadResult) {
-	owner.mu.Lock()
-	defer owner.mu.Unlock()
-	if owner.closed {
-		clearReadResult(result)
-		return
-	}
-	clearReadResult(owner.value)
-	owner.value = result
-}
-
-func (owner *previewOwner) result() *v1.FilesystemReadResult {
-	owner.mu.Lock()
-	defer owner.mu.Unlock()
-	return owner.value
-}
-
-func (owner *previewOwner) close() {
-	owner.mu.Lock()
-	defer owner.mu.Unlock()
-	owner.closed = true
-	clearReadResult(owner.value)
-	owner.value = nil
-}
-
-func clearReadResult(result *v1.FilesystemReadResult) {
-	if result != nil {
-		clear(result.GetData())
-		result.Data = nil
-	}
-}
 
 func textLike(data []byte) bool {
 	if !utf8.Valid(data) {
@@ -112,7 +37,7 @@ func (model *Model) previewLines(width, height int) []string {
 	if model.previewErr != nil {
 		return []string{describeError(model.previewErr)}
 	}
-	result := model.preview
+	result := model.preview.Result()
 	if result == nil {
 		return nil
 	}
@@ -287,13 +212,14 @@ func (model *Model) previewLineCount() int {
 	if model.preview == nil {
 		return 0
 	}
-	data := model.preview.GetData()
+	result := model.preview.Result()
+	data := result.GetData()
 	width := max(0, model.dimensions().detailWidth-paneBorderLines)
 	if width == 0 {
 		return 0
 	}
 	if model.previewHex {
-		offset := model.preview.GetOffset()
+		offset := result.GetOffset()
 		lineBytes := hexLineBytes(width, max(offset, offset+uint64(len(data))))
 		if lineBytes == 0 {
 			return 0

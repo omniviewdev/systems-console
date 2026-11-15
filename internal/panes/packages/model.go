@@ -1,5 +1,5 @@
 // Package packages presents a bounded, read-only native package inventory.
-// Compact rows expose native state; selected details retain coverage evidence.
+// Compact rows retain native state; v explicitly reads provider and field evidence.
 package packages
 
 import (
@@ -45,29 +45,39 @@ type inventoryMsg struct {
 	viewEpoch    viewEpoch
 }
 
-// Model owns one active, explicitly refreshed package inventory.
+type packageClient interface {
+	inventoryClient
+	packageInspector
+	packageProviderClient
+}
+
+// Model owns explicitly refreshed inventory and native provider evidence.
 type Model struct {
-	theme        *ui.Theme
-	table        *ui.Table
-	session      *session.Session
-	cancel       context.CancelFunc
-	query        string
-	queryBefore  string
-	err          string
-	rows         packageRows
-	inspection   packageInspection
-	inventory    inventory
-	errCode      v1.Code
-	sessionEpoch uint64
-	viewEpoch    viewEpoch
-	width        int
-	height       int
-	detailOffset int
-	active       bool
-	loading      bool
-	searching    bool
-	details      bool
-	diagnostics  bool
+	theme           *ui.Theme
+	table           *ui.Table
+	sdk             packageClient
+	ctx             context.Context
+	cancel          context.CancelFunc
+	query           string
+	queryBefore     string
+	selectionBefore string
+	err             string
+	rows            packageRows
+	inspection      packageInspection
+	providers       providerBrowser
+	inventory       inventory
+	sessionEpoch    uint64
+	viewEpoch       viewEpoch
+	width           int
+	height          int
+	detailOffset    int
+	errCode         v1.Code
+	active          bool
+	loading         bool
+	searching       bool
+	details         bool
+	diagnostics     bool
+	providerView    bool
 }
 
 var _ pane.Pane = (*Model)(nil)
@@ -78,7 +88,8 @@ func New(theme *ui.Theme) *Model {
 		theme = ui.NewTheme(false, true)
 	}
 	return &Model{
-		theme: theme,
+		theme:     theme,
+		providers: newProviderBrowser(),
 		table: ui.NewTable(
 			ui.Column{Title: "Package"},
 			ui.Column{Title: "Version", Width: versionColumnWidth},
@@ -101,7 +112,7 @@ func (model *Model) Resize(width, height int) {
 // Bind resets all host facts before starting the active view request.
 func (model *Model) Bind(connection *session.Session) tea.Cmd {
 	model.Close()
-	model.session = connection
+	model.providers.clear()
 	model.inventory = inventory{}
 	model.rows.entries = nil
 	model.query, model.queryBefore, model.err = "", "", ""
@@ -111,6 +122,7 @@ func (model *Model) Bind(connection *session.Session) tea.Cmd {
 		return nil
 	}
 	model.active = true
+	model.sdk, model.ctx = connection.Client(), connection.Context()
 	model.sessionEpoch = connection.Epoch()
 	return model.refresh()
 }
@@ -122,20 +134,26 @@ func (model *Model) Close() tea.Cmd {
 		model.cancel = nil
 	}
 	model.resetInspection()
+	model.providers.stop()
 	model.viewEpoch++
 	model.active, model.loading, model.searching, model.details = false, false, false, false
 	model.diagnostics = false
-	model.session = nil
+	model.providerView = false
+	model.sdk, model.ctx = nil, nil
 	return nil
 }
 
-// CapturesInput keeps local search and detail navigation ahead of root shortcuts.
-func (model *Model) CapturesInput() bool { return model.searching || model.details }
+// CapturesInput reserves typed searches and installation detail keys for the pane.
+// Read-only provider fields leave global navigation available.
+func (model *Model) CapturesInput() bool {
+	return model.searching || (model.details && !model.providerView)
+}
 
 const (
-	helpGroupBrowse  = "Browse"
-	helpGroupDetails = "Details"
-	helpGroupFilter  = "Filter"
+	helpGroupBrowse    = "Browse"
+	helpGroupDetails   = "Details"
+	helpGroupFilter    = "Filter"
+	helpGroupProviders = "Providers"
 )
 
 // Help supplies the root's on-demand key overlay.
@@ -145,19 +163,29 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "PgUp/PgDn", Action: "Page packages", Group: helpGroupBrowse},
 		{Keys: "/", Action: "Filter loaded packages", Group: helpGroupBrowse},
 		{Keys: "Enter", Action: "Inspect selected metadata", Group: helpGroupBrowse},
-		{Keys: "r", Action: "Refresh native inventory", Group: helpGroupBrowse},
-		{Keys: "d", Action: "Toggle diagnostics and provider limits", Group: helpGroupBrowse},
+		{Keys: "r", Action: "Refresh selected view only", Group: helpGroupBrowse},
+		{Keys: "d", Action: "Toggle inventory diagnostics", Group: helpGroupBrowse},
 		{Keys: "Esc", Action: "Clear filter", Group: helpGroupBrowse},
+		{Keys: "v", Action: "Read native provider evidence", Group: helpGroupBrowse},
+		{Keys: "↑/↓ · j/k · PgUp/PgDn", Action: "Select provider", Group: helpGroupProviders},
+		{Keys: "Enter", Action: "Open field capabilities, format and limits", Group: helpGroupProviders},
+		{Keys: "r", Action: "Refresh provider evidence only", Group: helpGroupProviders},
+		{Keys: "d", Action: "Toggle provider provenance and selectors", Group: helpGroupProviders},
+		{Keys: "v · Esc", Action: "Return to unchanged inventory", Group: helpGroupProviders},
 		{Keys: "↑/↓ · j/k · PgUp/PgDn", Action: "Scroll or page details", Group: helpGroupDetails},
 		{Keys: "Home/End · g/G", Action: "First or last detail line", Group: helpGroupDetails},
-		{Keys: "Enter · Esc · q", Action: "Close details", Group: helpGroupDetails},
+		{Keys: "Enter · q", Action: "Close details", Group: helpGroupDetails},
+		{Keys: "Esc", Action: "Close details or return to inventory", Group: helpGroupDetails},
 		{Keys: "Enter / Esc", Action: "Apply / cancel filter", Group: helpGroupFilter},
 		{Keys: "Ctrl+U", Action: "Clear filter text", Group: helpGroupFilter},
 	}
 }
 
 func (model *Model) refresh() tea.Cmd {
-	if !model.active || model.session == nil {
+	if model.providerView {
+		return model.refreshProviders()
+	}
+	if !model.active || model.sdk == nil || model.ctx == nil {
 		return nil
 	}
 	if model.cancel != nil {
@@ -167,9 +195,9 @@ func (model *Model) refresh() tea.Cmd {
 	model.viewEpoch++
 	model.loading, model.err = true, ""
 	model.errCode = v1.Code_OK
-	ctx, cancel := context.WithTimeout(model.session.Context(), requestTimeout)
+	ctx, cancel := context.WithTimeout(model.ctx, requestTimeout)
 	model.cancel = cancel
-	brokerClient := model.session.Client()
+	brokerClient := model.sdk
 	sessionEpoch, epoch := model.sessionEpoch, model.viewEpoch
 	return func() tea.Msg {
 		defer cancel()
@@ -190,8 +218,16 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		model.acceptInspection(&result)
 		return model, nil
 	}
+	if result, ok := message.(packageProvidersMsg); ok {
+		model.acceptProviders(&result)
+		return model, nil
+	}
 	if !model.active {
 		return model, nil
+	}
+	if model.providerView {
+		command := model.updateProviders(message)
+		return model, command
 	}
 	if model.searching {
 		model.updateSearch(message)
@@ -208,7 +244,8 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (model *Model) acceptInventory(result *inventoryMsg) tea.Cmd {
-	if !model.active || result.sessionEpoch != model.sessionEpoch || result.viewEpoch != model.viewEpoch {
+	if !model.active || model.providerView ||
+		result.sessionEpoch != model.sessionEpoch || result.viewEpoch != model.viewEpoch {
 		return nil
 	}
 	model.loading = false
@@ -234,6 +271,9 @@ func (model *Model) acceptInventory(result *inventoryMsg) tea.Cmd {
 
 func (model *Model) updateKey(key tea.KeyPressMsg) tea.Cmd {
 	switch key.String() {
+	case "v":
+		model.toggleProviders()
+		return model.refreshProviders()
 	case "d":
 		model.diagnostics = !model.diagnostics
 		model.details = model.diagnostics
@@ -253,6 +293,7 @@ func (model *Model) updateKey(key tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		model.searching = true
 		model.queryBefore = model.query
+		model.selectionBefore = model.table.Selected()
 	case keyEnter:
 		model.details = true
 		model.detailOffset = 0
@@ -273,8 +314,8 @@ func (model *Model) updateSearch(message tea.Msg) {
 		case keyEnter:
 			model.searching = false
 		case keyEscape:
-			model.searching = false
-			model.query = model.queryBefore
+			model.cancelSearch()
+			return
 		case "backspace":
 			_, size := utf8.DecodeLastRuneInString(model.query)
 			model.query = model.query[:len(model.query)-size]
@@ -289,6 +330,18 @@ func (model *Model) updateSearch(message tea.Msg) {
 		return
 	}
 	model.filter()
+}
+
+func (model *Model) cancelSearch() {
+	model.searching = false
+	model.query = model.queryBefore
+	model.filter()
+	for index := range model.rows.Len() {
+		if model.rows.Key(index) == model.selectionBefore {
+			model.table.SetIndex(index, &model.rows)
+			break
+		}
+	}
 }
 
 func (model *Model) appendQuery(text string) {
@@ -341,7 +394,7 @@ func (model *Model) updateDetails(key string) {
 // bodyHeight reserves a single count strip and an optional filter strip.
 func (model *Model) bodyHeight() int {
 	height := model.height - 1
-	if model.searching || model.query != "" {
+	if !model.providerView && (model.searching || model.query != "") {
 		height--
 	}
 	return max(0, height)
@@ -350,6 +403,10 @@ func (model *Model) bodyHeight() int {
 func (model *Model) detailHeight() int { return max(1, model.bodyHeight()-frameBorderCells) }
 
 func (model *Model) resizeTable() {
+	if model.providerView {
+		model.providers.resize(model.width, model.bodyHeight())
+		return
+	}
 	width := model.width
 	if width >= sidebarMinimumWidth {
 		width -= sidebarWidth + 1
@@ -359,6 +416,9 @@ func (model *Model) resizeTable() {
 }
 
 func (model *Model) summary() string {
+	if model.providerView {
+		return model.providerSummary()
+	}
 	if !model.inventory.received {
 		switch {
 		case model.loading:
@@ -406,7 +466,9 @@ func (model *Model) detailsView(width, height int) string {
 	offset := min(model.detailOffset, max(0, len(lines)-available))
 	content := strings.Join(lines[offset:min(len(lines), offset+available)], "\n")
 	title := "Selected"
-	if model.rows.Len() == 0 {
+	if model.providerView {
+		title = "Provider fields"
+	} else if model.rows.Len() == 0 {
 		title = "Inventory"
 	}
 	if model.diagnostics {
@@ -419,6 +481,9 @@ func (model *Model) detailsView(width, height int) string {
 }
 
 func (model *Model) currentDetailLines() []string {
+	if model.providerView {
+		return wrapInspectionLines(model.providerDetailLines(), max(1, model.width-frameBorderCells))
+	}
 	lines := model.detailLines()
 	if model.diagnostics {
 		lines = model.diagnosticsLines()
@@ -439,7 +504,7 @@ func (model *Model) View() tea.View {
 		return tea.NewView("")
 	}
 	lines := []string{ui.Clip(model.summary(), model.width)}
-	if model.searching || model.query != "" {
+	if !model.providerView && (model.searching || model.query != "") {
 		lines = append(lines, model.filterLine())
 	}
 	lines = append(lines, model.bodyView())
@@ -457,6 +522,9 @@ func (model *Model) filterLine() string {
 }
 
 func (model *Model) bodyView() string {
+	if model.providerView {
+		return model.providerBodyView()
+	}
 	height := model.bodyHeight()
 	if model.diagnostics || (model.details && model.width < sidebarMinimumWidth) {
 		return model.detailsView(model.width, height)
@@ -490,6 +558,8 @@ func (model *Model) inventoryFrame(width, height int) string {
 		title += " · Homebrew"
 	case "linux:dpkg-status", "dpkg:configured-status-file":
 		title += " · dpkg"
+	case "linux:apk-installed", "apk:configured-installed-file":
+		title += " · APK"
 	}
 	return ui.Frame(model.theme, title, content, width, height)
 }

@@ -53,53 +53,58 @@ func fileViewModel(t *testing.T, theme *ui.Theme) *Model {
 }
 
 type fileViewState struct {
-	set  func(*Model)
+	set  func(*testing.T, *Model)
 	name string
 }
 
 func fileViewStates() []fileViewState {
 	return []fileViewState{
-		{name: "directory", set: func(*Model) {}},
-		{name: "text-preview", set: func(model *Model) {
-			model.preview = &v1.FilesystemReadResult{
+		{name: "directory", set: func(*testing.T, *Model) {}},
+		{name: "text-preview", set: func(t *testing.T, model *Model) {
+			model.preview = testPreviewContent(t, &v1.FilesystemReadResult{
 				Data:            []byte("visible preview line\nnext\x1b]52;remote\x07\n世界\n"),
 				RequestedLength: previewBytes, Eof: true,
-			}
+			})
 		}},
-		{name: "hex-preview", set: func(model *Model) {
-			model.preview = &v1.FilesystemReadResult{Data: bytes.Repeat([]byte{0, 255, 27}, 64), RequestedLength: 192}
+		{name: "hex-preview", set: func(t *testing.T, model *Model) {
+			model.preview = testPreviewContent(t, &v1.FilesystemReadResult{
+				Data: bytes.Repeat([]byte{0, 255, 27}, 64), RequestedLength: 192,
+			})
 			model.previewHex = true
 		}},
-		{name: "preview-error", set: func(model *Model) {
+		{name: "preview-error", set: func(_ *testing.T, model *Model) {
 			model.previewErr = errors.New("permission denied\x1b]52;remote\x07")
 		}},
-		{name: "metadata-loading", set: func(model *Model) { model.metadata, model.metadataBusy = nil, true }},
-		{name: "details", set: func(model *Model) { model.showDetails = true }},
-		{name: "filter", set: func(model *Model) { model.editingFilter, model.filter = true, "entry" }},
-		{name: "empty-directory", set: func(model *Model) {
+		{
+			name: "metadata-loading",
+			set:  func(_ *testing.T, model *Model) { model.metadata, model.metadataBusy = nil, true },
+		},
+		{name: "details", set: func(_ *testing.T, model *Model) { model.showDetails = true }},
+		{name: "filter", set: func(_ *testing.T, model *Model) { model.editingFilter, model.filter = true, "entry" }},
+		{name: "empty-directory", set: func(_ *testing.T, model *Model) {
 			model.rows, model.metadata = directoryRows{}, nil
 			model.table.Sync(&model.rows)
 		}},
-		{name: "loading-directory", set: func(model *Model) {
+		{name: "loading-directory", set: func(_ *testing.T, model *Model) {
 			model.rows, model.metadata, model.loading = directoryRows{}, nil, true
 			model.table.Sync(&model.rows)
 		}},
-		{name: "stale-directory", set: func(model *Model) {
+		{name: "stale-directory", set: func(_ *testing.T, model *Model) {
 			model.restart, model.status = true, "permission denied · r restart"
 		}},
-		{name: "roots", set: func(model *Model) {
+		{name: "roots", set: func(_ *testing.T, model *Model) {
 			model.picker, model.table = true, rootTable()
 			model.table.Sync(&model.roots)
 		}},
-		{name: "loading-roots", set: func(model *Model) {
+		{name: "loading-roots", set: func(_ *testing.T, model *Model) {
 			model.picker, model.loading, model.roots = true, true, rootRows{}
 			model.table = rootTable()
 		}},
-		{name: "disconnected", set: func(model *Model) {
+		{name: "disconnected", set: func(_ *testing.T, model *Model) {
 			model.picker, model.roots = true, rootRows{}
 			model.table = rootTable()
 		}},
-		{name: "root-error", set: func(model *Model) {
+		{name: "root-error", set: func(_ *testing.T, model *Model) {
 			model.picker, model.restart, model.roots = true, true, rootRows{}
 			model.table, model.status = rootTable(), "permission denied · r retry"
 		}},
@@ -121,7 +126,7 @@ func TestFileViewsFillAllocatedBounds(t *testing.T) {
 func checkFileViewState(t *testing.T, state fileViewState, noColor bool) {
 	t.Helper()
 	model := fileViewModel(t, ui.NewTheme(true, noColor))
-	state.set(model)
+	state.set(t, model)
 	for _, size := range [][2]int{{78, 21}, {118, 37}, {240, 40}, {360, 40}, {510, 40}, {60, 16}, {40, 12}, {26, 7}, {15, 4}, {1, 1}, {0, 0}} {
 		assertFileViewBounds(t, model, size)
 	}
@@ -160,9 +165,9 @@ func TestFileResizeKeepsSelectionAndAdjacentPreviewVisible(t *testing.T) {
 	t.Parallel()
 	model := fileViewModel(t, ui.NewTheme(true, true))
 	selected := model.table.Selected()
-	model.preview = &v1.FilesystemReadResult{
+	model.preview = testPreviewContent(t, &v1.FilesystemReadResult{
 		Data: []byte("visible preview line\nnext line\n"), RequestedLength: 31, Eof: true,
-	}
+	})
 	for _, size := range [][2]int{{118, 37}, {78, 21}, {40, 12}, {78, 21}} {
 		model.Resize(size[0], size[1])
 		if model.table.Selected() != selected ||
@@ -186,10 +191,11 @@ func TestFileResizeKeepsSelectionAndAdjacentPreviewVisible(t *testing.T) {
 type selectionReadAPI struct {
 	filesystemAPI
 
-	lastStat *v1.FilesystemTarget
-	lastRead *v1.FilesystemReadRequest
-	stats    int
-	reads    int
+	lastStat   *v1.FilesystemTarget
+	lastRead   *v1.FilesystemReadRequest
+	lastResult *v1.FilesystemReadResult
+	stats      int
+	reads      int
 }
 
 func (api *selectionReadAPI) FilesystemStat(
@@ -198,10 +204,12 @@ func (api *selectionReadAPI) FilesystemStat(
 ) (*v1.FilesystemEntry, error) {
 	api.stats++
 	api.lastStat = target
+	metadata := testPreviewMetadata()
 	size := uint64(42)
+	metadata.Size = &size
 	return &v1.FilesystemEntry{
 		Type:     v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE,
-		Metadata: &v1.FilesystemMetadata{Size: &size, Revision: []byte("observed-revision")},
+		Metadata: metadata,
 	}, nil
 }
 
@@ -211,9 +219,10 @@ func (api *selectionReadAPI) FilesystemRead(
 ) (*v1.FilesystemReadResult, error) {
 	api.reads++
 	api.lastRead = request
-	return &v1.FilesystemReadResult{
-		Data: []byte("explicit preview"), RequestedLength: request.GetLength(), Eof: true,
-	}, nil
+	payload := []byte("explicit preview")
+	payload = payload[:min(len(payload), int(request.GetLength()))]
+	api.lastResult = testPreviewResult(request, payload)
+	return api.lastResult, nil
 }
 
 func TestFileSelectionAndResizeNeverReadContent(t *testing.T) {
@@ -310,7 +319,7 @@ func assertSelectionPreviewRead(t *testing.T, model *Model, api *selectionReadAP
 		t.Fatal("explicit preview did not complete exactly one bounded content request")
 	}
 	if api.lastRead.GetLength() > previewBytes ||
-		!bytes.Equal(api.lastRead.GetExpectedRevision(), []byte("observed-revision")) {
+		!bytes.Equal(api.lastRead.GetExpectedRevision(), testPreviewMetadata().GetRevision()) {
 		t.Fatal("preview lost its byte bound or observed revision")
 	}
 	assertSelectedNativeTarget(t, api.lastRead.GetTarget())

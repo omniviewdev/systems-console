@@ -1,7 +1,6 @@
 package files
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -148,40 +147,45 @@ func (model *Model) startPreview(offset uint64) tea.Cmd {
 		model.status = "Native path bound exceeded"
 		return nil
 	}
+	request := &v1.FilesystemReadRequest{
+		Target: target.wire(), Offset: offset, Length: bound,
+		ExpectedRevision: model.metadata.GetMetadata().GetRevision(),
+	}
+	owner, err := client.NewFilesystemPreview(model.sessionCtx, model.api, request)
+	if err != nil {
+		model.status = describeError(err)
+		return nil
+	}
 	model.status = ""
 	model.clearPreview()
 	ctx, cancel := context.WithCancel(model.selectCtx)
-	model.readCancel = cancel
-	owner := newPreviewOwner(model.sessionCtx, model.api, model.work)
-	model.readOwner = owner
+	model.readCancel, model.readOwner = cancel, owner
 	stamp := model.nextEpoch()
 	model.readID, model.previewBusy = stamp.request, true
-	request := &v1.FilesystemReadRequest{
-		Target: target.wire(), Offset: offset, Length: bound,
-		ExpectedRevision: bytes.Clone(model.metadata.GetMetadata().GetRevision()),
-	}
-	key := row.key
+	key, work, sessionCtx := row.key, model.work, model.sessionCtx
 	model.layout()
 	return func() tea.Msg {
-		err := owner.fetch(ctx, request)
-		return previewMsg{epoch: stamp, key: key, owner: owner, err: err}
+		fetchErr := fetchPreview(ctx, sessionCtx, work, owner)
+		return previewMsg{epoch: stamp, key: key, owner: owner, err: fetchErr}
 	}
 }
 
 func (model *Model) acceptPreview(message *previewMsg) {
 	if !model.valid(message.epoch, model.readID) || message.key != model.metadataKey ||
 		message.owner != model.readOwner {
-		message.owner.close()
+		message.owner.Abandon()
 		return
 	}
 	model.previewBusy = false
 	model.previewErr = message.err
-	model.preview = message.owner.result()
+	model.preview = message.owner.Take()
+	model.readOwner = nil
+	message.owner.Abandon()
 	if message.err == nil && model.preview == nil {
 		model.previewErr = errors.New("filesystem read returned no range")
 	}
 	if model.preview != nil && !model.previewMode {
-		model.previewHex = !textLike(model.preview.GetData())
+		model.previewHex = !textLike(model.preview.Result().GetData())
 	}
 	model.layout()
 }
@@ -190,15 +194,16 @@ func (model *Model) shiftRange(direction int) tea.Cmd {
 	if model.preview == nil || model.previewBusy {
 		return nil
 	}
-	offset := model.preview.GetOffset()
+	result := model.preview.Result()
+	offset := result.GetOffset()
 	bound := uint64(min(model.readBound, uint32(previewBytes)))
 	switch {
 	case direction > 0:
-		if model.preview.GetEof() {
+		if result.GetEof() {
 			model.status = endOfDataLabel
 			return nil
 		}
-		offset += uint64(len(model.preview.GetData()))
+		offset += uint64(len(result.GetData()))
 	case offset > bound:
 		offset -= bound
 	default:
@@ -227,9 +232,10 @@ func (model *Model) clearPreview() {
 		model.readCancel = nil
 	}
 	if model.readOwner != nil {
-		model.readOwner.close()
+		model.readOwner.Abandon()
 		model.readOwner = nil
 	}
+	model.preview.Close()
 	model.preview, model.previewErr = nil, nil
 	model.previewBusy = false
 	model.readID = 0

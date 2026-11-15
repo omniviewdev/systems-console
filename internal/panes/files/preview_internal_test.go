@@ -22,22 +22,16 @@ func TestCloseWipesDeliveredAndUndeliveredPreviewPayloads(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			payload := []byte{0, 0xff, '\x1b', 's', 'e', 'c', 'r', 'e', 't'}
-			result := &v1.FilesystemReadResult{Data: payload}
-			owner := &previewOwner{}
-			owner.store(result)
+			result := &v1.FilesystemReadResult{Data: payload, RequestedLength: uint32(len(payload))}
+			owner := testPendingPreview(t, result)
 			model := New(ui.NewTheme(true, true))
 			model.readOwner = owner
 			if delivered {
-				model.preview = owner.result()
+				model.preview = owner.Take()
 			}
 			model.Close()
-			if !bytes.Equal(payload, make([]byte, len(payload))) || result.GetData() != nil || owner.result() != nil {
+			if !bytes.Equal(payload, make([]byte, len(payload))) || result.GetData() != nil || owner.Take() != nil {
 				t.Fatal("Close retained preview bytes outside the visible model")
-			}
-			latePayload := []byte("late native range")
-			owner.store(&v1.FilesystemReadResult{Data: latePayload})
-			if !bytes.Equal(latePayload, make([]byte, len(latePayload))) {
-				t.Fatal("a post-close native result retained its bytes")
 			}
 		})
 	}
@@ -57,22 +51,24 @@ func TestPreviewEpochsRejectSameNameAcrossSessionViewAndRequest(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			oldBytes, currentBytes := []byte("old range"), []byte("current range")
-			oldOwner, currentOwner := &previewOwner{}, &previewOwner{}
-			oldOwner.store(&v1.FilesystemReadResult{Data: oldBytes})
-			currentOwner.store(&v1.FilesystemReadResult{Data: currentBytes})
-			defer currentOwner.close()
+			oldOwner := testPendingPreview(t, &v1.FilesystemReadResult{
+				Data: oldBytes, RequestedLength: uint32(len(oldBytes)),
+			})
+			current := testPreviewContent(t, &v1.FilesystemReadResult{
+				Data: currentBytes, RequestedLength: uint32(len(currentBytes)),
+			})
 			model := New(ui.NewTheme(true, true))
 			model.active = true
 			model.sessionEpoch, model.viewEpoch, model.readID = 7, 3, 11
 			model.metadataKey = "same-native-row"
-			model.readOwner, model.preview = currentOwner, currentOwner.result()
+			model.preview = current
 			model.acceptPreview(&previewMsg{
 				epoch: test.stamp, key: "same-native-row", owner: oldOwner,
 			})
 			if !bytes.Equal(oldBytes, make([]byte, len(oldBytes))) {
 				t.Fatal("stale preview payload was not wiped")
 			}
-			if !bytes.Equal(model.preview.GetData(), []byte("current range")) || model.readOwner != currentOwner {
+			if !bytes.Equal(model.preview.Result().GetData(), []byte("current range")) || model.preview != current {
 				t.Fatal("stale preview replaced or cleared the current same-name payload")
 			}
 		})

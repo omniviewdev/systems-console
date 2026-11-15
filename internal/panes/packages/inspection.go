@@ -75,16 +75,16 @@ func (model *Model) syncInspectionSelection() {
 }
 
 func (model *Model) inspectSelected() tea.Cmd {
-	if model.session == nil {
+	if model.sdk == nil || model.ctx == nil || model.providerView {
 		return nil
 	}
-	return model.inspectPackage(model.session.Context(), model.session.Client())
+	return model.inspectPackage(model.ctx, model.sdk)
 }
 
 // inspectPackage enriches only the explicitly opened selection, never inventory rows.
 func (model *Model) inspectPackage(ctx context.Context, api packageInspector) tea.Cmd {
 	entry := model.selectedEntry()
-	if !model.active || entry == nil || entry.recordID == "" {
+	if !model.active || model.providerView || entry == nil || entry.recordID == "" {
 		return nil
 	}
 	if inspection := model.selectedInspection(); inspection != nil && (inspection.loading || inspection.native != nil) {
@@ -125,7 +125,8 @@ func readPackageInspection(
 	record := batch.GetRecords()[0]
 	native := record.GetInstalledPackage()
 	if record.GetId() != selected.recordID || native == nil ||
-		qualifiedKey(native.GetProvider(), native.GetScope(), native.GetNativeId()) != selected.key {
+		qualifiedKey(native.GetProvider(), native.GetScope(), native.GetNativeId()) != selected.key ||
+		native.GetProviderInstanceId() != selected.native.GetProviderInstanceId() {
 		return packageInspectionResult{}, errors.New("selected package identity changed; refresh native inventory")
 	}
 	metadata := batch.GetMetadata()

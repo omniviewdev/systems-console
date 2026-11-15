@@ -73,7 +73,7 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 | **Processes** | CPU/memory rankings or a lifetime-aware tree, with selected resource bars and real history. |
 | **Files** | Name-sorted directories, granted locations, selected metadata, and bounded text/hex preview. |
 | **Services** | Native service state; macOS launchd labels and scopes; separately granted Linux systemd actions. |
-| **Packages** | Offline Linux dpkg or macOS Homebrew formula/cask inventory with native versions and identity. |
+| **Packages** | Offline dpkg/APK or Homebrew inventory, selected metadata, and typed provider/field coverage. |
 | **Network** | Interfaces, routes, neighbors, and sockets where available. |
 | **Identity** | Local users, groups, and effective credentials. |
 | **Capabilities** | Available providers, typed fields, and native limitations. |
@@ -81,7 +81,7 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 
 Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. In Processes, **`c`** ranks CPU, **`m`** ranks RSS, **`T`** toggles tree/global order, and **`p`** restores the PID tree. In Services, Enter inspects without taking list focus; Tab explicitly focuses details, and Esc returns. Partial, stale, denied, and gap states remain visible. The [usage guide](docs/usage.md) has exact controls and metric scales.
 
-On macOS, Services observes readable launchd jobs in reported `system` and `user/<uid>` scopes; **launchd control is not implemented**. Packages reads installed Homebrew metadata without running `brew` or Ruby. Neither provider implies complete host coverage. Package updates, repository catalogs, and vulnerability analysis are future planning, not current features. The recording above remains the Linux SSH demo.
+On macOS, Services observes readable launchd jobs in reported `system` and `user/<uid>` scopes; **launchd control is not implemented**. Packages reads native dpkg, root-layer APK, or Homebrew installed evidence without running package tools or Ruby. Press **`v`** for provider/field coverage; Enter inspects an installation or provider explicitly. Missing engine versions remain unknown. Package updates, repository catalogs, and vulnerability analysis remain future work. The recording above remains the Linux SSH demo.
 
 Built with **Bubble Tea v2.1.1**, **Bubbles v2.2.1**, and **Lip Gloss v2.1.0**. Large tables format visible rows rather than constructing every loaded row; [research](docs/research.md) covers the layout references and rendering tradeoffs.
 

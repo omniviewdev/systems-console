@@ -254,6 +254,7 @@ func TestInspectionCancelsBeforeLateNativeReadReturns(t *testing.T) {
 			model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 		}},
 		{name: "pane close", cancel: func(model *Model) { model.Close() }},
+		{name: "provider view", cancel: func(model *Model) { model.Update(packageKey('v')) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -414,17 +415,18 @@ func openInspection(t *testing.T, model *Model, api packageInspector) {
 
 func inspectionBatch(entry packageEntry, metadata *v1.PackageMetadata) *v1.Batch {
 	native := &v1.InstalledPackage{
-		Provider:     entry.native.GetProvider(),
-		Scope:        entry.native.GetScope(),
-		NativeId:     entry.native.GetNativeId(),
-		NativeKind:   entry.native.GetNativeKind(),
-		Name:         entry.native.GetName(),
-		Version:      entry.native.Version,
-		Architecture: entry.native.Architecture,
-		State:        entry.native.GetState(),
-		DesiredState: entry.native.GetDesiredState(),
-		ErrorState:   entry.native.GetErrorState(),
-		Metadata:     metadata,
+		Provider:           entry.native.GetProvider(),
+		Scope:              entry.native.GetScope(),
+		NativeId:           entry.native.GetNativeId(),
+		ProviderInstanceId: entry.native.GetProviderInstanceId(),
+		NativeKind:         entry.native.GetNativeKind(),
+		Name:               entry.native.GetName(),
+		Version:            entry.native.Version,
+		Architecture:       entry.native.Architecture,
+		State:              entry.native.GetState(),
+		DesiredState:       entry.native.GetDesiredState(),
+		ErrorState:         entry.native.GetErrorState(),
+		Metadata:           metadata,
 	}
 	return &v1.Batch{
 		Records: []*v1.Record{{Id: entry.recordID, Value: &v1.Record_InstalledPackage{InstalledPackage: native}}},

@@ -126,7 +126,8 @@ func (model *Model) footerLine() string {
 	}
 	status := fmt.Sprintf("%d/%d", selected, rows.Len())
 	if model.preview != nil && !model.picker {
-		status += fmt.Sprintf(" · @%d · %s", model.preview.GetOffset(), ui.Bytes(uint64(len(model.preview.GetData()))))
+		result := model.preview.Result()
+		status += fmt.Sprintf(" · @%d · %s", result.GetOffset(), ui.Bytes(uint64(len(result.GetData()))))
 	}
 	if model.status != "" {
 		status = model.status
@@ -237,7 +238,7 @@ func (model *Model) inspectionLines(lines []string) []string {
 			model.indexTotal, charged))
 	}
 	if model.preview != nil {
-		lines = append(lines, previewEvidence(model.preview))
+		lines = append(lines, previewEvidence(model.preview.Result()))
 	}
 	return lines
 }

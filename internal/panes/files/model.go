@@ -5,6 +5,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 
 	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/session"
@@ -30,8 +31,8 @@ type Model struct {
 	owner         *cursorOwner
 	target        *location
 	metadata      *v1.FilesystemEntry
-	preview       *v1.FilesystemReadResult
-	readOwner     *previewOwner
+	preview       *client.FilesystemPreviewContent
+	readOwner     *client.FilesystemPreview
 	status        string
 	filter        string
 	filterBefore  string

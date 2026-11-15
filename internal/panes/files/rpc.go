@@ -1,6 +1,10 @@
 package files
 
-import "context"
+import (
+	"context"
+
+	"github.com/omniviewdev/systems-broker/pkg/client"
+)
 
 // rpcGate belongs to the pane, not a view. One admitted filesystem resource RPC
 // may run across navigation; abandoned queued requests leave without admission.
@@ -42,4 +46,19 @@ func (gate *rpcGate) acquire(abandoned, session context.Context) error {
 
 func (gate *rpcGate) release() {
 	<-gate.permit
+}
+
+func fetchPreview(
+	ctx, sessionCtx context.Context, work *rpcGate, preview *client.FilesystemPreview,
+) error {
+	if err := work.acquire(ctx, sessionCtx); err != nil {
+		preview.Abandon()
+		return err
+	}
+	defer work.release()
+	if err := preview.Fetch(ctx); err != nil {
+		preview.Abandon()
+		return err
+	}
+	return nil
 }

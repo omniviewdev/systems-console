@@ -23,12 +23,14 @@ func appendPackageMetadata(lines []string, native *v1.InstalledPackage) []string
 		label string
 	}{
 		{label: "Homepage", value: metadata.Homepage},
-		{label: "Source", value: metadata.SourceName},
+		{label: providerSourceLabel(native.GetProvider()), value: metadata.SourceName},
 		{label: "Source version", value: metadata.SourceVersion},
 		{label: "Maintainer", value: metadata.Maintainer},
 		{label: "Section", value: metadata.Section},
 		{label: "Tap", value: metadata.SourceTap},
 		{label: providerVersionLabel(native.GetProvider()), value: metadata.PackageManagerVersion},
+		{label: "License", value: metadata.License},
+		{label: "Commit", value: metadata.SourceCommit},
 	} {
 		if field.value != nil {
 			lines = append(lines, field.label+": "+optionalText(field.value))
@@ -51,6 +53,21 @@ func appendPackageMetadata(lines []string, native *v1.InstalledPackage) []string
 	if metadata.InstalledAtUnixSeconds != nil {
 		lines = append(lines, "Installed: "+installedAtText(metadata.GetInstalledAtUnixSeconds()))
 	}
+	if metadata.BuildAtUnixSeconds != nil {
+		lines = append(lines, "Build time: "+installedAtText(metadata.GetBuildAtUnixSeconds()))
+	}
+	for _, field := range [...]struct {
+		value *bool
+		label string
+	}{
+		{label: "Broken files (f)", value: metadata.BrokenFiles},
+		{label: "Broken scripts (s)", value: metadata.BrokenScripts},
+		{label: "Broken xattrs (x)", value: metadata.BrokenXattrs},
+	} {
+		if field.value != nil {
+			lines = append(lines, field.label+": "+nativeBoolean(*field.value))
+		}
+	}
 	if len(lines) == before {
 		lines = append(lines, "Optional fields: not observed")
 	}
@@ -63,9 +80,18 @@ func metadataProvenance(provider string) string {
 		return "Metadata: dpkg status fields"
 	case providerHomebrew:
 		return "Metadata: installed Homebrew files"
+	case providerAPK:
+		return "Metadata: APK installed database"
 	default:
 		return "Metadata: native provider fields"
 	}
+}
+
+func providerSourceLabel(provider string) string {
+	if provider == providerAPK {
+		return "Origin"
+	}
+	return "Source"
 }
 
 func providerVersionLabel(provider string) string {

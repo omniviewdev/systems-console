@@ -38,7 +38,7 @@ func TestAbandonDecodedPreviewDrainsBeforeWipingAndReleasingAdmission(t *testing
 	payload := []byte{0, 0xff, '\x1b', 'p', 'r', 'i', 'v', 'a', 't', 'e'}
 	backend := &rangeScript{
 		read: func(ctx context.Context, request *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error) {
-			result := &v1.FilesystemReadResult{Data: payload, RequestedLength: request.GetLength()}
+			result := testPreviewResult(request, payload)
 			rpcContext <- ctx
 			close(decoded)
 			// Match protocol.Call's dangerous result-before-terminal window: it
@@ -51,10 +51,10 @@ func TestAbandonDecodedPreviewDrainsBeforeWipingAndReleasingAdmission(t *testing
 			}
 		},
 	}
-	owner := newPreviewOwner(sessionCtx, backend, work)
+	owner := testFilesystemPreview(sessionCtx, t, backend, testPreviewRequest(uint32(len(payload))))
 	finished := make(chan error, 1)
 	go func() {
-		finished <- owner.fetch(selectionCtx, &v1.FilesystemReadRequest{Length: uint32(len(payload))})
+		finished <- fetchPreview(selectionCtx, sessionCtx, work, owner)
 	}()
 	receive(t, decoded)
 	model := New(ui.NewTheme(true, true))
@@ -73,20 +73,19 @@ func TestAbandonDecodedPreviewDrainsBeforeWipingAndReleasingAdmission(t *testing
 	if err := receive(t, finished); !errors.Is(err, context.Canceled) {
 		t.Fatalf("abandoned read returned %v; want cancellation after draining", err)
 	}
-	if !bytes.Equal(payload, make([]byte, len(payload))) || owner.result() != nil {
+	if !bytes.Equal(payload, make([]byte, len(payload))) || owner.Take() != nil {
 		t.Fatal("decoded file bytes escaped wiping after inactive result drainage")
 	}
 	nextBackend := &rangeScript{
-		read: func(context.Context, *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error) {
+		read: func(_ context.Context, request *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error) {
 			if !bytes.Equal(payload, make([]byte, len(payload))) {
 				t.Error("next admitted read began before abandoned file bytes were wiped")
 			}
-			return &v1.FilesystemReadResult{Data: []byte("current")}, nil
+			return testPreviewResult(request, []byte("current")), nil
 		},
 	}
-	next := newPreviewOwner(sessionCtx, nextBackend, work)
-	defer next.close()
-	if err := next.fetch(sessionCtx, &v1.FilesystemReadRequest{Length: 7}); err != nil {
+	next := testFilesystemPreview(sessionCtx, t, nextBackend, testPreviewRequest(7))
+	if err := fetchPreview(sessionCtx, sessionCtx, work, next); err != nil {
 		t.Fatalf("drained request did not release shared admission: %v", err)
 	}
 }
@@ -170,15 +169,15 @@ func TestQueuedResourceOwnersSharePaneAdmissionAndCancelBeforeRPC(t *testing.T) 
 		},
 	}
 	cursor := testCursorOwner(sessionCtx, t, list, testRoot(), work)
-	preview := newPreviewOwner(sessionCtx, read, work)
+	preview := testFilesystemPreview(sessionCtx, t, read, testPreviewRequest(8))
 	finished := make(chan error, 2)
 	go func() {
 		_, err := cursor.fetch(ctx)
 		finished <- err
 	}()
-	go func() { finished <- preview.fetch(ctx, &v1.FilesystemReadRequest{Length: 8}) }()
+	go func() { finished <- fetchPreview(ctx, sessionCtx, work, preview) }()
 	cancel()
-	preview.close()
+	preview.Abandon()
 	cleanup := cursor.shutdown(1)
 	for range 2 {
 		if err := receive(t, finished); !errors.Is(err, context.Canceled) {
@@ -223,8 +222,8 @@ func TestDirectoryDisposalDrainsBeforePreviewAdmission(t *testing.T) {
 		listDone <- err
 	}()
 	receive(t, closing)
-	preview := newPreviewOwner(sessionCtx, &rangeScript{
-		read: func(ctx context.Context, _ *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error) {
+	preview := testFilesystemPreview(sessionCtx, t, &rangeScript{
+		read: func(ctx context.Context, request *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error) {
 			select {
 			case <-disposed:
 			default:
@@ -233,12 +232,11 @@ func TestDirectoryDisposalDrainsBeforePreviewAdmission(t *testing.T) {
 			if ctx != sessionCtx {
 				t.Error("preview did not use the live session context")
 			}
-			return &v1.FilesystemReadResult{Data: []byte("next")}, nil
+			return testPreviewResult(request, []byte("next")), nil
 		},
-	}, work)
-	defer preview.close()
+	}, testPreviewRequest(4))
 	readDone := make(chan error, 1)
-	go func() { readDone <- preview.fetch(sessionCtx, &v1.FilesystemReadRequest{Length: 4}) }()
+	go func() { readDone <- fetchPreview(sessionCtx, sessionCtx, work, preview) }()
 	cleanup := directory.shutdown(17)
 	closeDone := make(chan tea.Msg, 1)
 	go func() { closeDone <- cleanup() }()
