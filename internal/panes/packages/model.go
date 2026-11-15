@@ -55,6 +55,7 @@ type Model struct {
 	queryBefore  string
 	err          string
 	rows         packageRows
+	inspection   packageInspection
 	inventory    inventory
 	errCode      v1.Code
 	sessionEpoch uint64
@@ -71,7 +72,7 @@ type Model struct {
 
 var _ pane.Pane = (*Model)(nil)
 
-// New creates an inactive pane; Bind starts its only inventory request.
+// New creates an inactive pane; Bind reads inventory and Enter inspects a selection.
 func New(theme *ui.Theme) *Model {
 	if theme == nil {
 		theme = ui.NewTheme(false, true)
@@ -120,6 +121,7 @@ func (model *Model) Close() tea.Cmd {
 		model.cancel()
 		model.cancel = nil
 	}
+	model.resetInspection()
 	model.viewEpoch++
 	model.active, model.loading, model.searching, model.details = false, false, false, false
 	model.diagnostics = false
@@ -134,7 +136,7 @@ func (model *Model) CapturesInput() bool { return model.searching || model.detai
 func (model *Model) Help() string {
 	return strings.Join([]string{
 		"↑/↓, j/k  Select package · PgUp/PgDn  Page",
-		"/  Filter · Enter  Selected details",
+		"/  Filter · Enter  Inspect selected metadata",
 		"r  Refresh native inventory · d  Diagnostics",
 		"Esc  Close details / clear filter",
 		"Details: ↑/↓ scroll · Home/End first/last",
@@ -150,6 +152,7 @@ func (model *Model) refresh() tea.Cmd {
 	if model.cancel != nil {
 		model.cancel()
 	}
+	model.resetInspection()
 	model.viewEpoch++
 	model.loading, model.err = true, ""
 	model.errCode = v1.Code_OK
@@ -167,8 +170,13 @@ func (model *Model) refresh() tea.Cmd {
 // Update accepts results only from the current host and explicit request epoch.
 func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	defer model.resizeTable()
+	defer model.syncInspectionSelection()
 	if result, ok := message.(inventoryMsg); ok {
-		model.acceptInventory(&result)
+		command := model.acceptInventory(&result)
+		return model, command
+	}
+	if result, ok := message.(packageInspectionMsg); ok {
+		model.acceptInspection(&result)
 		return model, nil
 	}
 	if !model.active {
@@ -188,9 +196,9 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	return model, nil
 }
 
-func (model *Model) acceptInventory(result *inventoryMsg) {
+func (model *Model) acceptInventory(result *inventoryMsg) tea.Cmd {
 	if !model.active || result.sessionEpoch != model.sessionEpoch || result.viewEpoch != model.viewEpoch {
-		return
+		return nil
 	}
 	model.loading = false
 	if model.cancel != nil {
@@ -202,11 +210,15 @@ func (model *Model) acceptInventory(result *inventoryMsg) {
 		if status, ok := errors.AsType[*client.Error](result.err); ok {
 			model.errCode = status.Code
 		}
-		return
+		return nil
 	}
 	model.inventory = result.result
 	model.filter()
 	model.detailOffset = 0
+	if model.details && !model.diagnostics {
+		return model.inspectSelected()
+	}
+	return nil
 }
 
 func (model *Model) updateKey(key tea.KeyPressMsg) tea.Cmd {
@@ -214,6 +226,9 @@ func (model *Model) updateKey(key tea.KeyPressMsg) tea.Cmd {
 	case "d":
 		model.diagnostics = !model.diagnostics
 		model.details = model.diagnostics
+		if !model.details && model.inspection.loading {
+			model.resetInspection()
+		}
 		model.detailOffset = 0
 		return nil
 	case "r":
@@ -230,6 +245,7 @@ func (model *Model) updateKey(key tea.KeyPressMsg) tea.Cmd {
 	case keyEnter:
 		model.details = true
 		model.detailOffset = 0
+		return model.inspectSelected()
 	case keyEscape:
 		model.query = ""
 		model.filter()
@@ -283,11 +299,15 @@ func (model *Model) filter() {
 		}
 	}
 	model.table.Sync(&model.rows)
+	model.syncInspectionSelection()
 }
 
 func (model *Model) updateDetails(key string) {
 	switch key {
 	case keyEscape, keyEnter, "q":
+		if model.inspection.loading {
+			model.resetInspection()
+		}
 		model.details = false
 		model.diagnostics = false
 		model.detailOffset = 0
@@ -302,7 +322,7 @@ func (model *Model) updateDetails(key string) {
 	case "home", "g":
 		model.detailOffset = 0
 	case "end", "G":
-		model.detailOffset = maxViewHeight
+		model.detailOffset = maxInspectionLines
 	}
 	model.detailOffset = min(model.detailOffset, max(0, len(model.currentDetailLines())-model.detailHeight()))
 }
@@ -388,10 +408,18 @@ func (model *Model) detailsView(width, height int) string {
 }
 
 func (model *Model) currentDetailLines() []string {
+	lines := model.detailLines()
 	if model.diagnostics {
-		return model.diagnosticsLines()
+		lines = model.diagnosticsLines()
 	}
-	return model.detailLines()
+	if !model.details {
+		return lines
+	}
+	width := model.width
+	if width >= sidebarMinimumWidth && !model.diagnostics {
+		width = sidebarWidth
+	}
+	return wrapInspectionLines(lines, max(1, width-frameBorderCells))
 }
 
 // View formats only visible rows and the selected bounded detail record.

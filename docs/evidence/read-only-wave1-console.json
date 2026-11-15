@@ -1,0 +1,219 @@
+{
+  "schema_version": 2,
+  "initial_observed_at_utc": "2026-11-15T04:15:18Z",
+  "platform": "darwin/arm64",
+  "execution_model": "openai-codex/gpt-6.1-sol",
+  "initial_wave_status": "Historical observations, not final acceptance: native visual review exposed two real UI defects subsequently fixed in permanent source.",
+  "scenario": "Actual local Console, owned metadata-only directories, and real installed Homebrew metadata; historical explicit-broker wave followed by final adjacent-bundle acceptance.",
+  "initial_artifacts": {
+    "console_sha256": "0dee475b73efb85b5c69fb878e13a34e64fc479d294e4bbc18ed94651c0947d1",
+    "broker_sha256": "c669f4b86dce9dde3be4232b655fa4368f44b57dd0b603571af702642cdb67b4",
+    "recorder": "VHS v0.10.0"
+  },
+  "initial_completed_runtime_recordings": 2,
+  "actual_pty_sizes": ["120x40", "80x24"],
+  "initial_launch_authority": {
+    "local_connection": true,
+    "explicit_built_broker": true,
+    "private_empty_target_configuration": true,
+    "comment_only_ssh_configuration": true,
+    "mouse_disabled": true,
+    "explicit_filesystem_roots": 1,
+    "implicit_home_root_used": false,
+    "file_content_authorized": false,
+    "process_control_authorized": false,
+    "service_actions_authorized": false
+  },
+  "initial_filesystem": {
+    "fixture": "Owned empty native directories; no existing user directory inventory",
+    "paged_directory_names": 640,
+    "page_requests_per_successful_session": 6,
+    "observed_retained_entry_sequence": [128, 256, 384, 512, 512, 384],
+    "peak_retained_entries": 512,
+    "eviction_disclosed_as_gap": true,
+    "native_iterator_eof_observed": true,
+    "final_retained_entries": 384,
+    "parent_navigation_observed": true,
+    "rapid_history_navigation_keys_per_session": 24,
+    "rapid_pane_switch_keys_per_session": 13,
+    "directory_restart_observed": true,
+    "same_session_pane_reopen_observed": true,
+    "reopened_directory_entries": 128,
+    "reopened_iterator_state": "MORE",
+    "actual_sdk_directory_owner_path_exercised": true,
+    "file_content_reads_requested": false,
+    "resource_exhausted_observed": false,
+    "stale_cursor_error_observed": false,
+    "cleanup_error_observed": false,
+    "deadlock_observed": false
+  },
+  "initial_homebrew": {
+    "native_inventory_rows": 439,
+    "formula_kegs": 426,
+    "casks": 13,
+    "dense_inventory_at_both_sizes": true,
+    "formula_and_cask_native_kind_displayed_at_both_sizes": true,
+    "selected_metadata_requested_with_enter_at_both_sizes": true,
+    "formula_selections_inspected_per_session": 2,
+    "cask_selections_inspected_per_session": 2,
+    "observed_optional_facts": [
+      "installed-on-request false and true",
+      "recorded installation timestamp",
+      "source tap",
+      "recorded package-manager version"
+    ],
+    "missing_architecture_shown_as_not_observed": true,
+    "missing_selected_metadata_shown_as_not_observed": true,
+    "unreported_optional_fields_not_filled": true,
+    "partial_native_coverage_remained_visible": true,
+    "escape_then_reselect_cleared_previous_enrichment": true,
+    "reselect_required_explicit_enter_for_new_enrichment": true,
+    "ordinary_inspectors_compact_not_diagnostics_text_walls": true,
+    "partial_metadata_status_wrapped_in_wide_sidebar": true,
+    "compact_detail_scrolling": {
+      "actual_pty": "80x24",
+      "drawer": "explicit package Diagnostics",
+      "detail_lines": 47,
+      "observed_first_visible_line_sequence": [1, 18, 1],
+      "selected_native_metadata_fit_without_scrolling": true
+    },
+    "package_actions_requested": false,
+    "network_refresh_requested": false,
+    "package_manager_commands_run_by_operator": false
+  },
+  "initial_capture_and_shutdown": {
+    "private_png_count": 40,
+    "representative_actual_pngs_visually_reviewed": true,
+    "successful_recordings_fully_decoded": true,
+    "recordings": [
+      {"actual_pty": "120x40", "pixels": [1280, 1100], "decoded_frames": 560, "decoded_media_duration_seconds": 22.4},
+      {"actual_pty": "80x24", "pixels": [864, 672], "decoded_frames": 604, "decoded_media_duration_seconds": 24.16}
+    ],
+    "console_exit_statuses": [0, 0],
+    "console_stderr_bytes": [0, 0],
+    "sampled_native_broker_children_per_successful_session": 1,
+    "surviving_sampled_broker_children": 0,
+    "actual_shell_return_observed_at_both_sizes": true,
+    "owned_runtime_processes_checked_including_aborted_captures": 15,
+    "owned_runtime_processes_surviving": 0,
+    "public_assets_replaced": false
+  },
+  "initial_harness_and_product_findings": {
+    "prelaunch_parser_failures": 1,
+    "aborted_runtime_recordings": 3,
+    "attribution": [
+      "Initial private tape used unsupported key and regular-expression syntax; corrected before application launch.",
+      "Navigation sent before connection readiness stayed on the initial pane; explicit connected-view waits corrected the harness.",
+      "Native review identified a real product bug: an empty EOF page consumed a retained-page slot and unnecessarily evicted 128 names, reducing retained rows from 512 to 384. The initial interpretation as only a harness assumption was incorrect.",
+      "One real cask had no structured selected metadata. The harness stopped requiring metadata presence, captured the honest partial result, and separately inspected a cask with recorded metadata.",
+      "Native visual review also identified a real UI defect: the partial-metadata status wrapped its final character onto another sidebar line. The integration owner fixed both defects in permanent source, not in capture code."
+    ],
+    "application_behavior_patched_for_capture": false,
+    "aborted_recordings_counted_as_acceptance": false
+  },
+  "discovered_and_fixed_product_defects": [
+    {
+      "defect": "Empty EOF page unnecessarily evicted a retained directory page",
+      "initial_retained_entries_after_eof": 384,
+      "correct_retained_entries_after_eof": 512,
+      "permanent_fix": "Empty pages do not consume retained directory slots",
+      "regression_test_reported_by_integration_owner": "TestEmptyEOFDoesNotEvictRetainedDirectoryNames",
+      "native_followup_confirmed_at_both_sizes": true
+    },
+    {
+      "defect": "Partial-metadata status wrapped its final character in the wide sidebar",
+      "permanent_fix": "Partial metadata · d: limits",
+      "native_followup_confirmed_status_fits_at_both_sizes": true
+    }
+  ],
+  "final_accepted_followup": {
+    "observed_at_utc": "2026-11-15T04:26:55Z",
+    "scope": "Focused real packaged-binary follow-up after permanent source fixes; no worker source edits, builds, or tests",
+    "source_and_artifacts": {
+      "published_broker_module": "v0.1.1-0.20261115042110-2e06c0903732",
+      "published_broker_origin_revision": "2e06c09037321cea25eb47653e7d4644ba343c5b",
+      "standalone_published_sdk_pin_reported_by_integration_owner": true,
+      "console_sha256": "154b33011fc48139df7ecbd2cbbc7837153ae452c21c5b22629b6a1d0893ec2a",
+      "native_adjacent_broker_sha256": "3fcb849b48faef563e06af902ad66a0d32f31098189fc15fa3de51389633878f",
+      "recorder": "VHS v0.10.0"
+    },
+    "successful_sessions": 2,
+    "actual_pty_sizes": ["120x40", "80x24"],
+    "launch_authority": {
+      "local_connection": true,
+      "broker_override": false,
+      "artifact_or_manifest_override": false,
+      "adjacent_bundle_autodiscovery": true,
+      "private_staged_native_broker_observed": true,
+      "private_empty_target_configuration": true,
+      "comment_only_ssh_configuration": true,
+      "mouse_disabled": true,
+      "explicit_metadata_only_roots": 1,
+      "implicit_home_root_used": false,
+      "file_content_authorized": false,
+      "process_control_authorized": false,
+      "service_actions_authorized": false
+    },
+    "filesystem": {
+      "same_owned_paged_directory_names": 640,
+      "page_requests_per_session": 6,
+      "observed_retained_entry_sequence": [128, 256, 384, 512, 512, 512],
+      "retained_entries_before_empty_eof": 512,
+      "retained_entries_after_empty_eof": 512,
+      "iterator_state_after_empty_page": "GAP · EOF",
+      "empty_eof_did_not_evict_names": true,
+      "parent_back_and_directory_reopen_observed": true,
+      "rapid_history_navigation_keys_per_session": 24,
+      "rapid_pane_switch_keys_per_session": 13,
+      "same_session_pane_reopen_entries": 128,
+      "same_session_pane_reopen_state": "MORE",
+      "resource_exhausted_observed": false,
+      "stale_cursor_error_observed": false,
+      "cleanup_error_observed": false,
+      "deadlock_observed": false
+    },
+    "homebrew": {
+      "native_inventory_rows": 439,
+      "formula_kegs": 426,
+      "casks": 13,
+      "dense_inventory_and_both_native_kinds_observed": true,
+      "formula_and_cask_selected_metadata_observed": true,
+      "recorded_reason_time_tap_and_manager_version_visible": true,
+      "missing_architecture_and_metadata_remained_honest": true,
+      "escape_then_reselect_cleared_enrichment": true,
+      "partial_metadata_status": "Partial metadata · d: limits",
+      "partial_metadata_status_fits_one_line_at_both_sizes": true,
+      "old_wrapping_status_not_observed": true,
+      "package_actions_or_network_refresh_requested": false
+    },
+    "capture_and_shutdown": {
+      "private_png_count": 26,
+      "worker_reviewed_representative_final_pngs": true,
+      "recordings_fully_decoded": true,
+      "recordings": [
+        {"actual_pty": "120x40", "pixels": [1280, 1100], "decoded_frames": 439, "decoded_media_duration_seconds": 17.56},
+        {"actual_pty": "80x24", "pixels": [864, 672], "decoded_frames": 432, "decoded_media_duration_seconds": 17.28}
+      ],
+      "console_exit_statuses": [0, 0],
+      "console_stderr_bytes": [0, 0],
+      "sampled_broker_children_per_session": 1,
+      "surviving_sampled_broker_children": 0,
+      "staged_broker_executables_removed": true,
+      "private_broker_staging_directories_removed": true,
+      "actual_shell_return_observed_at_both_sizes": true,
+      "all_owned_runtime_processes_checked_including_historical_captures": 21,
+      "all_owned_runtime_processes_surviving": 0,
+      "aborted_final_recordings": 0,
+      "public_assets_replaced": false
+    },
+    "observer_attribution": "The broker runs from a private verified staging copy, not directly from the adjacent artifact path. An initial observer path-equality comparison was inappropriate; sampled staging executables and directories were removed on normal shutdown."
+  },
+  "limits": [
+    "Single-host native functional UI evidence, not whole-host inventory completeness, performance benchmarks, or other-platform acceptance.",
+    "A data-bearing page legitimately evicts old names and shows GAP. An empty EOF page must not evict further names; final native recordings confirm that fix.",
+    "Rapid navigation and normal shutdown exercised real SDK cursor ownership, but internal cursor counts were not instrumented.",
+    "Compact Diagnostics scrolling was observed in historical recordings, not repeated in the focused final follow-up. Ordinary selected metadata fit without scrolling.",
+    "No package or service mutation, process action, file-content preview, privilege elevation, network refresh, scanner, or VM was used.",
+    "Private native names, directory names, screenshots, recordings, terminal logs, arguments, credentials, and home paths are excluded from this aggregate evidence."
+  ]
+}

@@ -5,7 +5,7 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 ## Source and toolchain
 
 - Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
-- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115015627-a3c18a2aef0d`; the earlier Linux proof below used the preceding broker checkpoint.
+- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115042110-2e06c0903732`; earlier evidence below names its own preceding broker checkpoint.
 - Console core milestone: `ea64f5b`; runtime acceptance fixes follow that checkpoint.
 - No production module replacements or neighboring workspace. The temporary pre-push integration workspace was removed after standalone checks passed.
 - Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
@@ -89,3 +89,13 @@ The published dependency and adjacent broker artifacts were then exercised by ac
 Default Home browsing opened **128 actual metadata entries** with `MORE`, not a claim of an exhaustive or atomic directory snapshot. No existing file contents were opened. These local-only grants authorize read-only browsing and bounded previews; explicit `--root` replaces them and `--no-filesystem` disables them. Remote profiles and SDK defaults still receive no implicit filesystem authority.
 
 Launchd support is public-native, caller-scoped observation, not systemd emulation or control. Homebrew support reads installed receipts without executing Ruby, package commands, updates or network refresh. Native partial states remain visible. See [privacy-safe native UI evidence](evidence/local-darwin-console.json) and [separate SDK profiling evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/local-darwin-performance.json). Profiling does not establish Console frame rate or a native collector speedup.
+
+## First management-plan implementation milestone
+
+The standalone Console consumes published SDK package inspection and `FilesystemDirectory` ownership, not a production replacement or copied frontend collector. Package inventory stays cheap; Enter performs one explicit selected GET for bounded native metadata and description. Native kind is a backend field, not an installation-ID parser. Late results cannot replace a different selection.
+
+Native SDK acceptance covered three corrected runs each on Darwin arm64 and non-root Linux arm64 in an isolated cached Debian container. Each delivered 10,000 exact unique fixture names through 589 pages capped at 17 entries, stopped native requests after EOF, and completed repeatable cleanup. Dpkg exposed recorded estimate/maintainer/section; Homebrew exposed receipt flags/time/tap/manager-version where available. A missing selected cask metadata object remained unknown, not a fabricated record. The initial overstrict proof assumption and earlier count-only samples remain separate in [native evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/read-only-wave1-native.json).
+
+Actual local TUI acceptance at 120 × 40 and 80 × 24 exercised selected formula/cask metadata, explicit scrolling, reselection clearing, directory paging/eviction/history/reopen and normal cleanup. Visual review exposed an unnecessary eviction on an empty native EOF page; the fixed window retains actual data instead. The selected partial-status label was shortened to fit the sidebar. The [UI evidence](evidence/read-only-wave1-console.json) separates initial captures from focused final-source proof and records recorder failures without counting them as acceptance.
+
+Affected race suites, golden lint/format, pinned protobuf checks/generation and standalone builds passed locally. No new lint exception, watch/edit right, package transaction, privilege escalation or network refresh was added. The [Broker delivery ledger](https://github.com/omniviewdev/systems-broker/blob/main/docs/implementation-progress.md) lists the remaining work in all ten plans.

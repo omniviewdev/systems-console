@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 
 	"github.com/omniviewdev/systems-console/internal/ui"
@@ -168,20 +169,87 @@ func TestQueuedResourceOwnersSharePaneAdmissionAndCancelBeforeRPC(t *testing.T) 
 			return &v1.FilesystemReadResult{Data: []byte("unexpected content")}, nil
 		},
 	}
-	cursor := newCursorOwner(sessionCtx, list, testRoot().GetReference(), work)
+	cursor := testCursorOwner(sessionCtx, t, list, testRoot(), work)
 	preview := newPreviewOwner(sessionCtx, read, work)
 	finished := make(chan error, 2)
 	go func() {
-		_, err := cursor.fetch(ctx, &v1.FilesystemListRequest{Limit: pageEntries})
+		_, err := cursor.fetch(ctx)
 		finished <- err
 	}()
 	go func() { finished <- preview.fetch(ctx, &v1.FilesystemReadRequest{Length: 8}) }()
 	cancel()
 	preview.close()
-	cursor.shutdown(1)
+	cleanup := cursor.shutdown(1)
 	for range 2 {
 		if err := receive(t, finished); !errors.Is(err, context.Canceled) {
 			t.Fatalf("queued resource request = %v; want cancellation without admission", err)
 		}
+	}
+	work.release()
+	if message, ok := cleanup().(cleanupMsg); !ok || message.err != nil {
+		t.Fatalf("unadmitted directory cleanup = %#v", message)
+	}
+}
+
+func TestDirectoryDisposalDrainsBeforePreviewAdmission(t *testing.T) {
+	t.Parallel()
+	sessionCtx := t.Context()
+	viewCtx, cancel := context.WithCancel(sessionCtx)
+	defer cancel()
+	work := newRPCGate()
+	closing, terminal, disposed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var terminalOnce sync.Once
+	finish := func() { terminalOnce.Do(func() { close(terminal) }) }
+	t.Cleanup(finish)
+	backend := &directoryScript{
+		list: func(context.Context, *v1.FilesystemListRequest) (*v1.FilesystemListResult, error) {
+			cancel()
+			return &v1.FilesystemListResult{NextCursor: "late-directory-token"}, nil
+		},
+		close: func(ctx context.Context, request *v1.FilesystemCloseRequest) error {
+			if ctx != sessionCtx || request.GetCursor() != "late-directory-token" {
+				t.Error("directory disposal lost the live session or returned token")
+			}
+			close(closing)
+			<-terminal
+			close(disposed)
+			return nil
+		},
+	}
+	directory := testCursorOwner(sessionCtx, t, backend, testRoot(), work)
+	listDone := make(chan error, 1)
+	go func() {
+		_, err := directory.fetch(viewCtx)
+		listDone <- err
+	}()
+	receive(t, closing)
+	preview := newPreviewOwner(sessionCtx, &rangeScript{
+		read: func(ctx context.Context, _ *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error) {
+			select {
+			case <-disposed:
+			default:
+				t.Error("preview entered before admitted directory disposal drained")
+			}
+			if ctx != sessionCtx {
+				t.Error("preview did not use the live session context")
+			}
+			return &v1.FilesystemReadResult{Data: []byte("next")}, nil
+		},
+	}, work)
+	defer preview.close()
+	readDone := make(chan error, 1)
+	go func() { readDone <- preview.fetch(sessionCtx, &v1.FilesystemReadRequest{Length: 4}) }()
+	cleanup := directory.shutdown(17)
+	closeDone := make(chan tea.Msg, 1)
+	go func() { closeDone <- cleanup() }()
+	finish()
+	if err := receive(t, listDone); !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned list = %v; want cancellation after cleanup", err)
+	}
+	if message, ok := receive(t, closeDone).(cleanupMsg); !ok || message.err != nil {
+		t.Fatalf("joined directory cleanup = %#v", message)
+	}
+	if err := receive(t, readDone); err != nil {
+		t.Fatalf("preview did not enter after directory cleanup drained: %v", err)
 	}
 }

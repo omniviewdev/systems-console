@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -119,11 +120,46 @@ func TestNativeWindowEvictsWithoutSortingOrRetainingOldRows(t *testing.T) {
 	}
 }
 
+func TestEmptyEOFDoesNotEvictRetainedDirectoryNames(t *testing.T) {
+	t.Parallel()
+	var rows directoryRows
+	for page := range retainedPages {
+		entries := make([]*v1.FilesystemEntry, pageEntries)
+		for index := range entries {
+			name := fmt.Sprintf("entry-%03d", page*pageEntries+index)
+			entries[index] = &v1.FilesystemEntry{Name: []byte(name), DisplayName: name, AccessibleName: true}
+		}
+		if !rows.add(entries, uint64(page+1), uint64(page*pageEntries), "") {
+			t.Fatal("valid bounded directory entries were rejected")
+		}
+	}
+	first, last, retainedSize := rows.Key(0), rows.Key(rows.Len()-1), rows.bytes
+	if !rows.add(nil, retainedPages+1, retainedRows, "") {
+		t.Fatal("empty final native page was rejected")
+	}
+	if rows.Len() != retainedRows || rows.Key(0) != first || rows.Key(rows.Len()-1) != last || rows.evicted {
+		t.Fatal("empty EOF discarded names or changed native window order")
+	}
+	if rows.bytes != retainedSize || len(rows.pages) != retainedPages {
+		t.Fatal("empty EOF consumed retention without any directory data")
+	}
+}
+
 func TestHistoryBoundsAndForwardBranchUseNativeTargets(t *testing.T) {
 	t.Parallel()
 	model := New(ui.NewTheme(true, true))
 	model.active = true
 	model.sessionCtx = t.Context()
+	model.api = &directoryScript{
+		list: func(context.Context, *v1.FilesystemListRequest) (*v1.FilesystemListResult, error) {
+			t.Error("history navigation issued a list before its command ran")
+			return nil, context.Canceled
+		},
+		close: func(context.Context, *v1.FilesystemCloseRequest) error {
+			t.Error("unopened history directory created a cursor to close")
+			return nil
+		},
+	}
 	root := testRoot()
 	for index := range historyTargets + 6 {
 		target := location{

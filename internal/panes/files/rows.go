@@ -74,6 +74,10 @@ func (rows *directoryRows) add(entries []*v1.FilesystemEntry, number, firstOrdin
 	if len(entries) > pageEntries {
 		return false
 	}
+	if len(entries) == 0 {
+		rows.filter(filter)
+		return true
+	}
 	size := pageCost(entries, firstOrdinal)
 	if size > retainedBytes {
 		return false

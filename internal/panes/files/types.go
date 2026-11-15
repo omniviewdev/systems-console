@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 )
 
 const (
@@ -23,17 +24,12 @@ const (
 	rowOverheadBytes   = 160
 )
 
-type directoryAPI interface {
-	FilesystemList(context.Context, *v1.FilesystemListRequest) (*v1.FilesystemListResult, error)
-	FilesystemClose(context.Context, *v1.FilesystemCloseRequest) error
-}
-
 type readAPI interface {
 	FilesystemRead(context.Context, *v1.FilesystemReadRequest) (*v1.FilesystemReadResult, error)
 }
 
 type filesystemAPI interface {
-	directoryAPI
+	client.FilesystemDirectoryClient
 	readAPI
 	FilesystemRoots(context.Context) (*v1.FilesystemRootsResult, error)
 	FilesystemStat(context.Context, *v1.FilesystemTarget) (*v1.FilesystemEntry, error)

@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -9,11 +10,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
 type directoryScript struct {
+	filesystemAPI
+
 	list  func(context.Context, *v1.FilesystemListRequest) (*v1.FilesystemListResult, error)
 	close func(context.Context, *v1.FilesystemCloseRequest) error
 }
@@ -34,6 +38,21 @@ func testRoot() *v1.FilesystemRoot {
 		NameEncoding:       v1.FilesystemNameEncoding_FILESYSTEM_NAME_ENCODING_POSIX_BYTES,
 		ContentReadAllowed: true, ContentReadSupported: true, Source: "native",
 	}
+}
+
+func testCursorOwner(
+	sessionCtx context.Context, t *testing.T, api client.FilesystemDirectoryClient,
+	root *v1.FilesystemRoot, work *rpcGate,
+) *cursorOwner {
+	t.Helper()
+	target := location{root: root}
+	owner, err := newCursorOwner(sessionCtx, api, &v1.FilesystemListRequest{
+		Target: target.wire(), Limit: pageEntries,
+	}, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return owner
 }
 
 func receive[T any](t *testing.T, values <-chan T) T {
@@ -109,14 +128,14 @@ func TestCloseDuringRotationDisposesLatestUsingSessionContext(t *testing.T) {
 	rpcContext := make(chan context.Context, 1)
 	backend := rotatingDirectoryScript(sessionCtx, t, started, release, closed, rpcContext)
 	root := testRoot()
-	owner := newCursorOwner(sessionCtx, backend, root.GetReference(), newRPCGate())
+	owner := testCursorOwner(sessionCtx, t, backend, root, newRPCGate())
 	root.Reference.Generation = "changed-after-owner-snapshot"
-	if _, err := owner.fetch(viewCtx, &v1.FilesystemListRequest{Limit: pageEntries}); err != nil {
+	if _, err := owner.fetch(viewCtx); err != nil {
 		t.Fatal(err)
 	}
 	rotation := make(chan error, 1)
 	go func() {
-		_, err := owner.fetch(viewCtx, &v1.FilesystemListRequest{Limit: pageEntries})
+		_, err := owner.fetch(viewCtx)
 		rotation <- err
 	}()
 	receive(t, started)
@@ -128,11 +147,16 @@ func TestCloseDuringRotationDisposesLatestUsingSessionContext(t *testing.T) {
 	if viewCtx.Err() == nil || model.active {
 		t.Fatal("Close did not cancel view work immediately")
 	}
-	if rpcCtx := receive(t, rpcContext); rpcCtx.Err() != nil {
-		t.Errorf("view abandonment canceled the admitted SDK call: %v", rpcCtx.Err())
+	if rpcCtx := receive(t, rpcContext); rpcCtx.Err() != nil || rpcCtx != sessionCtx {
+		t.Errorf("view abandonment canceled or replaced the admitted session RPC context: %v", rpcCtx.Err())
 	}
 	finished := make(chan tea.Msg, 1)
 	go func() { finished <- cleanup() }()
+	select {
+	case result := <-finished:
+		t.Fatalf("cleanup finished before the admitted rotation drained: %#v", result)
+	default:
+	}
 	unblock()
 	if err := receive(t, rotation); !errors.Is(err, context.Canceled) {
 		t.Fatalf("abandoned rotation = %v; want cancellation", err)
@@ -167,8 +191,8 @@ func TestCanceledUndeliveredPageClosesWithoutUpdate(t *testing.T) {
 			return nil
 		},
 	}
-	owner := newCursorOwner(t.Context(), backend, testRoot().GetReference(), newRPCGate())
-	page, err := owner.fetch(ctx, &v1.FilesystemListRequest{Limit: pageEntries})
+	owner := testCursorOwner(t.Context(), t, backend, testRoot(), newRPCGate())
+	page, err := owner.fetch(ctx)
 	if !errors.Is(err, context.Canceled) || len(page.entries) != 0 {
 		t.Fatalf("canceled result was exposed: %v, %v", page, err)
 	}
@@ -194,12 +218,12 @@ func TestStaleReturnToSameTargetCannotAdoptOrCloseCurrentCursor(t *testing.T) {
 	}
 	root := testRoot()
 	work := newRPCGate()
-	oldOwner := newCursorOwner(t.Context(), backend, root.GetReference(), work)
-	page, err := oldOwner.fetch(t.Context(), &v1.FilesystemListRequest{Limit: pageEntries})
+	oldOwner := testCursorOwner(t.Context(), t, backend, root, work)
+	page, err := oldOwner.fetch(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	currentOwner := newCursorOwner(t.Context(), backend, root.GetReference(), work)
+	currentOwner := testCursorOwner(t.Context(), t, backend, root, work)
 	model := New(ui.NewTheme(true, true))
 	model.active, model.picker = true, false
 	model.sessionEpoch, model.viewEpoch, model.listID = 71, 3, 9
@@ -220,5 +244,88 @@ func TestStaleReturnToSameTargetCannotAdoptOrCloseCurrentCursor(t *testing.T) {
 	defer mu.Unlock()
 	if len(closed) != 1 || closed[0] != "old-A-token" {
 		t.Fatalf("stale disposal closed wrong owner: %v", closed)
+	}
+}
+
+func TestDirectoryOwnerSnapshotsNativeRequestWithoutEagerRPC(t *testing.T) {
+	t.Parallel()
+	size := uint64(37)
+	calls := 0
+	backend := &directoryScript{
+		list: func(ctx context.Context, request *v1.FilesystemListRequest) (*v1.FilesystemListResult, error) {
+			calls++
+			if ctx != t.Context() || request.GetTarget().GetRoot().GetGeneration() != "broker-session" ||
+				!bytes.Equal(request.GetTarget().GetPath().GetComponents()[0], []byte{0xfe, 'd'}) ||
+				request.GetLimit() != 23 || !request.GetIncludeMetadata() || request.GetCursor() != "" {
+				t.Errorf("directory request lost its immutable native inputs: %v", request)
+			}
+			return &v1.FilesystemListResult{
+				EndOfDirectory: true,
+				Entries: []*v1.FilesystemEntry{{
+					Name: []byte{0xff, 'n'}, DisplayName: "native", AccessibleName: true,
+					Type:     v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE,
+					Metadata: &v1.FilesystemMetadata{Size: &size},
+				}},
+			}, nil
+		},
+		close: func(context.Context, *v1.FilesystemCloseRequest) error {
+			t.Error("EOF directory retained a cursor to close")
+			return nil
+		},
+	}
+	target := location{root: testRoot(), components: []component{{native: string([]byte{0xfe, 'd'})}}}
+	request := &v1.FilesystemListRequest{Target: target.wire(), Limit: 23, IncludeMetadata: true}
+	owner, err := newCursorOwner(t.Context(), backend, request, newRPCGate())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Fatal("creating a directory issued a list before the first page command")
+	}
+	request.Target.Root.Generation = "changed-after-construction"
+	request.Target.Path.Components[0][0] = 0
+	request.Limit, request.IncludeMetadata = 1, false
+	page, err := owner.fetch(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || !page.eof || len(page.entries) != 1 ||
+		!bytes.Equal(page.entries[0].GetName(), []byte{0xff, 'n'}) ||
+		page.entries[0].GetMetadata().GetSize() != size {
+		t.Fatalf("directory page lost native names, metadata or EOF: %#v", page)
+	}
+	owner.shutdown(1)()
+}
+
+func TestAbandonedDirectoryCleanupErrorReachesPane(t *testing.T) {
+	t.Parallel()
+	viewCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cleanupErr := errors.New("native directory cleanup failed")
+	closes := 0
+	backend := &directoryScript{
+		list: func(context.Context, *v1.FilesystemListRequest) (*v1.FilesystemListResult, error) {
+			cancel()
+			return &v1.FilesystemListResult{NextCursor: "abandoned-token"}, nil
+		},
+		close: func(context.Context, *v1.FilesystemCloseRequest) error {
+			closes++
+			return cleanupErr
+		},
+	}
+	owner := testCursorOwner(t.Context(), t, backend, testRoot(), newRPCGate())
+	if _, err := owner.fetch(viewCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned page = %v; want cancellation", err)
+	}
+	model := New(ui.NewTheme(true, true))
+	model.active, model.sessionEpoch = true, 17
+	message := owner.shutdown(17)()
+	model.Update(message)
+	if !errors.Is(model.cleanupErr, cleanupErr) {
+		t.Fatalf("pane cleanup error = %v; want native cleanup failure", model.cleanupErr)
+	}
+	repeated, ok := owner.shutdown(17)().(cleanupMsg)
+	if !ok || !errors.Is(repeated.err, cleanupErr) || closes != 1 {
+		t.Fatalf("repeat cleanup changed completion or retried disposal: %#v, closes=%d", repeated, closes)
 	}
 }

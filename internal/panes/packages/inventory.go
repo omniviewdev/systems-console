@@ -31,6 +31,7 @@ const (
 	detailLineCapacity      = 32
 	unknownValue            = "unknown"
 	providerDpkg            = "dpkg"
+	providerHomebrew        = "homebrew"
 	stateInstalled          = "installed"
 	stateResidual           = "residual"
 	stateBroken             = "broken"
@@ -47,8 +48,9 @@ type providerScope struct {
 }
 
 type packageEntry struct {
-	native *v1.InstalledPackage
-	key    string
+	native   *v1.InstalledPackage
+	key      string
+	recordID string
 }
 
 type stateCounts struct {
@@ -132,14 +134,15 @@ func (reader *inventoryReader) appendPage(batch *v1.Batch) error {
 	}
 	reader.result.mergeVisibility(batch)
 	for _, record := range batch.GetRecords() {
-		if err := reader.appendRecord(record.GetInstalledPackage()); err != nil {
+		if err := reader.appendRecord(record); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (reader *inventoryReader) appendRecord(native *v1.InstalledPackage) error {
+func (reader *inventoryReader) appendRecord(record *v1.Record) error {
+	native := record.GetInstalledPackage()
 	providerKey := providerScope{provider: native.GetProvider(), scope: native.GetScope()}
 	if revision, ok := reader.revisions[providerKey]; ok && !bytes.Equal(revision, native.GetProviderRevision()) {
 		return errors.New("weak provider revision changed while paging; inventory is not a coherent replacement")
@@ -150,7 +153,9 @@ func (reader *inventoryReader) appendRecord(native *v1.InstalledPackage) error {
 		return errors.New("duplicate native package identity while paging; reread explicitly")
 	}
 	reader.seen[key] = struct{}{}
-	reader.result.entries = append(reader.result.entries, packageEntry{key: key, native: native})
+	reader.result.entries = append(reader.result.entries, packageEntry{
+		key: key, recordID: record.GetId(), native: native,
+	})
 	reader.result.count(native)
 	return nil
 }
@@ -328,6 +333,7 @@ func matches(native *v1.InstalledPackage, query string) bool {
 		native.GetProvider(),
 		native.GetScope(),
 		native.GetNativeId(),
+		native.GetNativeKind(),
 		native.GetDesiredState(),
 		native.GetErrorState(),
 		stateClass(native),
@@ -427,11 +433,16 @@ func (result *inventory) ageLine(now time.Time) string {
 }
 
 func (model *Model) detailLines() []string {
-	if model.rows.Len() == 0 {
+	entry := model.selectedEntry()
+	if entry == nil {
 		return strings.Split(model.emptyInventoryLabel(), "\n")
 	}
-	return appendPackageDetails(make([]string, 0, detailLineCapacity),
-		model.rows.entries[model.table.Index()].native)
+	native := entry.native
+	if inspection := model.selectedInspection(); inspection != nil && inspection.native != nil {
+		native = inspection.native
+	}
+	lines := appendPackageDetails(make([]string, 0, detailLineCapacity), native)
+	return model.appendInspectionStatus(lines)
 }
 
 func (model *Model) diagnosticsLines() []string {
@@ -449,7 +460,13 @@ func (model *Model) diagnosticsLines() []string {
 		lines = append(lines, model.inventory.limitations...)
 	}
 	if model.rows.Len() != 0 {
-		lines = appendPackageDiagnostics(lines, model.rows.entries[model.table.Index()].native)
+		native := model.rows.entries[model.table.Index()].native
+		if inspection := model.selectedInspection(); inspection != nil && inspection.native != nil {
+			native = inspection.native
+			lines = append(lines, "", "Selected read is separate from the loaded inventory")
+			lines = append(lines, inspection.limitations...)
+		}
+		lines = appendPackageDiagnostics(lines, native)
 	}
 	return lines
 }
@@ -461,11 +478,10 @@ func appendPackageDetails(lines []string, native *v1.InstalledPackage) []string 
 		"Architecture: "+optionalText(native.Architecture),
 		"State: "+optionalNativeState(native.GetState()),
 	)
-	if native.GetProvider() == "homebrew" {
-		kind, _, _ := strings.Cut(native.GetNativeId(), "/")
-		if kind == "formula" || kind == "cask" {
-			lines = append(lines, "Kind: "+kind)
-		}
+	if kind := native.GetNativeKind(); kind != "" {
+		lines = append(lines, "Kind: "+boundedSafe(kind, maxPackageFieldBytes))
+	}
+	if native.GetProvider() == providerHomebrew {
 		if prefix, ok := strings.CutPrefix(native.GetScope(), "prefix:"); ok {
 			lines = append(lines, "Prefix: "+boundedSafe(prefix, maxPackageFieldBytes))
 		}
@@ -477,6 +493,9 @@ func appendPackageDetails(lines []string, native *v1.InstalledPackage) []string 
 	if nativeError := native.GetErrorState(); nativeError != "ok" &&
 		(nativeError != "" || native.GetProvider() == providerDpkg) {
 		lines = append(lines, "Error state: "+optionalNativeState(nativeError))
+	}
+	if native.GetMetadata() != nil {
+		lines = appendPackageMetadata(lines, native)
 	}
 	if native.Description != nil {
 		lines = append(lines, "", "Description:")

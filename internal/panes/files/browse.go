@@ -79,8 +79,15 @@ func (model *Model) startDirectory(status string) tea.Cmd {
 	}
 	model.status = status
 	model.beginView()
-	model.owner = newCursorOwner(model.sessionCtx, model.api, model.target.root.GetReference(), model.work)
 	model.resetTable(fileTable())
+	request := &v1.FilesystemListRequest{Target: model.target.wire(), Limit: model.pageLimit}
+	owner, err := newCursorOwner(model.sessionCtx, model.api, request, model.work)
+	if err != nil {
+		model.restart = true
+		model.status = describeError(err)
+		return cleanup
+	}
+	model.owner = owner
 	return sequence(cleanup, model.loadNext())
 }
 
@@ -99,9 +106,8 @@ func (model *Model) loadNext() tea.Cmd {
 	stamp := model.nextEpoch()
 	model.listID, model.loading = stamp.request, true
 	owner, ctx := model.owner, model.viewCtx
-	request := &v1.FilesystemListRequest{Target: model.target.wire(), Limit: model.pageLimit}
 	return func() tea.Msg {
-		page, err := owner.fetch(ctx, request)
+		page, err := owner.fetch(ctx)
 		return pageMsg{epoch: stamp, owner: owner, page: page, err: err}
 	}
 }

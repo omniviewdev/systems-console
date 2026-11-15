@@ -31,9 +31,18 @@ func TestNativeStatesAndLoadedFactSearch(t *testing.T) {
 			class:       "residual",
 			label:       "residual config files",
 		},
+		{state: "half-installed", desired: "install", nativeError: "ok", class: "broken", label: "broken"},
 		{state: "half-configured", desired: "install", nativeError: "ok", class: "broken", label: "broken"},
 		{state: "installed", desired: "install", nativeError: "reinstreq", class: "broken", label: "broken"},
+		{state: "not-installed", desired: "purge", nativeError: "ok", class: "other", label: "not fully installed"},
 		{state: "unpacked", desired: "install", nativeError: "ok", class: "other", label: "not fully installed"},
+		{
+			state:       "triggers-awaited",
+			desired:     "install",
+			nativeError: "ok",
+			class:       "other",
+			label:       "not fully installed",
+		},
 		{
 			state:       "triggers-pending",
 			desired:     "install",
@@ -92,15 +101,16 @@ func TestHomebrewInventoryKeepsInstalledVersionsAndPackageKinds(t *testing.T) {
 	}
 	for _, identity := range []struct {
 		id      string
+		kind    string
 		version string
 	}{
-		{id: "formula/sample/1.2.3_1", version: "1.2.3_1"},
-		{id: "formula/sample/2.0-beta,4", version: "2.0-beta,4"},
-		{id: "cask/sample", version: "2026.11,12345"},
+		{id: "opaque:keg-one", kind: "formula", version: "1.2.3_1"},
+		{id: "opaque:keg-two", kind: "formula", version: "2.0-beta,4"},
+		{id: "opaque:app-three", kind: "cask", version: "2026.11,12345"},
 	} {
 		native := &v1.InstalledPackage{
 			Provider: "homebrew", Scope: "prefix:/opt/homebrew", NativeId: identity.id,
-			Name: "sample", Version: new(identity.version), State: "installed",
+			Name: "sample", NativeKind: identity.kind, Version: new(identity.version), State: "installed",
 		}
 		model.inventory.entries = append(model.inventory.entries, packageEntry{
 			native: native, key: qualifiedKey(native.GetProvider(), native.GetScope(), native.GetNativeId()),
@@ -128,6 +138,9 @@ func TestHomebrewInventoryKeepsInstalledVersionsAndPackageKinds(t *testing.T) {
 		if !strings.Contains(details, "Kind: "+kind) || !strings.Contains(details, "Prefix: /opt/homebrew") ||
 			strings.Contains(details, "Desired state:") || strings.Contains(details, "Error state:") {
 			t.Fatalf("Homebrew details invented dpkg states or lost native kind/scope: %s", details)
+		}
+		if !matches(model.rows.entries[index].native, kind) {
+			t.Fatalf("native kind %q did not match the loaded filter", kind)
 		}
 	}
 }
@@ -234,8 +247,9 @@ func TestPackagePagingKeepsNativeVersionsAndCoverage(t *testing.T) {
 		len(reader.request.GetFields()) != 0 {
 		t.Fatal("continuation changed selectors or requested enrichment")
 	}
-	if result.entries[1].native.GetVersion() != "2:3.0~rc1-9" {
-		t.Fatal("raw native epoch/version was normalized")
+	if result.entries[1].native.GetVersion() != "2:3.0~rc1-9" ||
+		result.entries[1].recordID != second.GetRecords()[0].GetId() {
+		t.Fatal("raw native version or inspection record ID was lost")
 	}
 }
 
@@ -414,12 +428,11 @@ func TestSelectedFactsKeepDiagnosticsExplicit(t *testing.T) {
 func testPackage(name, scope, architecture string) packageEntry {
 	native := &v1.InstalledPackage{
 		Provider: providerDpkg, Scope: scope, NativeId: name + ":" + architecture, Name: name,
-		Architecture: new(architecture), State: "installed", DesiredState: "install", ErrorState: "ok",
+		NativeKind: "deb", Architecture: new(architecture), State: "installed",
+		DesiredState: "install", ErrorState: "ok",
 	}
-	return packageEntry{
-		key:    qualifiedKey(native.GetProvider(), native.GetScope(), native.GetNativeId()),
-		native: native,
-	}
+	key := qualifiedKey(native.GetProvider(), native.GetScope(), native.GetNativeId())
+	return packageEntry{key: key, recordID: "record:" + key, native: native}
 }
 
 func testPage(name, revision string) *v1.Batch {
