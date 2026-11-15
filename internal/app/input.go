@@ -12,12 +12,23 @@ import (
 	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
-const trustTimeout = 5 * time.Second
+const (
+	trustTimeout = 5 * time.Second
+	keyDown      = "down"
+)
 
 func (model *Model) key(message tea.KeyPressMsg) tea.Cmd {
 	key := message.String()
 	if key == "ctrl+c" {
 		return model.quit()
+	}
+	if model.screen == screenHelp {
+		return model.helpKey(key)
+	}
+	if key == "?" && (model.screen == screenHosts || model.screen == screenPane) {
+		model.overlayOrigin = model.screen
+		model.screen, model.helpOffset = screenHelp, 0
+		return nil
 	}
 	if model.width < minWidth || model.height < minHeight {
 		return nil
@@ -33,7 +44,6 @@ func (model *Model) key(message tea.KeyPressMsg) tea.Cmd {
 	case screenTrust:
 		return model.trustKey(key)
 	case screenHelp:
-		model.screen = model.connectedScreen()
 		return nil
 	case screenPalette:
 		return model.paletteKey(message)
@@ -53,10 +63,6 @@ func (model *Model) key(message tea.KeyPressMsg) tea.Cmd {
 		model.input.Reset()
 		model.input.EchoMode = textinput.EchoNormal
 		return model.input.Focus()
-	case "?":
-		model.overlayOrigin = model.screen
-		model.screen = screenHelp
-		return nil
 	case "q":
 		return model.quit()
 	}
@@ -163,7 +169,7 @@ func (model *Model) paletteKey(message tea.KeyPressMsg) tea.Cmd {
 	case "up", "ctrl+p":
 		model.paletteIndex = max(0, model.paletteIndex-1)
 		return nil
-	case "down", "ctrl+n":
+	case keyDown, "ctrl+n":
 		model.paletteIndex = min(max(0, len(ids)-1), model.paletteIndex+1)
 		return nil
 	case keyEnter:

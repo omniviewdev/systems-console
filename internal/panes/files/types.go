@@ -19,7 +19,7 @@ const (
 	maxComponents      = 64
 	maxNativePathBytes = 16 << 10
 	maxFilterBytes     = 128
-	maxPaneWidth       = 240
+	maxPaneWidth       = 512
 	maxPaneHeight      = 96
 	rowOverheadBytes   = 160
 )
@@ -102,8 +102,10 @@ type rootsMsg struct {
 }
 
 type pageData struct {
-	entries []*v1.FilesystemEntry
-	eof     bool
+	entries    []*v1.FilesystemEntry
+	total      int
+	indexBytes int
+	eof        bool
 }
 
 type pageMsg struct {

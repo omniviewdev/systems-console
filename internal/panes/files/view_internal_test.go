@@ -122,7 +122,7 @@ func checkFileViewState(t *testing.T, state fileViewState, noColor bool) {
 	t.Helper()
 	model := fileViewModel(t, ui.NewTheme(true, noColor))
 	state.set(model)
-	for _, size := range [][2]int{{78, 21}, {118, 37}, {60, 16}, {40, 12}, {26, 7}, {15, 4}, {1, 1}, {0, 0}} {
+	for _, size := range [][2]int{{78, 21}, {118, 37}, {240, 40}, {360, 40}, {510, 40}, {60, 16}, {40, 12}, {26, 7}, {15, 4}, {1, 1}, {0, 0}} {
 		assertFileViewBounds(t, model, size)
 	}
 }

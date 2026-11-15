@@ -10,7 +10,7 @@ const (
 	navigatorPaneWidth           = 110
 	navigatorWidth               = 18
 	minimumDetailWidth           = 26
-	maximumDetailWidth           = 48
+	maximumDetailWidth           = 192
 	detailWidthNumerator         = 2
 	detailWidthDivisor           = 5
 	minimumSplitBodyHeight       = 8

@@ -66,7 +66,6 @@ func (m *Model) beginInspect(action v1.ServiceControlAction) tea.Cmd {
 		return nil
 	}
 	m.invalidateInspection()
-	m.details = true
 	m.diagnostics = false
 	m.resizeTable()
 	row := m.selected()
@@ -159,7 +158,6 @@ func (m *Model) requestAction(action v1.ServiceControlAction) tea.Cmd {
 		return nil
 	}
 	if m.inspection == nil || m.inspectionKey != m.table.Selected() {
-		m.details = true
 		m.notice = "Inspect exact unit first"
 		m.resizeTable()
 		return nil
@@ -190,6 +188,8 @@ func (m *Model) confirmUpdate(message tea.Msg) tea.Cmd {
 		switch key.String() {
 		case keyEscape, "n":
 			m.confirm = nil
+			m.details, m.diagnostics = false, false
+			m.detailOffset = 0
 			m.notice = "Canceled · not submitted"
 			return nil
 		case "y":

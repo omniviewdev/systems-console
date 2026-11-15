@@ -1,6 +1,7 @@
 // Package services presents native service observations and separately granted control.
 // Search covers received rows. Each action requires a fresh exact-unit inspection,
 // a pinned manager generation, and a separate confirmation.
+// Selected observations and Enter inspections keep list focus; Tab focuses detail scrolling.
 package services
 
 import (
@@ -37,6 +38,11 @@ const (
 	keyEscape         = "esc"
 	labelUnknown      = "unknown"
 	managerLaunchd    = "launchd"
+)
+
+const (
+	helpGroupNavigation  = "Navigation"
+	helpGroupObservation = "Observation"
 )
 
 type (
@@ -210,26 +216,33 @@ func (m *Model) Close() tea.Cmd {
 	return m.releaseWatch()
 }
 
-// CapturesInput keeps focused inspectors, diagnostics, search, and confirmation ahead of global navigation.
+// CapturesInput reserves text entry and confirmation; inspection never traps global navigation or help.
 func (m *Model) CapturesInput() bool {
-	return m.search.Focused() || m.confirm != nil || m.details || m.diagnostics
+	return m.search.Focused() || m.confirm != nil
 }
 
 // Help returns local bindings for the root's on-demand help overlay.
-func (m *Model) Help() string {
-	common := "↑/↓ j/k       Select service; scroll focused details\n" +
-		"PgUp/PgDn     Page list or focused details\n" +
-		"/             Filter received services\n" +
-		"Tab / Esc     Toggle details / return to list\n" +
-		"R / d         Refresh observations / diagnostics\n"
+func (m *Model) Help() []pane.HelpBinding {
+	bindings := []pane.HelpBinding{
+		{Keys: "↑/↓ · j/k", Action: "Select service; scroll focused details", Group: helpGroupNavigation},
+		{Keys: "PgUp/PgDn", Action: "Page list or focused details", Group: helpGroupNavigation},
+		{Keys: "Tab", Action: "Focus details; return from details or diagnostics", Group: helpGroupNavigation},
+		{Keys: "Esc", Action: "Return to list; cancel search or confirmation", Group: helpGroupNavigation},
+		{Keys: "/", Action: "Filter received services", Group: helpGroupObservation},
+		{Keys: "R", Action: "Refresh observations", Group: helpGroupObservation},
+		{Keys: "d", Action: "Toggle diagnostics; Esc/Tab returns to list", Group: helpGroupObservation},
+	}
 	if row := m.selected(); m.metadata.GetSource() == sourceDarwinLaunchd ||
 		(row != nil && row.native.GetManager() == managerLaunchd) {
-		return common + "Enter         Selected label and scope details\n" +
-			"launchd       Observation only; control not implemented"
+		return append(bindings, pane.HelpBinding{
+			Keys: "Enter", Action: "Observe selected label and scope (read-only)", Group: helpGroupObservation,
+		})
 	}
-	return common + "Enter         Inspect exact service\n" +
-		"s/x/r/l       Start/stop/restart/reload; granted actions only\n" +
-		"y / n or Esc  Submit once / cancel confirmation"
+	return append(bindings,
+		pane.HelpBinding{Keys: "Enter", Action: "Inspect exact service; keep list focus", Group: helpGroupObservation},
+		pane.HelpBinding{Keys: "s/x/r/l", Action: "Start/stop/restart/reload; granted actions only", Group: "Control"},
+		pane.HelpBinding{Keys: "y / n", Action: "Submit once / cancel confirmation", Group: "Control"},
+	)
 }
 
 func (m *Model) stamp() stamp {
@@ -297,8 +310,7 @@ func (m *Model) keyUpdate(key string) (bool, tea.Cmd) {
 		m.diagnostics = false
 		return true, m.search.Focus()
 	case "tab":
-		m.diagnostics = false
-		m.details = !m.details
+		m.details, m.diagnostics = !m.details && !m.diagnostics, false
 		m.detailOffset = 0
 		return true, nil
 	case "d":
@@ -307,8 +319,8 @@ func (m *Model) keyUpdate(key string) (bool, tea.Cmd) {
 		m.detailOffset = 0
 		return true, nil
 	case "enter":
-		m.details = true
-		m.diagnostics = false
+		m.details, m.diagnostics = false, false
+		m.detailOffset = 0
 		return true, m.beginInspect(v1.ServiceControlAction_SERVICE_CONTROL_ACTION_UNSPECIFIED)
 	case "s", "x", "r", "l":
 		m.diagnostics = false

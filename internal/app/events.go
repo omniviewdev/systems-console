@@ -7,7 +7,25 @@ import (
 	"github.com/omniviewdev/systems-console/internal/pane"
 )
 
+func (model *Model) helpMouse(message tea.Msg) {
+	wheel, ok := message.(tea.MouseWheelMsg)
+	if !ok {
+		return
+	}
+	if wheel.Button == tea.MouseWheelUp {
+		model.scrollHelp(-helpWheelRows)
+		return
+	}
+	if wheel.Button == tea.MouseWheelDown {
+		model.scrollHelp(helpWheelRows)
+	}
+}
+
 func (model *Model) mouse(message tea.Msg) tea.Cmd {
+	if model.screen == screenHelp {
+		model.helpMouse(message)
+		return nil
+	}
 	if model.width < minWidth || model.height < minHeight {
 		return nil
 	}
@@ -73,6 +91,12 @@ func (model *Model) trusted(message *trustedMsg) tea.Cmd {
 }
 
 func (model *Model) broadcast(message tea.Msg) tea.Cmd {
+	if model.screen == screenHelp {
+		switch message.(type) {
+		case tea.KeyMsg, tea.MouseMsg, tea.PasteMsg:
+			return nil
+		}
+	}
 	commands := make([]tea.Cmd, 0, len(model.panes)+1)
 	for destination := range model.panes {
 		if command := model.updatePane(pane.ID(destination), message); command != nil {

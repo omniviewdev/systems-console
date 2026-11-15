@@ -20,6 +20,9 @@ func (model *Model) View() tea.View {
 	}
 	if model.width < minWidth || model.height < minHeight {
 		view.Content = ui.Clip("Resize to 60×18", model.width)
+		if model.screen == screenHelp {
+			view.Content = model.renderHelp(view.Content, model.width, model.height)
+		}
 		return view
 	}
 	width, height := model.width-frameColumns, model.height-frameLines
@@ -39,7 +42,8 @@ func (model *Model) View() tea.View {
 func (model *Model) navigation(width int) string {
 	var out strings.Builder
 	for destination, text := range navigationLabels(width) {
-		if pane.ID(destination) == model.active && model.screen == screenPane {
+		if pane.ID(destination) == model.active &&
+			(model.screen == screenPane || model.screen == screenHelp && model.overlayOrigin == screenPane) {
 			out.WriteString(model.theme.Selected.Render(text))
 		} else {
 			out.WriteString(model.theme.Dim.Render(text))
@@ -49,7 +53,11 @@ func (model *Model) navigation(width int) string {
 }
 
 func (model *Model) body() string {
-	switch model.screen {
+	return model.bodyFor(model.screen)
+}
+
+func (model *Model) bodyFor(current screen) string {
+	switch current {
 	case screenPane:
 		if model.connection != nil {
 			return model.panes[model.active].View().Content
@@ -128,16 +136,6 @@ func (model *Model) trustView() string {
 			model.theme.Heading.Render("[y] Trust exact key    [n / Esc] Reject")
 	}
 	return model.dialog("Unknown SSH host key", text, model.width-frameColumns)
-}
-
-func (model *Model) helpView() string {
-	const localHelpHeight = 8
-	content := "1–9 Views     Ctrl+H Servers\nCtrl+K Palette     Ctrl+C / q Quit\n\n"
-	if helper, ok := model.panes[model.active].(interface{ Help() string }); ok && model.overlayOrigin == screenPane {
-		content += ui.SafeLines(helper.Help(), localHelpHeight) + "\n\n"
-	}
-	content += model.theme.Dim.Render("Esc to close")
-	return ui.Frame(model.theme, "Keyboard", content, model.width-frameColumns, model.height-frameLines)
 }
 
 func (model *Model) paletteView() string {

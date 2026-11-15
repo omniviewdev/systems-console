@@ -89,7 +89,7 @@ func (model *Model) formKey(message tea.KeyPressMsg) tea.Cmd {
 		model.form = nil
 		model.screen = screenHosts
 		return nil
-	case "tab", "down", keyEnter:
+	case "tab", keyDown, keyEnter:
 		if message.String() == keyEnter && model.field == formFieldCount-1 {
 			return model.saveForm()
 		}

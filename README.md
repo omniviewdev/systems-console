@@ -65,13 +65,13 @@ Make disables neighboring Go workspaces and automatic toolchain downloads. A col
 
 ## The workspace
 
-Three compact chrome rows leave room for the machine: target/status, view tabs, and a short footer. **`1`–`9`** changes views, **`Ctrl+H`** opens targets, **`Ctrl+K`** opens the palette, **`?`** shows context-aware help, and **`Ctrl+C`** exits. Focused search and confirmation input keeps its own keys.
+Three compact chrome rows leave room for the machine: target/status, view tabs, and a short footer. **`1`–`9`** changes views, **`Ctrl+H`** opens targets, **`Ctrl+K`** opens the palette, **`?`** opens a columned help modal, and **Esc** dismisses it. **`Ctrl+C`** exits. Help preserves the underlying view and pending search or confirmation.
 
 | View | At a glance |
 | --- | --- |
 | **Overview** | Real CPU/memory history, per-core bars, host facts, mounts, and disk counters. |
-| **Processes** | Lifetime-aware forest, contextual filter, selected-process inspector. |
-| **Files** | Granted locations, native-order pages, selected metadata, bounded text/hex preview. |
+| **Processes** | CPU/memory rankings or a lifetime-aware tree, with selected resource bars and real history. |
+| **Files** | Name-sorted directories, granted locations, selected metadata, and bounded text/hex preview. |
 | **Services** | Native service state; macOS launchd labels and scopes; separately granted Linux systemd actions. |
 | **Packages** | Offline Linux dpkg or macOS Homebrew formula/cask inventory with native versions and identity. |
 | **Network** | Interfaces, routes, neighbors, and sockets where available. |
@@ -79,7 +79,7 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 | **Capabilities** | Available providers, typed fields, and native limitations. |
 | **Diagnostics** | Broker health, retained diagnostic history, and informational trace access. |
 
-Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. `?` opens key help; explicit diagnostics hold longer provenance text. Partial, stale, denied, and gap states remain visible. The [usage guide](docs/usage.md) has exact per-pane controls.
+Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. In Processes, **`c`** ranks CPU, **`m`** ranks RSS, **`T`** toggles tree/global order, and **`p`** restores the PID tree. In Services, Enter inspects without taking list focus; Tab explicitly focuses details, and Esc returns. Partial, stale, denied, and gap states remain visible. The [usage guide](docs/usage.md) has exact controls and metric scales.
 
 On macOS, Services observes readable launchd jobs in reported `system` and `user/<uid>` scopes; **launchd control is not implemented**. Packages reads installed Homebrew metadata without running `brew` or Ruby. Neither provider implies complete host coverage. Package updates, repository catalogs, and vulnerability analysis are future planning, not current features. The recording above remains the Linux SSH demo.
 
@@ -117,7 +117,7 @@ Local mode launches the same broker as a child process. SSH deployment can use r
 **Read-only is the starting point.** Explicit `--local` grants Home and, when needed, an external working directory for bounded read-only browsing. SSH access and saved profiles do not infer roots or content access. Names/metadata, file contents, lifetime-qualified process actions, and exact-unit service actions remain separate permissions. No mode implicitly grants mutations, process control, service control, or active tracing. Grants never elevate privileges; actions still need native authorization and explicit UI confirmation.
 
 - **SSH trust stays strict.** Unknown keys need independently verified, explicit enrollment. Changed/revoked keys stop. Each jump is verified. The config reader supports a constrained subset—not full OpenSSH, command proxies, forwarding, or a shell fallback.
-- **Files stay bounded.** At most 128 names per page; four retained pages, 512 rows, and 1 MiB of directory-entry data. One preview range is at most 32 KiB, or a lower negotiated limit. Filters cover loaded names only. No link/reparse traversal, watch, edit, or external previewer.
+- **Files stay bounded.** Name order builds one immediate-directory SDK index before showing its first sorted page: at most 65,536 observations, 8 MiB of charged index storage, and a 10-second construction budget. A native call must still drain before cleanup finishes. **`S`** selects native streaming when an index is too large or unnecessary; limits never silently show a sorted prefix. The presentation window retains at most four pages, 512 rows, and 1 MiB of entry data, with up to 128 names per page. Preview ranges remain at most 32 KiB. No recursive scan, link/reparse traversal, watch, edit, or external previewer.
 - **Native limits stay honest.** Polling misses events between samples; directory EOF is not a snapshot; history is bounded and session-local. Rooted lookup is not an OS sandbox. Hard links, mounts, hostile native providers, access-time effects, macOS device-open races, and blocking native calls remain relevant. Cancellation does not undo a submitted action.
 - **Providers are specific.** Default package inventory is Linux dpkg or macOS Homebrew installed metadata; service mutation is Linux systemd/system scope only. Launchd scope is reported, never inferred as a GUI domain; an absent PID means unknown, not stopped. Windows console execution remains unverified, and Windows filesystem support is experimental and native-unverified.
 - **Integrity is not identity.** Unsigned manifests/checksums do not authenticate a publisher. Keep bundles, profiles, credentials, and known-host state under trusted control. Cleanup is best effort; no console latency, memory, or fleet-scale guarantee is claimed.
@@ -133,6 +133,7 @@ This is a private development integration, not a published stable release. The [
 - [Usage](docs/usage.md): keys, compact layouts, safe profiles, and separate grants.
 - [Packaging](docs/packaging.md): offline bundles, development commands, private access, unsigned integrity.
 - [Research](docs/research.md): original implementation, visual references, and licensing boundaries.
+- [Process monitor references](docs/research/process-monitor-ux.md): btop/ktop collection, resource scales, native permission limits, and visual design.
 - [Acceptance](docs/acceptance.md): observed proof and remaining platform limits.
 - Broker: [architecture](https://github.com/omniviewdev/systems-broker/blob/main/docs/architecture.md), [protocol](https://github.com/omniviewdev/systems-broker/blob/main/docs/protocol.md), [filesystem](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem.md), [service control](https://github.com/omniviewdev/systems-broker/blob/main/docs/service-control.md), [packages](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md), [security](https://github.com/omniviewdev/systems-broker/blob/main/docs/security.md).
 - Management expansion: [Broker/SDK/frontend ownership](https://github.com/omniviewdev/systems-broker/blob/main/docs/server-management-architecture.md), [native roadmap and plans](https://github.com/omniviewdev/systems-broker/blob/main/docs/management-roadmap.md), and [sourced administration catalogue](https://github.com/omniviewdev/systems-broker/blob/main/docs/research/README.md). Catalogue, transaction, watch, edit and advisory proposals are not enabled Console capabilities.

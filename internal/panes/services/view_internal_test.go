@@ -88,8 +88,8 @@ func TestDetailFocusUsesOnlyReceivedData(t *testing.T) {
 	model.rows.records[0].native.Description = description
 	selected := model.table.Selected()
 	_, command := model.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	if command != nil || !model.details || !model.CapturesInput() || len(sdk.inspections) != 0 {
-		t.Fatal("opening received details started inspection or failed to focus the drawer")
+	if command != nil || !model.details || model.CapturesInput() || len(sdk.inspections) != 0 {
+		t.Fatal("received detail focus started inspection or trapped global navigation")
 	}
 	content := strings.Join(model.detailLines(), "\n")
 	for word := range strings.FieldsSeq(descriptionPhrase) {

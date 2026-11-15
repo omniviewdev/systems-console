@@ -6,7 +6,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/ui"
+)
+
+const (
+	helpGroupBrowse    = "Browse"
+	helpGroupDirectory = "Directory"
+	helpGroupInspect   = "Inspect"
 )
 
 func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
@@ -32,13 +39,9 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 			return model.loadNext()
 		}
 	case "r":
-		if model.picker {
-			model.history, model.target = nil, nil
-			model.historyIndex = -1
-			return model.showRoots(true)
-		}
-		model.saveSelection()
-		return model.startDirectory("Restarting directory")
+		return model.restartBrowsing()
+	case "S":
+		return model.toggleOrder()
 	case "[", "alt+left":
 		return model.historyMove(-1)
 	case "]", "alt+right":
@@ -68,6 +71,26 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		return model.move(event)
 	}
 	return nil
+}
+
+func (model *Model) restartBrowsing() tea.Cmd {
+	if model.picker {
+		model.history, model.target = nil, nil
+		model.historyIndex = -1
+		return model.showRoots(true)
+	}
+	model.saveSelection()
+	return model.startDirectory("Restarting directory")
+}
+
+func (model *Model) toggleOrder() tea.Cmd {
+	model.saveSelection()
+	model.nativeOrder = !model.nativeOrder
+	if model.picker {
+		model.status = model.orderName() + " order · open a root to browse"
+		return nil
+	}
+	return model.startDirectory("Switching to " + model.orderName() + " order")
 }
 
 func (model *Model) filterKey(event tea.KeyPressMsg) tea.Cmd {
@@ -285,13 +308,29 @@ func (model *Model) resetTable(table *ui.Table) {
 }
 
 // Help describes local keys only; the app renders it in its on-demand overlay.
-func (*Model) Help() string {
-	return "↑↓ / j k · Select    PgUp/PgDn · Page\n" +
-		"Enter / → / l · Open directory or preview file\n" +
-		"← / h / Backspace · Parent    o · Roots\n" +
-		"[ / ] · History    r · Restart    n · Next page\n" +
-		"/ · Filter loaded names    Esc · Clear / return\n" +
-		"i · Item/root details\n" +
-		"x · Text/hex    < / > · Previous/next range\n" +
-		"Ctrl+↑↓ / Ctrl+PgUp/PgDn · Scroll preview"
+func (*Model) Help() []pane.HelpBinding {
+	return []pane.HelpBinding{
+		{Keys: "↑ ↓ / j k", Action: "Select entry", Group: helpGroupBrowse},
+		{Keys: "PgUp / PgDn", Action: "Page loaded names", Group: helpGroupBrowse},
+		{Keys: "Enter / → / l", Action: "Open directory or preview file", Group: helpGroupBrowse},
+		{Keys: "← / h / Backspace", Action: "Parent directory", Group: helpGroupBrowse},
+		{Keys: "o", Action: "Choose granted root", Group: helpGroupBrowse},
+		{Keys: "[ / ]", Action: "Back / forward history", Group: helpGroupBrowse},
+		{Keys: "S", Action: "Toggle global Name / streaming Native order", Group: helpGroupDirectory},
+		{Keys: "r", Action: "Restart directory", Group: helpGroupDirectory},
+		{Keys: "n", Action: "Load next page", Group: helpGroupDirectory},
+		{Keys: "/", Action: "Filter loaded names only", Group: helpGroupDirectory},
+		{Keys: "Esc", Action: "Clear filter / preview / return", Group: helpGroupDirectory},
+		{Keys: "i", Action: "Item or root details", Group: helpGroupInspect},
+		{Keys: "x", Action: "Toggle text / hex preview", Group: helpGroupInspect},
+		{Keys: "< / >", Action: "Previous / next content range", Group: helpGroupInspect},
+		{Keys: "Ctrl+↑ ↓ / Ctrl+PgUp PgDn", Action: "Scroll preview", Group: helpGroupInspect},
+	}
+}
+
+func (model *Model) orderName() string {
+	if model.nativeOrder {
+		return "Native"
+	}
+	return "Name"
 }

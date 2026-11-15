@@ -189,6 +189,8 @@ func rootLabel(root *v1.FilesystemRoot, index int) string {
 	}
 }
 
+const unknownValue = "unknown"
+
 func entryType(kind v1.FilesystemEntryType) string {
 	switch kind {
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE:
@@ -202,9 +204,9 @@ func entryType(kind v1.FilesystemEntryType) string {
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_OTHER:
 		return "special"
 	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_UNSPECIFIED:
-		return "unknown"
+		return unknownValue
 	default:
-		return "unknown"
+		return unknownValue
 	}
 }
 

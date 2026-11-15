@@ -179,8 +179,10 @@ func TestLaunchdScopesKeepNativeIdentityAndObservationOnly(t *testing.T) {
 		strings.Contains(content, "Requires") || strings.Contains(content, "systemd") {
 		t.Fatal("launchd view hid native identity or exposed systemd semantics")
 	}
-	if strings.Contains(model.Help(), "s/x/r/l") {
-		t.Fatal("launchd help advertised unimplemented service controls")
+	for _, binding := range model.Help() {
+		if strings.Contains(binding.Keys, "s/x/r/l") {
+			t.Fatal("launchd help advertised unimplemented service controls")
+		}
 	}
 	unknown := records[0].GetService()
 	unknown.Scope = ""

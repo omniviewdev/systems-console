@@ -1,7 +1,6 @@
 package processes
 
 import (
-	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -32,7 +31,7 @@ type processRows struct {
 func newProcessTable(columns int) *ui.Table {
 	pid := ui.Column{Title: padMetric("PID", pidColumnWidth), Width: pidColumnWidth}
 	name := ui.Column{Title: "PROCESS"}
-	cpu := ui.Column{Title: padMetric("CPU/core", cpuColumnWidth), Width: cpuColumnWidth}
+	cpu := ui.Column{Title: padMetric("CPU%", cpuColumnWidth), Width: cpuColumnWidth}
 	rss := ui.Column{Title: padMetric("RSS", rssColumnWidth), Width: rssColumnWidth}
 	switch columns {
 	case narrowColumns:
@@ -55,11 +54,14 @@ func (rows *processRows) Cells(index int, cells []string) {
 	row := &rows.items[index]
 	process := row.Record.GetProcess()
 	cells[0] = padMetric(strconv.FormatUint(uint64(process.GetRef().GetPid()), 10), pidColumnWidth)
-	marker := "  "
-	if row.HasChildren {
-		marker = "▾ "
-		if !rows.filtered && rows.collapsed[row.Key] {
-			marker = "▸ "
+	marker := ""
+	if !row.Flat {
+		marker = "  "
+		if row.HasChildren {
+			marker = "▾ "
+			if !rows.filtered && rows.collapsed[row.Key] {
+				marker = "▸ "
+			}
 		}
 	}
 	indent := strings.Repeat("  ", min(row.Depth, maxTreeIndent))
@@ -83,15 +85,12 @@ func padMetric(value string, width int) string {
 }
 
 func cpuText(process *v1.Process) string {
-	if process.CpuCores == nil {
+	value, known := processCPUCores(process)
+	if !known {
 		return "—"
 	}
-	// Percentage is per logical core; it is neither a subtree sum nor host-normalized CPU.
-	value := process.GetCpuCores() * percentPerCore
-	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
-		return "—"
-	}
-	return strconv.FormatFloat(value, 'f', 1, 64) + "%"
+	// One logical core is 100%; this is neither a subtree sum nor host-normalized CPU.
+	return strconv.FormatFloat(value*percentPerCore, 'f', 1, 64) + "%"
 }
 
 func optionalBytes(value uint64, present bool) string {

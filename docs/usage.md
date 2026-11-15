@@ -51,17 +51,17 @@ For source builds, run `make build brokers`, then use `./dist/systems-console`. 
 | `1`–`9` | Select Overview, Processes, Files, Services, Packages, Network, Identity, Capabilities, or Diagnostics. |
 | `Ctrl+H` | Open the target picker and close the active pane's work. The broker connection remains owned until switching or quitting. |
 | `Ctrl+K` | Open the view palette. Type a view name; use Up/Down or `Ctrl+P`/`Ctrl+N`, then Enter. Esc cancels. |
-| `?` | Open global and active-pane help. Esc returns. |
+| `?` | Open centered, columned global and active-pane help over the live application. Esc or `?` dismisses it. |
 | `Ctrl+C` | Quit, cancel owned work, and close the broker and SSH route. |
 | `q` | Quit when no pane or modal captures that key. |
 
-Focused searches, detail modes that capture input, forms, authentication prompts, and confirmations receive keys before global pane navigation. If a shortcut seems inactive, leave that mode with Esc first. `Ctrl+C` remains global. Typing `q` into a search does not quit.
+Focused searches, forms, authentication prompts, and confirmations keep their input ownership. Help suspends the current pane input without clearing it; Esc dismisses help before reaching that input. Help scrolls with arrows/Page Up/Page Down when needed. `Ctrl+C` remains global. Typing `q` into a search does not quit. Passive service inspection does not capture global view navigation.
 
 ### Shared table controls
 
 Where a pane uses a table, Up/Down or `k`/`j` moves selection. Page Up/Page Down or `Ctrl+U`/`Ctrl+D` moves a page. Home/End or `g`/`G` moves to the first/last loaded row. Mouse wheel moves selection when enabled. A search or detail mode can give those keys a different local meaning.
 
-Selection follows native resource identity, not a changing row number. Search filters loaded facts; it does not query unseen remote records. Ordinary selected inspectors stay compact. Services and Packages expose supporting source, coverage, identity, and limitation text through explicit `d` diagnostics; other domains use on-demand technical detail.
+Selection follows native resource identity, not a changing row number, including resource sorting and live process updates. Search filters loaded facts; it does not query unseen remote records. Ordinary inspectors stay compact. Processes, Services, and Packages expose technical source, coverage, identity, and limitation text through explicit `d` diagnostics.
 
 Compact status does not mean complete coverage:
 
@@ -103,20 +103,30 @@ CPU percentages need consecutive valid counters; load averages are not percentag
 
 The process view builds the whole committed caller-scoped forest, not just the current screen. Verified parent lifetime references form edges; missing or ambiguous parents remain roots. Cycles and incomplete identity are disclosed instead of inventing ancestry. A process's PID alone does not identify its lifetime.
 
-At 80 × 24, the default is one dense forest table; Enter opens a full-width inspector. At 120 × 40, the selected inspector sits beside the forest. Columns prioritize PID and process name, then state, CPU/core, and RSS; smaller widths drop lower-priority columns. Total is known only for complete committed caller-scoped enumeration; loaded and shown counts remain separate. Moving selection never requests sensitive enrichment.
+At 80 × 24, the default is one dense forest table; Enter opens a full-width resource inspector. Wider panes put the selected inspector beside the table and scale it with the available space. Columns prioritize PID and process name, then state, CPU%, and RSS; smaller widths drop lower-priority columns. Total is known only for complete committed caller-scoped enumeration; loaded and shown counts remain separate. Moving selection never requests sensitive enrichment.
 
 | Key | Action |
 | --- | --- |
 | `/` | Search name, PID, user ID, or state. Matches keep their verified ancestors visible and reveal matching collapsed paths. |
-| Enter | Request or reload explicit detail for the selected lifetime. |
-| Space | Fold/unfold a branch. |
-| `[` / `]` | Scroll selected detail. |
+| Enter | Request explicit detail for the selected lifetime; retain the compact visual inspector. |
+| `c` / `m` | Rank all matching processes by CPU / RSS, highest first. |
+| `N` | Rank names globally, ascending. |
+| `s` | Reverse the current ordering; unavailable metrics remain last. |
+| `T` | Toggle global ranking / tree with roots and siblings sorted by their own value. |
+| `p` | Restore the ascending PID tree. |
+| Space | Fold/unfold a branch in tree mode. |
+| `d` | Toggle technical diagnostics; Esc returns to the resource inspector. |
+| `[` / `]` | Scroll selected technical detail. |
 | `r` | Resynchronize from a new baseline. |
-| Esc | Clear an active filter first; otherwise close detail. |
+| Esc | Leave diagnostics first; otherwise clear an active filter or close detail. |
 | `t` | Request a TERM confirmation, if separately authorized. |
 | `K` | Request a KILL confirmation, if separately authorized. |
 
 Enter in search mode keeps the filter and stops typing; Esc clears it. The table formats visible rows, while collapse and selection track stable process identities.
+
+CPU% is **100 × logical cores used**: one fully used logical core is 100%, and multithreaded work may exceed 100%. Broker derives requested portable rates from consecutive native cumulative counters and monotonic native-read timestamps. The first sample, reset, missing counter, or discontinuity remains unknown. macOS restricts task metrics for protected or other-user processes; the console does not elevate privileges or turn denials into zero.
+
+RSS is native resident bytes, not macOS Activity Monitor's physical footprint and not a percentage of host memory. The inspector retains at most **60 numeric samples for the selected verified lifetime**, not process snapshots or a full-fleet history. Graphs show real observations only, with gaps for missing metrics. CPU axes expand above 100%; RSS scales against the selected observed peak. Sorting preserves selection identity; Home jumps to the highest-ranked row.
 
 Selected detail explicitly asks for executable, arguments, cgroup, and cumulative read/write bytes. It does not collect environment variables. The preview is bounded, and inaccessible fields remain unavailable. Arguments can contain secrets despite terminal escaping; inspect disposable or appropriate targets, and do not assume screenshots or recordings are safe to share. Working directory, descriptor lists, and memory maps are not supplied by this process schema.
 
@@ -133,7 +143,8 @@ At 80 × 24, the directory sits beside selected metadata or an explicitly opened
 | Enter / Right / `l` | Select a root, open a native directory, or explicitly preview a regular file. |
 | Left / `h` / Backspace / `u` | Go to the native parent; never escape a granted root. |
 | `o` | Return to the root picker. |
-| `n` | Load the next native-order page. |
+| `n` | Load the next page in the selected Name or Native order. |
+| `S` | Toggle global Name order / native streaming; restart this directory. |
 | `r` | Rediscover roots in the picker, or explicitly restart the directory at page one. |
 | `[` / `]`, Alt+Left / Alt+Right | Move through bounded target history. This reopens targets, not cached cursors. |
 | `/` | Filter **loaded names only**. Enter accepts; Esc restores the previous filter; `Ctrl+U` clears typing. |
@@ -146,7 +157,9 @@ At 80 × 24, the directory sits beside selected metadata or an explicitly opened
 
 Names remain lossless native components: POSIX bytes or Windows UTF-16LE. Escaped display text never becomes a lookup path. Links and Windows reparse points are shown but not traversed. Devices, sockets, FIFOs, and other special objects do not become file previews.
 
-The console requests up to **128 names per page** and retains at most **four pages, 512 rows, and 1 MiB** of directory-entry data. Lower negotiated limits still apply. Old pages are evicted; history stores up to 64 targets, not live iterators or file bytes. Use `r` to restart when an old page or continuation is no longer available. There is no hidden full-directory scan, global sort, recursive search, watch, edit, upload, download, or external preview tool.
+The default **Name** view uses the shared SDK to enumerate one immediate directory completely before returning its first globally ordered page. Known directories come first, followed by natural case-insensitive names (`file2` before `file10`); raw native bytes break ties. The index caps observations at **65,536**, conservatively charged storage at **8 MiB**, and construction at **10 seconds**. Native calls must drain before cancellation releases ownership. A limit or error discards the partial index and offers **`S` Native** mode; it never silently presents a sorted prefix. The index is a live observation, not an atomic snapshot or a recursive scan.
+
+Both modes present up to **128 names per page** and retain at most **four pages, 512 rows, and 1 MiB** of entry data in the visible window. The separate Name index exists only while its directory owner lives. Lower negotiated limits still apply. Old presentation pages are evicted; history stores up to 64 targets, not live iterators or file bytes. Use `r` to restart. There is no recursive search, watch, edit, upload, download, or external preview tool.
 
 Only the selection receives an explicit metadata request. A preview holds one range of at most **32 KiB**, or the broker's lower limit, and reports offset, returned byte count, and observed EOF. Before/after revision information is weak change evidence, not a content hash or immutable snapshot. Selection changes and pane close clear retained preview bytes.
 
@@ -165,15 +178,15 @@ Launchd's public API is deprecated and its dictionaries are unstable. Readable s
 | Key | Action |
 | --- | --- |
 | `/` | Filter received service observations, including reported launchd scope. Enter or Esc ends typing. |
-| Enter | Open received launchd details, or inspect the exact selected service and explicit action grants where supported. |
-| Tab | Focus/unfocus the detailed inspector without a remote read. |
+| Enter | Inspect the selected service without taking list focus; no action is submitted. |
+| Tab | Explicitly focus details; Tab or Esc returns directly to the list. |
 | `d` | Toggle separate diagnostics for coverage, source, limitations, manager generation, and full last-operation evidence; no remote read. |
 | `R`, `Ctrl+R`, F5 | Refresh observations. |
 | `s` / `x` | Request start / stop for supported, separately granted systemd units only. |
 | `r` / `l` | Request restart / unit reload for supported, separately granted systemd units only. **Lowercase `r` is not refresh.** |
 | Esc | Return to the list and invalidate inspection, or cancel confirmation. |
 
-Navigation keys select rows or scroll the focused inspector. Ordinary detail contains compact native facts. Launchd shows sampled state, PID, label, and reported scope, without inventing systemd dependencies or control grants. Supported control inspection adds verified state, load/PID, manager/scope, observed dependency counts, description, and granted actions. `d` reveals supporting diagnostics without granting new authority. A displayed main PID never authorizes process control.
+Arrows keep selecting units after Enter. Only explicitly focused detail uses navigation keys for scrolling; its exit cue stays visible while loading. Numeric view switching and global help remain available in passive inspection and diagnostics. Search and action confirmation still capture input. Ordinary detail contains compact native facts. Launchd shows sampled state, PID, label, and reported scope, without inventing systemd dependencies or control grants. Supported control inspection adds verified state, load/PID, manager/scope, dependency counts, description, and granted actions. `d` reveals supporting diagnostics without granting authority. A displayed main PID never authorizes process control.
 
 For supported systemd units, the action workflow is deliberate:
 

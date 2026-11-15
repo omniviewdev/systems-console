@@ -333,7 +333,7 @@ func TestLongConfirmationRequiresFullTargetReview(t *testing.T) {
 	}
 }
 
-func TestSearchAndDetailsCaptureBeforeNavigation(t *testing.T) {
+func TestSearchCapturesButDetailFocusAllowsGlobalNavigation(t *testing.T) {
 	t.Parallel()
 	model, _ := serviceModel(t)
 	model.Update(key("/"))
@@ -348,9 +348,9 @@ func TestSearchAndDetailsCaptureBeforeNavigation(t *testing.T) {
 	if model.CapturesInput() {
 		t.Fatal("Esc failed to release search focus")
 	}
-	model.details = true
-	if !model.CapturesInput() {
-		t.Fatal("focused details did not retain scroll/action keys")
+	model.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	if !model.details || model.CapturesInput() {
+		t.Fatal("focused details trapped global pane keys")
 	}
 	model.Update(key("esc"))
 	if model.details || model.CapturesInput() {

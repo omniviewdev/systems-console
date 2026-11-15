@@ -8,7 +8,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.0
 	github.com/charmbracelet/x/ansi v0.11.9
 	github.com/ebitengine/purego v0.11.3
-	github.com/omniviewdev/systems-broker v0.1.1-0.20261115042110-2e06c0903732
+	github.com/omniviewdev/systems-broker v0.1.1-0.20261115081035-2f23ca93e006
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12

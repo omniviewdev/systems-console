@@ -116,10 +116,11 @@ func (model *Model) metricLine(metric, label, value string, width int) string {
 }
 
 func (model *Model) cpuDashboard(host *v1.Host, cpu cpuSummary, width, height int) string {
+	meter := ui.NewResourceMeter(model.theme, ui.ResourceCPU)
 	lines := make([]string, 0, max(0, height))
 	lines = append(lines,
 		model.metricLine("CPU busy", "Busy", cpu.value, width),
-		ui.Gauge(model.theme, cpu.fraction, width),
+		meter.Render(cpu.fraction, width),
 		model.metricLine("Logical CPUs", "Logical CPUs", reportedNumber(uint64(host.GetLogicalCpus())), width))
 	if cpu.fraction < 0 && (cpu.aggregate != nil || cpu.cores > 0) {
 		lines = append(lines, model.theme.Dim.Render(ui.Clip("Δ needs 2 valid samples", width)))
@@ -194,6 +195,7 @@ func (model *Model) cpuCoreCells(host *v1.Host, capacity, width int) []string {
 }
 
 func (model *Model) cpuCoreCell(cpu *v1.CPU, width int) string {
+	meter := ui.NewResourceMeter(model.theme, ui.ResourceCPU)
 	coreValue := "?"
 	coreFraction := unknownGaugeFraction
 	if rate, exists := model.cpuRates[cpu.GetIndex()]; exists {
@@ -202,11 +204,12 @@ func (model *Model) cpuCoreCell(cpu *v1.CPU, width int) string {
 	}
 	label := "#" + number(uint64(cpu.GetIndex()))
 	text := fitArea(label, cpuCellLabelWidth, 1) +
-		ui.Gauge(model.theme, coreFraction, max(0, width-cpuCellReservedWidth)) + " " + coreValue
+		meter.Render(coreFraction, max(0, width-cpuCellReservedWidth)) + " " + coreValue
 	return fitArea(text, width, 1)
 }
 
 func (model *Model) memoryDashboard(host *v1.Host, width, height int) string {
+	meter := ui.NewResourceMeter(model.theme, ui.ResourceMemory)
 	usage := nativeUsage(host.GetMemoryTotalBytes(), host.GetMemoryAvailableBytes())
 	usedValue := unknownText
 	if usage.valid {
@@ -218,7 +221,7 @@ func (model *Model) memoryDashboard(host *v1.Host, width, height int) string {
 	}
 	lines := []string{
 		model.metricLine("Memory used", "Used", usedValue, width),
-		ui.Gauge(model.theme, usage.fraction, width),
+		meter.Render(usage.fraction, width),
 		model.metricLine("Memory total", "Total", reportedBytes(host.GetMemoryTotalBytes()), width),
 		model.metricLine("Memory available", "Available", reportedBytes(host.GetMemoryAvailableBytes()), width),
 		model.metricLine(swapMetric, "Swap", swapSummary(host), width),

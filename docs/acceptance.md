@@ -5,7 +5,7 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 ## Source and toolchain
 
 - Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
-- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115042110-2e06c0903732`; earlier evidence below names its own preceding broker checkpoint.
+- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115081035-2f23ca93e006`; earlier evidence below names its own preceding broker checkpoint.
 - Console core milestone: `ea64f5b`; runtime acceptance fixes follow that checkpoint.
 - No production module replacements or neighboring workspace. The temporary pre-push integration workspace was removed after standalone checks passed.
 - Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
@@ -61,7 +61,7 @@ The recorder must wait for real committed states, preserve failures rather than 
 
 ## Boundaries that remain deliberate
 
-Filesystem browsing is read-only, native-order and paginated. Previews require separate content permission and retain at most one bounded range. Directory watches, file edits, arbitrary commands and package transactions are not hidden features. Package inventory uses native Linux dpkg or Darwin Homebrew metadata; service mutation targets Linux systemd system scope only. Trace-access capability information does not enable privileged tracing. Windows filesystem behavior remains explicitly experimental and unverified, separate from older broker telemetry acceptance.
+Filesystem browsing is read-only and paginated: bounded global Name order is the default, while explicit Native mode preserves streaming order. Previews require separate content permission and retain at most one bounded range. Directory watches, file edits, arbitrary commands and package transactions are not hidden features. Package inventory uses native Linux dpkg or Darwin Homebrew metadata; service mutation targets Linux systemd system scope only. Trace-access capability information does not enable privileged tracing. Windows filesystem behavior remains explicitly experimental and unverified, separate from older broker telemetry acceptance.
 
 ## Application-first UI revision
 

@@ -11,7 +11,7 @@ import (
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
-// Model owns one active native directory and one selected-file preview.
+// Model owns one active directory view and one selected-file preview.
 // SDK commands capture immutable inputs; Update alone changes presentation state.
 type Model struct {
 	api           filesystemAPI
@@ -52,6 +52,8 @@ type Model struct {
 	historyIndex  int
 	pageNumber    uint64
 	observed      uint64
+	indexTotal    int
+	indexBytes    int
 	previewLine   int
 	pageLimit     uint32
 	readBound     uint32
@@ -67,6 +69,7 @@ type Model struct {
 	previewHex    bool
 	previewMode   bool
 	showDetails   bool
+	nativeOrder   bool
 }
 
 // New creates an unbound pane. Root owns the theme pointer and terminal frame.

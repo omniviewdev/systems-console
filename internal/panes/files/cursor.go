@@ -8,11 +8,18 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/client"
 )
 
+type directoryLifetime interface {
+	Abandon()
+	Close(context.Context) error
+}
+
 // cursorOwner adapts SDK directory ownership to Tea commands and the pane gate.
 // Only the SDK retains tokens or coordinates abandonment and cleanup.
 type cursorOwner struct {
 	sessionCtx context.Context
-	directory  *client.FilesystemDirectory
+	directory  directoryLifetime
+	native     *client.FilesystemDirectory
+	sorted     *client.FilesystemSortedDirectory
 	work       *rpcGate
 }
 
@@ -23,7 +30,17 @@ func newCursorOwner(
 	if err != nil {
 		return nil, err
 	}
-	return &cursorOwner{sessionCtx: sessionCtx, directory: directory, work: work}, nil
+	return &cursorOwner{sessionCtx: sessionCtx, directory: directory, native: directory, work: work}, nil
+}
+
+func newNameCursorOwner(
+	sessionCtx context.Context, api client.FilesystemDirectoryClient, request *v1.FilesystemListRequest, work *rpcGate,
+) (*cursorOwner, error) {
+	directory, err := client.NewFilesystemSortedDirectory(sessionCtx, api, request, client.FilesystemSortBounds{})
+	if err != nil {
+		return nil, err
+	}
+	return &cursorOwner{sessionCtx: sessionCtx, directory: directory, sorted: directory, work: work}, nil
 }
 
 func (owner *cursorOwner) fetch(ctx context.Context) (pageData, error) {
@@ -33,7 +50,16 @@ func (owner *cursorOwner) fetch(ctx context.Context) (pageData, error) {
 	defer owner.work.release()
 	// Next owns any disposal caused by abandonment while this permit is held.
 	// The SDK calls the API directly, so cleanup never reacquires the pane gate.
-	result, err := owner.directory.Next(ctx)
+	if owner.sorted != nil {
+		result, err := owner.sorted.Next(ctx)
+		if err != nil {
+			return pageData{}, err
+		}
+		return pageData{
+			entries: result.Entries, total: result.Total, indexBytes: result.IndexBytes, eof: result.EndOfIndex,
+		}, nil
+	}
+	result, err := owner.native.Next(ctx)
 	if err != nil {
 		return pageData{}, err
 	}

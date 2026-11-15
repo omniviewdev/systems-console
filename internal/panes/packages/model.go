@@ -132,17 +132,28 @@ func (model *Model) Close() tea.Cmd {
 // CapturesInput keeps local search and detail navigation ahead of root shortcuts.
 func (model *Model) CapturesInput() bool { return model.searching || model.details }
 
+const (
+	helpGroupBrowse  = "Browse"
+	helpGroupDetails = "Details"
+	helpGroupFilter  = "Filter"
+)
+
 // Help supplies the root's on-demand key overlay.
-func (model *Model) Help() string {
-	return strings.Join([]string{
-		"↑/↓, j/k  Select package · PgUp/PgDn  Page",
-		"/  Filter · Enter  Inspect selected metadata",
-		"r  Refresh native inventory · d  Diagnostics",
-		"Esc  Close details / clear filter",
-		"Details: ↑/↓ scroll · Home/End first/last",
-		"Native installed metadata only · read-only",
-		"Coverage depends on host provider · d for limits",
-	}, "\n")
+func (model *Model) Help() []pane.HelpBinding {
+	return []pane.HelpBinding{
+		{Keys: "↑/↓ · j/k", Action: "Select package", Group: helpGroupBrowse},
+		{Keys: "PgUp/PgDn", Action: "Page packages", Group: helpGroupBrowse},
+		{Keys: "/", Action: "Filter loaded packages", Group: helpGroupBrowse},
+		{Keys: "Enter", Action: "Inspect selected metadata", Group: helpGroupBrowse},
+		{Keys: "r", Action: "Refresh native inventory", Group: helpGroupBrowse},
+		{Keys: "d", Action: "Toggle diagnostics and provider limits", Group: helpGroupBrowse},
+		{Keys: "Esc", Action: "Clear filter", Group: helpGroupBrowse},
+		{Keys: "↑/↓ · j/k · PgUp/PgDn", Action: "Scroll or page details", Group: helpGroupDetails},
+		{Keys: "Home/End · g/G", Action: "First or last detail line", Group: helpGroupDetails},
+		{Keys: "Enter · Esc · q", Action: "Close details", Group: helpGroupDetails},
+		{Keys: "Enter / Esc", Action: "Apply / cancel filter", Group: helpGroupFilter},
+		{Keys: "Ctrl+U", Action: "Clear filter text", Group: helpGroupFilter},
+	}
 }
 
 func (model *Model) refresh() tea.Cmd {

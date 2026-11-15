@@ -64,8 +64,14 @@ func (model *Model) directoryView() string {
 		switch {
 		case model.loading:
 			content = "Loading directory…"
+			if !model.nativeOrder {
+				content = "Indexing directory names… · S for Native"
+			}
 		case model.restart:
 			content = "Directory unavailable"
+			if !model.nativeOrder {
+				content = "Name index unavailable · S for Native"
+			}
 		case model.filter != "":
 			content = "No loaded matches"
 		case model.target == nil:
@@ -143,6 +149,9 @@ func (model *Model) footerLine() string {
 }
 
 func (model *Model) coverage() string {
+	if model.loading && !model.nativeOrder && model.pageNumber == 0 {
+		return "Name · indexing · S Native"
+	}
 	count := strconv.Itoa(model.rows.loaded) + " loaded"
 	if model.filter != "" {
 		count = fmt.Sprintf("%d/%d loaded", model.rows.Len(), model.rows.loaded)
@@ -157,7 +166,10 @@ func (model *Model) coverage() string {
 	if model.restart {
 		state = "STALE"
 	}
-	return count + " · " + state
+	if !model.nativeOrder {
+		count += " / " + strconv.Itoa(model.indexTotal) + " indexed"
+	}
+	return model.orderName() + " · " + count + " · " + state
 }
 
 func (model *Model) rootDetails(layout paneLayout) string {
@@ -216,6 +228,14 @@ func (model *Model) inspectionLines(lines []string) []string {
 		)
 	}
 	lines = append(lines, fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed))
+	if !model.nativeOrder {
+		charged := unknownValue
+		if indexBytes := model.indexBytes; indexBytes >= 0 {
+			charged = ui.Bytes(uint64(indexBytes))
+		}
+		lines = append(lines, fmt.Sprintf("Name index  %d observations · %s charged",
+			model.indexTotal, charged))
+	}
 	if model.preview != nil {
 		lines = append(lines, previewEvidence(model.preview))
 	}

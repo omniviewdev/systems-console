@@ -46,13 +46,16 @@ func (model *Model) input(message tea.Msg) tea.Cmd {
 		if model.searching {
 			return model.searchKey(event)
 		}
+		if model.diagnostics && model.diagnosticKey(event.String()) {
+			return nil
+		}
 		return model.processKey(event)
 	case tea.PasteMsg:
 		if model.CapturesInput() {
 			return model.updateInput(event)
 		}
 	case tea.MouseWheelMsg:
-		if !model.CapturesInput() {
+		if !model.CapturesInput() && !model.diagnostics {
 			previous := model.table.Selected()
 			model.table.Update(event, &model.rows)
 			model.selectionChanged(previous)
@@ -75,6 +78,22 @@ func (model *Model) processKey(message tea.KeyPressMsg) tea.Cmd {
 		model.toggleCollapse()
 	case "r":
 		return model.refresh()
+	case "c":
+		model.sortProcesses(SortCPU, true, true)
+	case "m":
+		model.sortProcesses(SortMemory, true, true)
+	case "p":
+		model.sortProcesses(SortPID, false, false)
+	case "N":
+		model.sortProcesses(SortName, false, true)
+	case "s":
+		model.sortProcesses(model.order.Metric, !model.order.Descending, model.order.Flat)
+	case "T":
+		model.sortProcesses(model.order.Metric, model.order.Descending, !model.order.Flat)
+	case "d":
+		model.diagnostics = !model.diagnostics
+		model.detailOffset = 0
+		model.layout()
 	case keyEscape:
 		model.escape()
 	case "[":
@@ -125,7 +144,7 @@ func (model *Model) updateInput(message tea.Msg) tea.Cmd {
 
 func (model *Model) toggleCollapse() {
 	row := model.selectedRow()
-	if row == nil || !row.HasChildren {
+	if model.order.Flat || row == nil || !row.HasChildren {
 		return
 	}
 	key := row.Key
@@ -141,6 +160,12 @@ func (model *Model) toggleCollapse() {
 }
 
 func (model *Model) escape() {
+	if model.diagnostics {
+		model.diagnostics = false
+		model.detailOffset = 0
+		model.layout()
+		return
+	}
 	if model.search.Value() != "" {
 		model.clearSearch()
 		return

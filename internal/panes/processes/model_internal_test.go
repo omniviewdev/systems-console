@@ -113,6 +113,7 @@ func TestOptionalProcessMetricsDistinguishUnknownAndMeasuredZero(t *testing.T) {
 			}
 			model.detailLines = detailPreview(process, nil)
 			model.detailsOpen = true
+			model.diagnostics = true
 			model.Resize(120, 30)
 			content := strings.Join(model.detailView(), "\n")
 			if !strings.Contains(content, "Cumulative I/O: read="+test.wantRead+" write="+test.wantWrite) ||
@@ -192,6 +193,7 @@ func TestInspectorScrollStopsAtVisibleBoundary(t *testing.T) {
 	t.Parallel()
 	model := processPaneFixture(1)
 	model.detailsOpen = true
+	model.diagnostics = true
 	model.detailLines = []string{"Executable: " + strings.Repeat("long/path/", 100)}
 	model.Resize(80, 21)
 	for range 1000 {

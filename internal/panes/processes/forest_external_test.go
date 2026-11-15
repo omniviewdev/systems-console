@@ -28,7 +28,7 @@ func TestForestQualifiesZeroStartTokensAndMatchesParentsExactly(t *testing.T) {
 	parent := processRecord("zero-parent", 1, 0, nil)
 	child := processRecord("zero-child", 2, 0, parent.GetProcess().GetRef())
 	wrongLifetime := processRecord("different-parent-lifetime", 3, 0, processReference(1, 1))
-	rows := processes.BuildForest([]*v1.Record{wrongLifetime, child, parent}).Rows("", nil)
+	rows := processes.BuildForest([]*v1.Record{wrongLifetime, child, parent}).Rows("", nil, processes.SortOrder{})
 	assertRowOrder(t, rows, "zero-parent", "zero-child", "different-parent-lifetime")
 	if !rows[0].Qualified || !rows[1].Qualified || rows[1].Orphan ||
 		rows[1].ParentKey != rows[0].Key || rows[1].Depth != 1 {
@@ -38,7 +38,7 @@ func TestForestQualifiesZeroStartTokensAndMatchesParentsExactly(t *testing.T) {
 		t.Fatal("nonzero parent token incorrectly matched the zero-start lifetime")
 	}
 	reused := processRecord("zero-parent", 1, 1, nil)
-	replacement := processes.BuildForest([]*v1.Record{child, reused}).Rows("", nil)
+	replacement := processes.BuildForest([]*v1.Record{child, reused}).Rows("", nil, processes.SortOrder{})
 	assertRowOrder(t, replacement, "zero-parent", "zero-child")
 	if replacement[0].Key == rows[0].Key || replacement[1].Key != rows[1].Key ||
 		!replacement[1].Orphan || replacement[1].ParentKey != "" {
@@ -53,7 +53,8 @@ func TestForestDoesNotGuessParentFromPID(t *testing.T) {
 	unknownChild := processRecord("unverified-child", 30, 400, nil)
 	unknownChild.GetProcess().ParentPid = 10
 	verified := processRecord("verified-child", 40, 500, parent.GetProcess().GetRef())
-	rows := processes.BuildForest([]*v1.Record{unknownChild, oldChild, verified, parent}).Rows("", nil)
+	rows := processes.BuildForest([]*v1.Record{unknownChild, oldChild, verified, parent}).
+		Rows("", nil, processes.SortOrder{})
 	assertRowOrder(t, rows, "replacement", "verified-child", "old-child", "unverified-child")
 	if rows[1].Depth != 1 || rows[1].ParentKey != rows[0].Key || rows[1].Orphan {
 		t.Fatal("verified lifetime edge was not preserved")
@@ -80,7 +81,7 @@ func TestForestCutsCyclesDeterministicallyAndKeepsEveryProcess(t *testing.T) {
 	var expected []processes.TreeRow
 	for _, input := range inputs {
 		forest := processes.BuildForest(input)
-		rows := forest.Rows("", nil)
+		rows := forest.Rows("", nil, processes.SortOrder{})
 		assertRowOrder(t, rows, "first", "second", "third", "self", "orphan")
 		if forest.Len() != len(input) || rows[0].Depth != 0 || rows[1].Depth != 1 || rows[2].Depth != 2 {
 			t.Fatal("cycle cut lost a process or chose a non-deterministic root")
@@ -107,16 +108,16 @@ func TestForestContextSearchRevealsAncestryWithoutChangingCollapse(t *testing.T)
 	leaf := processRecord("needle", 3, 300, branch.GetProcess().GetRef())
 	other := processRecord("other", 4, 400, root.GetProcess().GetRef())
 	forest := processes.BuildForest([]*v1.Record{leaf, other, root, branch})
-	all := forest.Rows("", nil)
+	all := forest.Rows("", nil, processes.SortOrder{})
 	collapsed := map[string]bool{all[0].Key: true, all[1].Key: true}
-	assertRowOrder(t, forest.Rows("", collapsed), "root")
-	filtered := forest.Rows("NeEdLe", collapsed)
+	assertRowOrder(t, forest.Rows("", collapsed, processes.SortOrder{}), "root")
+	filtered := forest.Rows("NeEdLe", collapsed, processes.SortOrder{})
 	assertRowOrder(t, filtered, "root", "branch", "needle")
 	if !filtered[0].Context || !filtered[1].Context || filtered[2].Context || filtered[2].Depth != 2 {
 		t.Fatal("search dropped ancestry or marked a match as context")
 	}
-	assertRowOrder(t, forest.Rows("", collapsed), "root")
-	if rows := forest.Rows("not-present", collapsed); len(rows) != 0 {
+	assertRowOrder(t, forest.Rows("", collapsed, processes.SortOrder{}), "root")
+	if rows := forest.Rows("not-present", collapsed, processes.SortOrder{}); len(rows) != 0 {
 		t.Fatal("unrelated roots survived a nonmatching contextual search")
 	}
 }
@@ -125,11 +126,11 @@ func TestCollapseDoesNotTransferWhenRecordIDAndPIDAreReused(t *testing.T) {
 	t.Parallel()
 	old := processRecord("slot", 7, 100, nil)
 	oldChild := processRecord("old-child", 8, 200, old.GetProcess().GetRef())
-	oldRows := processes.BuildForest([]*v1.Record{old, oldChild}).Rows("", nil)
+	oldRows := processes.BuildForest([]*v1.Record{old, oldChild}).Rows("", nil, processes.SortOrder{})
 	collapsed := map[string]bool{oldRows[0].Key: true}
 	fresh := processRecord("slot", 7, 900, nil)
 	freshChild := processRecord("fresh-child", 9, 1000, fresh.GetProcess().GetRef())
-	newRows := processes.BuildForest([]*v1.Record{freshChild, fresh}).Rows("", collapsed)
+	newRows := processes.BuildForest([]*v1.Record{freshChild, fresh}).Rows("", collapsed, processes.SortOrder{})
 	assertRowOrder(t, newRows, "slot", "fresh-child")
 	if oldRows[0].Key == newRows[0].Key || newRows[1].ParentKey != newRows[0].Key {
 		t.Fatal("collapse or parent identity followed a reused PID/record ID into a different lifetime")
@@ -146,13 +147,13 @@ func TestCommittedViewDeletionDoesNotReparentSurvivorToReusedPID(t *testing.T) {
 	applyBatch(t, &view, v1.EventKind_SNAPSHOT, 1, child, parent)
 	applyBatch(t, &view, v1.EventKind_SNAPSHOT_END, 1)
 	records, _, _, _ := view.Snapshot()
-	before := processes.BuildForest(records).Rows("", nil)
+	before := processes.BuildForest(records).Rows("", nil, processes.SortOrder{})
 	childKey := before[1].Key
 	applyBatch(t, &view, v1.EventKind_DELETE, 2, &v1.Record{Id: parent.GetId()})
 	fresh := processRecord("parent-new", 10, 900, nil)
 	applyBatch(t, &view, v1.EventKind_CREATE, 3, fresh)
 	records, _, _, _ = view.Snapshot()
-	after := processes.BuildForest(records).Rows("", nil)
+	after := processes.BuildForest(records).Rows("", nil, processes.SortOrder{})
 	assertRowOrder(t, after, "parent-new", "survivor")
 	if after[1].Key != childKey || !after[1].Orphan || after[1].ParentKey != "" || after[1].Depth != 0 {
 		t.Fatal("committed deletion transferred a child to a different parent lifetime")
@@ -174,8 +175,8 @@ func TestForestDeepSearchUsesFiniteVerifiedAncestry(t *testing.T) {
 		records = append(records, record)
 	}
 	forest := processes.BuildForest(records)
-	root := forest.Rows("", nil)[0]
-	rows := forest.Rows("node-4095", map[string]bool{root.Key: true})
+	root := forest.Rows("", nil, processes.SortOrder{})[0]
+	rows := forest.Rows("node-4095", map[string]bool{root.Key: true}, processes.SortOrder{})
 	if len(rows) != count || rows[count-1].Depth != count-1 || !rows[0].Context || rows[count-1].Context {
 		t.Fatal("deep contextual search lost verified ancestors or failed to reveal a collapsed match")
 	}

@@ -72,6 +72,7 @@ func (model *Model) startDirectory(status string) tea.Cmd {
 	model.filter, model.filterBefore = "", ""
 	model.editingFilter = false
 	model.pageNumber, model.observed = 0, 0
+	model.indexTotal, model.indexBytes = 0, 0
 	model.loading, model.eof, model.restart = false, false, false
 	model.restore = anchor{}
 	if model.historyIndex >= 0 && model.historyIndex < len(model.history) {
@@ -81,7 +82,11 @@ func (model *Model) startDirectory(status string) tea.Cmd {
 	model.beginView()
 	model.resetTable(fileTable())
 	request := &v1.FilesystemListRequest{Target: model.target.wire(), Limit: model.pageLimit}
-	owner, err := newCursorOwner(model.sessionCtx, model.api, request, model.work)
+	constructor := newNameCursorOwner
+	if model.nativeOrder {
+		constructor = newCursorOwner
+	}
+	owner, err := constructor(model.sessionCtx, model.api, request, model.work)
 	if err != nil {
 		model.restart = true
 		model.status = describeError(err)
@@ -120,6 +125,9 @@ func (model *Model) acceptPage(message *pageMsg) tea.Cmd {
 	if message.err != nil {
 		model.restart = true
 		model.status = describeError(message.err)
+		if !model.nativeOrder {
+			model.status = "S Native · " + model.status
+		}
 		return message.owner.shutdown(message.epoch.session)
 	}
 	model.pageNumber++
@@ -130,6 +138,7 @@ func (model *Model) acceptPage(message *pageMsg) tea.Cmd {
 	}
 	model.observed += uint64(len(message.page.entries))
 	model.eof = message.page.eof
+	model.indexTotal, model.indexBytes = message.page.total, message.page.indexBytes
 	model.table.Sync(&model.rows)
 	model.restoreSelection()
 	model.status = ""

@@ -90,6 +90,7 @@ type Model struct {
 	height        int
 	field         int
 	paletteIndex  int
+	helpOffset    int
 	active        pane.ID
 	screen        screen
 	overlayOrigin screen
@@ -210,6 +211,10 @@ func (model *Model) resize(width, height int) {
 	model.resizeInput()
 	for index := range model.form {
 		model.form[index].SetWidth(max(1, model.width-formSidePadding))
+	}
+	if model.screen == screenHelp {
+		area := model.helpArea()
+		model.helpOffset = model.layoutHelp(area.width, area.height).offset
 	}
 }
 

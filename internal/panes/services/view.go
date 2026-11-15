@@ -96,6 +96,9 @@ func (m *Model) listView() string {
 		title = "Launchd labels"
 	}
 	title += " · " + strconv.Itoa(m.table.Index()+1) + "/" + strconv.Itoa(m.rows.Len())
+	if !m.details {
+		title += " · list focus"
+	}
 	list := ui.Frame(m.theme, title, content, layout.listWidth, layout.listHeight)
 	inspector := m.inspectorView(layout.inspectorWidth, layout.inspectorHeight)
 	var body string
@@ -216,7 +219,7 @@ func (m *Model) inspectorView(width, height int) string {
 	available := max(0, innerHeight-len(actions))
 	var lines []string
 	if m.details {
-		title = "Details · " + title
+		title = "Details focus · " + title
 		all := m.detailLines()
 		offset := min(m.detailOffset, max(0, len(all)-available))
 		lines = all[offset:min(len(all), offset+available)]
@@ -273,17 +276,22 @@ func (m *Model) inspectorSummary() []string {
 }
 
 func (m *Model) inspectorActions(width int) []string {
+	navigation := "↑/↓ select · Tab details"
+	if m.details {
+		navigation = "↑/↓ scroll · Esc/Tab list"
+	}
+	lines := appendWordLines(nil, navigation, width, maxActionLines)
 	if m.executing {
-		return appendWordLines(nil, "Pending · outcome unknown", width, maxActionLines)
+		return appendWordLines(lines, "Pending · outcome unknown", width, maxActionLines)
 	}
 	if m.inspectPending {
-		return []string{"Inspecting…"}
+		return appendWordLines(lines, "Inspecting…", width, maxActionLines)
 	}
 	if !m.active {
-		return []string{"Offline"}
+		return appendWordLines(lines, "Offline", width, maxActionLines)
 	}
 	if row := m.selected(); row != nil && row.native.GetManager() == managerLaunchd {
-		lines := appendWordLines(nil, "↵ Details · observation only", width, maxActionLines)
+		lines = appendWordLines(lines, "↵ Observe · read-only", width, maxActionLines)
 		return appendWordLines(lines, "launchd control not implemented", width, maxActionLines)
 	}
 	var actions strings.Builder
@@ -307,7 +315,7 @@ func (m *Model) inspectorActions(width int) []string {
 			}
 		}
 	}
-	return appendWordLines(nil, actions.String(), width, maxActionLines)
+	return appendWordLines(lines, actions.String(), width, maxActionLines)
 }
 
 func (m *Model) detailHeight() int {
@@ -411,7 +419,13 @@ func (m *Model) diagnosticView() string {
 	height := m.detailHeight()
 	offset := min(m.detailOffset, max(0, len(lines)-height))
 	end := min(len(lines), offset+height)
-	title := "Diagnostics · " + strconv.Itoa(offset+1) + "–" + strconv.Itoa(end) + "/" + strconv.Itoa(len(lines))
+	title := "Diagnostics focus · Esc/Tab list · " + strconv.Itoa(
+		offset+1,
+	) + "–" + strconv.Itoa(
+		end,
+	) + "/" + strconv.Itoa(
+		len(lines),
+	)
 	frame := ui.Frame(m.theme, title, strings.Join(lines[offset:end], "\n"), m.width, m.height-toolbarLines)
 	return lipgloss.JoinVertical(lipgloss.Left, m.toolbar(), frame)
 }

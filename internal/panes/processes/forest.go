@@ -12,11 +12,13 @@ import (
 
 // TreeRow is a read-only process projection. Record belongs to the forest's input snapshot.
 // Depth describes verified parent edges, never a relationship inferred from a PID.
+// Flat rows omit parent edges, indentation, ancestor context, and fold affordances.
 type TreeRow struct {
 	Record      *v1.Record
 	Key         string
 	ParentKey   string
 	Depth       int
+	Flat        bool
 	HasChildren bool
 	Orphan      bool
 	Cycle       bool
@@ -30,6 +32,7 @@ type forestNode struct {
 	refKey   string
 	search   string
 	children []int
+	sortKey  processSortKey
 	parent   int
 	orphan   bool
 	cycle    bool
@@ -51,6 +54,7 @@ type Forest struct {
 	byKey       map[string]int
 	nodes       []forestNode
 	order       []treePosition
+	roots       []int
 	ignored     int
 	orphans     int
 	cycles      int
@@ -83,15 +87,19 @@ func BuildForest(records []*v1.Record) *Forest {
 // Len returns all process lifetimes, including collapsed and filtered processes.
 func (forest *Forest) Len() int { return len(forest.nodes) }
 
-// Rows returns an unformatted preorder projection. Search keeps every matching
-// process's verified ancestry and temporarily reveals collapsed matching paths.
+// Rows returns an unformatted projection in the requested order. Tree search
+// keeps verified ancestry and temporarily reveals collapsed matching paths.
+// Flat search includes matches only and ignores collapse state.
 // Collapse keys qualify both the broker record ID and the full process lifetime.
-func (forest *Forest) Rows(query string, collapsed map[string]bool) []TreeRow {
+func (forest *Forest) Rows(query string, collapsed map[string]bool, order SortOrder) []TreeRow {
 	query = strings.ToLower(strings.TrimSpace(query))
+	if order.Flat {
+		return forest.flatRows(query, order)
+	}
 	matches := forest.matches(query)
 	rows := make([]TreeRow, 0, len(forest.nodes))
 	hiddenBelow := -1
-	for _, position := range forest.order {
+	for _, position := range forest.treeOrder(order) {
 		node := &forest.nodes[position.index]
 		if query != "" && !matches.included[position.index] {
 			continue
@@ -155,7 +163,7 @@ func (forest *Forest) indexRecords(records []*v1.Record) map[string]int {
 		refKey := referenceKey(process.GetRef())
 		key := refKey + "/record:" + strconv.Itoa(len(record.GetId())) + ":" + record.GetId()
 		forest.nodes[index] = forestNode{
-			record: record, key: key, refKey: refKey, parent: -1,
+			record: record, key: key, refKey: refKey, parent: -1, sortKey: newProcessSortKey(process),
 			search: strings.ToLower(process.GetName() + "\x00" + process.GetUserId() + "\x00" +
 				process.GetState() + "\x00" + strconv.FormatUint(uint64(process.GetRef().GetPid()), 10)),
 		}
@@ -235,6 +243,7 @@ func (forest *Forest) buildOrder() {
 			forest.nodes[parent].children = append(forest.nodes[parent].children, index)
 		}
 	}
+	forest.roots = roots
 	stack := make([]treePosition, 0, len(roots))
 	for _, root := range slices.Backward(roots) {
 		stack = append(stack, treePosition{index: root})

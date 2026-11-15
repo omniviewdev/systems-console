@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 
+	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
@@ -225,15 +226,27 @@ func (model *Model) enumeratedView() bool {
 	return false
 }
 
+const (
+	helpGroupBrowse  = "Browse"
+	helpGroupInspect = "Inspect"
+	helpGroupSearch  = "Search"
+)
+
 // Help is used only by the application's on-demand help overlay.
-func (model *Model) Help() string {
-	return "Tab / Shift+Tab  Switch subview\n" +
-		"↑/↓ · j/k · PgUp/PgDn · Home/End  Select row\n" +
-		"/  Search loaded rows\n" +
-		"Enter  Toggle selected detail and coverage\n" +
-		"[ / ]  Scroll selected detail\n" +
-		"Esc  Clear search\n" +
-		"r / Ctrl+R  Refresh active dataset"
+func (model *Model) Help() []pane.HelpBinding {
+	return []pane.HelpBinding{
+		{Keys: "Tab / Shift+Tab", Action: "Switch subview", Group: helpGroupBrowse},
+		{Keys: "↑/↓ · j/k", Action: "Select row", Group: helpGroupBrowse},
+		{Keys: "PgUp/PgDn · Home/End", Action: "Page or jump to first / last row", Group: helpGroupBrowse},
+		{Keys: "/", Action: "Search loaded rows", Group: helpGroupBrowse},
+		{Keys: "r / Ctrl+R", Action: "Refresh active dataset", Group: helpGroupBrowse},
+		{Keys: "Enter", Action: "Toggle selected detail and coverage", Group: helpGroupInspect},
+		{Keys: "[ / ]", Action: "Scroll selected detail", Group: helpGroupInspect},
+		{Keys: "Enter", Action: "Finish search", Group: helpGroupSearch},
+		{Keys: "Esc", Action: "Cancel / clear search", Group: helpGroupSearch},
+		{Keys: "Backspace / Ctrl+H", Action: "Delete last search character", Group: helpGroupSearch},
+		{Keys: "Ctrl+U", Action: "Clear search text", Group: helpGroupSearch},
+	}
 }
 
 func fitArea(content string, width, height int) string {

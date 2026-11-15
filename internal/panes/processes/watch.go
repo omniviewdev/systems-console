@@ -104,8 +104,9 @@ func (model *Model) watchBatch(message *watchBatchMsg) tea.Cmd {
 	defer func() {
 		if changed {
 			records, _, sequence, _ := model.sdkView.Snapshot()
-			model.installForest(records)
 			model.sequence = sequence
+			model.installForest(records)
+			model.observeSelectedResources()
 		}
 	}()
 	for _, batch := range message.batches {
@@ -138,6 +139,12 @@ func (model *Model) applyWatchBatch(batch *v1.Batch) bool {
 		model.watchStatus = ""
 	}
 	model.metadata, model.syncState = batch.GetMetadata(), batch.GetSyncState()
+	if generation := batch.GetSourceGeneration(); generation != "" {
+		if model.sourceGeneration != "" && model.sourceGeneration != generation {
+			model.history = resourceHistory{}
+		}
+		model.sourceGeneration = generation
+	}
 	model.intervalMS = batch.GetIntervalMs()
 	model.lastReceived = time.Now()
 	return changed

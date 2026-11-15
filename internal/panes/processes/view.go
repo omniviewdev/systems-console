@@ -10,7 +10,15 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 
+	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/ui"
+)
+
+const (
+	helpGroupNavigation = "Navigation"
+	helpGroupSorting    = "Sorting"
+	helpGroupInspector  = "Inspector"
+	helpGroupMetrics    = "Metrics"
 )
 
 // View formats only visible rows and one bounded selected-process inspector.
@@ -28,16 +36,16 @@ func (model *Model) View() tea.View {
 		content = ui.Frame(model.theme, "Confirm "+model.confirmation.label,
 			strings.Join(model.confirmationView(), "\n"), model.width, contentHeight)
 	case model.tableWidth == 0:
-		content = ui.Frame(model.theme, "Inspector",
+		content = ui.Frame(model.theme, model.inspectorTitle(),
 			strings.Join(model.detailView(), "\n"), model.detailWidth, contentHeight)
 	default:
 		body := model.table.View(model.theme, &model.rows)
 		if model.rows.Len() == 0 && model.tableHeight > tableHeaderLines {
 			body += "\n" + model.theme.Dim.Render(model.emptyText())
 		}
-		content = ui.Frame(model.theme, "Process tree", body, model.tableWidth, contentHeight)
+		content = ui.Frame(model.theme, model.processTableTitle(), body, model.tableWidth, contentHeight)
 		if model.detailWidth > 0 {
-			inspector := ui.Frame(model.theme, "Inspector",
+			inspector := ui.Frame(model.theme, model.inspectorTitle(),
 				strings.Join(model.detailView(), "\n"), model.detailWidth, contentHeight)
 			content = lipgloss.JoinHorizontal(lipgloss.Top, content, inspector)
 		}
@@ -61,6 +69,7 @@ func (model *Model) summaryLine() string {
 	if model.width < fullSummaryWidth {
 		left = "Loaded " + strconv.Itoa(model.forest.Len()) + " · shown " + strconv.Itoa(model.rows.Len())
 	}
+	left += " · " + model.orderBadge()
 	badge := "LIVE"
 	switch {
 	case model.syncState == v1.SyncState_SYNC_RESYNC_REQUIRED:
@@ -95,7 +104,8 @@ func (model *Model) footerLine() string {
 	if model.searching || model.actionStatus != "" {
 		return joinLine(model.searchLine(), "", model.width)
 	}
-	return joinLine(model.searchLine(), model.theme.Dim.Render(position), model.width)
+	right := model.orderBadge() + " · " + position
+	return joinLine(model.searchLine(), model.theme.Dim.Render(right), model.width)
 }
 
 func joinLine(left, right string, width int) string {
@@ -203,25 +213,51 @@ func (model *Model) searchLine() string {
 	if model.watchStatus != "" {
 		return model.theme.Dim.Render(model.watchStatus)
 	}
-	return model.theme.Dim.Render("All processes")
+	return model.theme.Dim.Render("c CPU · m RSS · T tree · d info · Enter detail · ? help")
 }
 
 // Help is shown only by the root's on-demand help overlay.
-func (model *Model) Help() string {
-	return "↑↓ / j k   Select process       PgUp/PgDn   Page\n" +
-		"/          Filter name, PID, user, or state\n" +
-		"Space      Fold tree           Enter       Load selected detail\n" +
-		"Esc        Clear filter / close detail\n" +
-		"[ / ]      Scroll inspector    r           Resync\n" +
-		"t / K      Confirm TERM / KILL; requires process-control grant\n" +
-		"CPU/core   Supplied CPU × 100%; — means unavailable\n" +
-		"Total      Complete caller-scoped sample; loaded/shown differ"
+func (model *Model) Help() []pane.HelpBinding {
+	return []pane.HelpBinding{
+		{Keys: "↑↓ / j k", Action: "Select a process", Group: helpGroupNavigation},
+		{Keys: "PgUp / PgDn", Action: "Page through processes", Group: helpGroupNavigation},
+		{Keys: "/", Action: "Filter by name, PID, user ID, or state", Group: helpGroupNavigation},
+		{Keys: "Space", Action: "Fold or unfold a verified tree branch", Group: helpGroupNavigation},
+		{Keys: "c / m", Action: "Global CPU / resident-memory order, highest first", Group: helpGroupSorting},
+		{Keys: "p / N", Action: "PID / name order, lowest first", Group: helpGroupSorting},
+		{Keys: "s", Action: "Reverse the current order; unknown values stay last", Group: helpGroupSorting},
+		{Keys: "T", Action: "Switch between verified tree and global order", Group: helpGroupSorting},
+		{Keys: "d", Action: "Toggle diagnostics without loading sensitive detail", Group: helpGroupInspector},
+		{Keys: "Enter", Action: "Explicitly load sensitive detail; d reveals its contents", Group: helpGroupInspector},
+		{Keys: "[ / ]", Action: "Scroll diagnostics", Group: helpGroupInspector},
+		{Keys: "Esc", Action: "Close diagnostics or clear the filter", Group: helpGroupInspector},
+		{Keys: "r", Action: "Resync the process watch", Group: "Watch"},
+		{Keys: "t / K", Action: "Confirm TERM / KILL; requires a process-control grant", Group: "Actions"},
+		{
+			Keys:   cpuPercentMetricLabel,
+			Action: "100% is one logical core; multicore use can exceed 100%",
+			Group:  helpGroupMetrics,
+		},
+		{
+			Keys:   rssMetricLabel,
+			Action: "Resident bytes; meter uses the selected history peak, not host memory",
+			Group:  helpGroupMetrics,
+		},
+		{
+			Keys:   "— / ·",
+			Action: "Unavailable value / missing graph sample; history is selected-only",
+			Group:  helpGroupMetrics,
+		},
+	}
 }
 
 func (model *Model) detailView() []string {
 	lines := model.inspectorLines()
 	visible := max(0, model.detailHeight)
-	offset := min(model.detailOffset, max(0, len(lines)-visible))
+	offset := 0
+	if model.diagnostics {
+		offset = min(model.detailOffset, max(0, len(lines)-visible))
+	}
 	result := make([]string, 0, visible)
 	for _, line := range lines[offset:min(len(lines), offset+visible)] {
 		result = append(result, ui.Clip(line, max(0, model.detailWidth-panelBorderCells)))
@@ -237,44 +273,90 @@ func (model *Model) inspectorLines() []string {
 	if row == nil {
 		return []string{"No selection"}
 	}
+	if !model.diagnostics {
+		return model.selectedResourceLines(row)
+	}
+	return model.diagnosticLines(row)
+}
+
+func (model *Model) inspectorTitle() string {
+	if model.diagnostics {
+		return "Diagnostics · Esc back"
+	}
+	return "Selected process"
+}
+
+func (model *Model) processTableTitle() string {
+	title := "Tree"
+	if model.order.Flat {
+		title = "Processes"
+	}
+	return title + " · " + model.orderBadge()
+}
+
+func (model *Model) orderBadge() string {
+	var metric string
+	switch model.order.Metric {
+	case SortPID:
+		metric = "PID"
+	case SortCPU:
+		metric = cpuPercentMetricLabel
+	case SortMemory:
+		metric = rssMetricLabel
+	case SortName:
+		metric = "Name"
+	default:
+		metric = "PID"
+	}
+	direction := "↑"
+	if model.order.Descending {
+		direction = "↓"
+	}
+	return metric + direction
+}
+
+func (model *Model) diagnosticLines(row *TreeRow) []string {
 	process := row.Record.GetProcess()
 	lines := make([]string, 0, basicDetailLines+len(model.detailLines)+maxInspectorNotes)
 	lines = append(
 		lines,
 		model.theme.Heading.Render(knownText(process.GetName())+rowFlags(row)),
 		"PID "+strconv.FormatUint(uint64(process.GetRef().GetPid()), 10)+" · "+knownText(process.GetState()),
-		"CPU/core "+cpuText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
 		"Virtual="+optionalBytes(
 			process.GetVirtualBytes(),
 			process.VirtualBytes != nil,
 		)+" • threads="+threadText(
 			process,
 		),
-		"User "+knownText(process.GetUserId())+" · group "+knownText(process.GetGroupId()),
-		"Parent "+parentText(process),
-		"Started "+processStarted(process),
-		"CPU user "+cpuDuration(process.CpuUserNs)+" · system "+cpuDuration(process.CpuSystemNs),
 	)
 	if model.detailsOpen {
 		lines = append(lines, model.theme.Accent.Render(knownText(model.detailStatus)))
 		lines = append(lines, model.detailLines...)
-		lines = append(lines,
-			"Lifetime "+processTarget(process.GetRef()),
-			"Host "+knownText(process.GetRef().GetHostId()),
-			"Boot "+knownText(process.GetRef().GetBootId()),
-			"Namespace "+knownText(process.GetRef().GetNamespace()),
-			model.continuityText(),
-			model.coverageText(),
-			model.limitationsText(),
-			model.controlsText(),
-			"[O] orphan · [C] cycle · [?] identity unavailable · [A] filter ancestor",
-			"Parent edges use complete lifetimes, including zero start tokens; never PID alone.",
-			"Filter reveals verified ancestors without changing saved folds.",
-			"Total is caller-scoped, not a host-global process count.",
-		)
+	} else {
+		lines = append(lines, model.theme.Dim.Render("Enter loads executable and arguments explicitly."))
 	}
+	lines = append(lines,
+		"CPU% "+cpuText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
+		"User "+knownText(process.GetUserId())+" · group "+knownText(process.GetGroupId()),
+		"Parent "+parentText(process),
+		"Started "+processStarted(process),
+		"CPU user "+cpuDuration(process.CpuUserNs)+" · system "+cpuDuration(process.CpuSystemNs),
+		"Lifetime "+processTarget(process.GetRef()),
+		"Host "+knownText(process.GetRef().GetHostId()),
+		"Boot "+knownText(process.GetRef().GetBootId()),
+		"Namespace "+knownText(process.GetRef().GetNamespace()),
+		model.continuityText(),
+		model.coverageText(),
+		model.limitationsText(),
+		model.controlsText(),
+		"[O] orphan · [C] cycle · [?] identity unavailable · [A] filter ancestor",
+		"Parent edges use complete lifetimes, including zero start tokens; never PID alone.",
+		"Filter reveals verified ancestors without changing saved folds.",
+		"Total is caller-scoped, not a host-global process count.",
+		"Esc or d returns to resource graphs. [ / ] scroll.",
+	)
 	width := max(0, model.detailWidth-panelBorderCells)
-	if model.detailsOpen && width > 0 {
+	if width > 0 {
 		lines = strings.Split(lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n")), "\n")
 	}
 	return lines

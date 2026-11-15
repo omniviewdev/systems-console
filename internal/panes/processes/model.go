@@ -38,18 +38,18 @@ const (
 	rssColumnWidth   = 10
 	stateColumnWidth = 5
 	inputPromptWidth = 2
-	widePaneWidth    = 112
-	minInspector     = 36
-	maxInspector     = 44
+	widePaneWidth    = 80
+	minInspector     = 30
+	inspectorPercent = 40
 	tableHeaderLines = 2
 )
 
 const (
-	panelBorderCells      = 2
-	paneStatusLines       = 2
-	statusColumnGap       = 2
-	inspectorWidthDivisor = 3
-	fullSummaryWidth      = 56
+	panelBorderCells = 2
+	paneStatusLines  = 2
+	statusColumnGap  = 2
+	percentDivisor   = 100
+	fullSummaryWidth = 56
 )
 
 type messageStamp struct {
@@ -62,60 +62,64 @@ type messageStamp struct {
 // Model owns one active process watch and bounded, explicitly requested detail.
 // Root must forward this package's asynchronous messages even after focus changes.
 type Model struct {
-	theme          *ui.Theme
-	table          *ui.Table
-	forest         *Forest
-	broker         *client.Client
-	subscription   *client.Subscription
-	sdkView        *client.View
-	metadata       *v1.Metadata
-	confirmation   *signalConfirmation
-	sessionContext context.Context
-	viewContext    context.Context
-	cancelView     context.CancelFunc
-	cancelDetail   context.CancelFunc
-	cancelAction   context.CancelFunc
-	rowIndex       map[string]int
-	search         textinput.Model
-	confirmInput   textinput.Model
-	detailLines    []string
-	watchStatus    string
-	controlReason  string
-	actionStatus   string
-	detailStatus   string
-	detailKey      string
-	filterAnchor   string
-	notice         string
-	lastReceived   time.Time
-	rows           processRows
-	watchStamp     messageStamp
-	capsStamp      messageStamp
-	detailStamp    messageStamp
-	actionStamp    messageStamp
-	inputStamp     messageStamp
-	sessionEpoch   uint64
-	viewEpoch      uint64
-	requestID      uint64
-	sequence       uint64
-	lost           uint64
-	intervalMS     uint32
-	syncState      v1.SyncState
-	width          int
-	height         int
-	tableHeight    int
-	tableWidth     int
-	detailHeight   int
-	detailWidth    int
-	detailOffset   int
-	active         bool
-	loading        bool
-	committed      bool
-	continuous     bool
-	profileControl bool
-	nativeControl  bool
-	searching      bool
-	detailsOpen    bool
-	actionPending  bool
+	theme            *ui.Theme
+	table            *ui.Table
+	forest           *Forest
+	broker           *client.Client
+	subscription     *client.Subscription
+	sdkView          *client.View
+	metadata         *v1.Metadata
+	confirmation     *signalConfirmation
+	sessionContext   context.Context
+	viewContext      context.Context
+	cancelView       context.CancelFunc
+	cancelDetail     context.CancelFunc
+	cancelAction     context.CancelFunc
+	rowIndex         map[string]int
+	lastReceived     time.Time
+	watchStatus      string
+	controlReason    string
+	actionStatus     string
+	detailStatus     string
+	detailKey        string
+	filterAnchor     string
+	notice           string
+	sourceGeneration string
+	detailLines      []string
+	search           textinput.Model
+	confirmInput     textinput.Model
+	rows             processRows
+	history          resourceHistory
+	watchStamp       messageStamp
+	capsStamp        messageStamp
+	detailStamp      messageStamp
+	actionStamp      messageStamp
+	inputStamp       messageStamp
+	sessionEpoch     uint64
+	viewEpoch        uint64
+	requestID        uint64
+	sequence         uint64
+	lost             uint64
+	intervalMS       uint32
+	syncState        v1.SyncState
+	width            int
+	height           int
+	tableHeight      int
+	tableWidth       int
+	detailHeight     int
+	detailWidth      int
+	detailOffset     int
+	order            SortOrder
+	active           bool
+	loading          bool
+	committed        bool
+	continuous       bool
+	profileControl   bool
+	nativeControl    bool
+	searching        bool
+	detailsOpen      bool
+	actionPending    bool
+	diagnostics      bool
 }
 
 // New creates a pane without opening a subscription or collecting process detail.
@@ -272,6 +276,9 @@ func (model *Model) resetData() {
 	model.syncState, model.intervalMS = 0, 0
 	model.lastReceived = time.Time{}
 	model.committed, model.detailsOpen = false, false
+	model.diagnostics = false
+	model.history = resourceHistory{}
+	model.sourceGeneration = ""
 }
 
 func (model *Model) nextStamp() messageStamp {
@@ -296,11 +303,11 @@ func (model *Model) layout() {
 	model.tableWidth, model.tableHeight = model.width, max(0, contentHeight-panelBorderCells)
 	model.detailWidth, model.detailHeight = 0, 0
 	switch {
-	case model.confirmation != nil || model.detailsOpen && !model.wideLayout():
+	case model.confirmation != nil || model.diagnostics || model.detailsOpen && !model.wideLayout():
 		model.tableWidth, model.tableHeight = 0, 0
 		model.detailWidth, model.detailHeight = model.width, max(0, contentHeight-panelBorderCells)
 	case model.wideLayout():
-		model.detailWidth = min(maxInspector, max(minInspector, model.width/inspectorWidthDivisor))
+		model.detailWidth = max(minInspector, model.width*inspectorPercent/percentDivisor)
 		model.tableWidth = model.width - model.detailWidth
 		model.detailHeight = max(0, contentHeight-panelBorderCells)
 	}
@@ -355,7 +362,7 @@ func (model *Model) installForest(records []*v1.Record) {
 
 func (model *Model) projectRows(preferred string) {
 	query := strings.TrimSpace(model.search.Value())
-	model.rows.items = model.forest.Rows(query, model.rows.collapsed)
+	model.rows.items = model.forest.Rows(query, model.rows.collapsed, model.order)
 	model.rows.filtered = query != ""
 	clear(model.rowIndex)
 	for index := range model.rows.items {
@@ -384,5 +391,6 @@ func (model *Model) selectionChanged(previous string) {
 	if previous != model.table.Selected() {
 		model.clearDetail()
 		model.detailStatus = "Not loaded"
+		model.observeSelectedResources()
 	}
 }
