@@ -1,124 +1,128 @@
 # Record the actual console against one disposable, non-root native Ubuntu SSH VM.
-# Run through scripts/capture-demo.sh; inspect this tape before executing it.
+# Run --proof, review both sizes, then --record and --promote with scripts/capture-demo.sh.
 # Required environment: SYSTEMS_CONSOLE_DEMO_CONFIG and SYSTEMS_CONSOLE_DEMO_BINARY.
 # The runner checks private paths, loopback-only SSH, explicit keys and pinned trust.
 # No build, credential prompt, remote shell command, or service mutation occurs here.
 # Native fixtures: /home/console/demo, console-demo.service, and 663 dpkg packages.
-# Readable 1152x800 frame; install JetBrains Mono for reproducible font metrics.
+# The runner sets real 120x40 and 80x24 PTYs; install JetBrains Mono for matching metrics.
 # Sleeps are reading time. Bounded waits require real visible application states.
-# Keep VHS's real text transcript inside the ignored private recording directory.
-Output .test/demo/terminal.txt
-Output .test/demo/demo.gif
+# Layout is generated privately by the runner. VHS records only the real application.
+Output .test/demo/compact/current/terminal.txt
+Output .test/demo/compact/current/capture.gif
 Require bash
-Set Shell bash
-Set Width 1152
-Set Height 800
-Set FontFamily "JetBrains Mono"
-Set FontSize 16
-Set LetterSpacing 1
-Set LineHeight 1.15
-Set Padding 16
-Set WindowBar Colorful
-Set BorderRadius 8
-Set Framerate 10
-Set TypingSpeed 65ms
-Set CursorBlink false
-Set Theme { "background": "#0b1220", "foreground": "#dbe6f0", "black": "#172133", "red": "#ef7d88", "green": "#88c9a1", "yellow": "#e5c27c", "blue": "#8aaef0", "magenta": "#bca1e8", "cyan": "#7bced7", "white": "#dbe6f0", "brightBlack": "#64748b", "brightRed": "#ff9ca5", "brightGreen": "#a4e2ba", "brightYellow": "#f5d99b", "brightBlue": "#acc8ff", "brightMagenta": "#d5bcff", "brightCyan": "#a2e8ee", "brightWhite": "#f5f8fc", "selection": "#263c58", "cursor": "#a2e8ee" }
-# Opt into the application's real color theme rather than an inherited NO_COLOR.
-Env NO_COLOR ""
-Env TERM "xterm-256color"
-Env COLORTERM "truecolor"
+Source .test/demo/compact/layout.tape
 
 # Hide only the launch command. Environment variable names, not values, are typed.
 Hide
-Type `"$SYSTEMS_CONSOLE_DEMO_BINARY" --config "$SYSTEMS_CONSOLE_DEMO_CONFIG" --connect "$SYSTEMS_CONSOLE_DEMO_PROFILE" --no-mouse`
+Type@0ms `stty rows "$SYSTEMS_CONSOLE_DEMO_ROWS" cols "$SYSTEMS_CONSOLE_DEMO_COLUMNS" && stty size > "$SYSTEMS_CONSOLE_DEMO_SIZE_FILE" && unset NO_COLOR && "$SYSTEMS_CONSOLE_DEMO_BINARY" --config "$SYSTEMS_CONSOLE_DEMO_CONFIG" --connect "$SYSTEMS_CONSOLE_DEMO_PROFILE" --no-mouse`
 Enter
-Wait+Screen@15s /SYSTEMS CONSOLE/
+Wait+Screen@15s /SYSTEMS/
 Show
-Wait+Screen@15s /Committed (SYNCHRONIZED|PARTIAL)/
+Wait+Screen@15s /Memory/
+Wait+Screen@10s /Logical CPUs/
+Wait+Screen@10s /Busy +[0-9]+(\.[0-9]+)?%/
+Wait+Screen@10s /CPU · ([3-9]|[1-9][0-9]+) samples/
+Wait+Screen@10s /Memory · ([2-9]|[1-9][0-9]+) samples/
 Sleep 5s
-Screenshot .test/demo/01-overview.png
+Screenshot .test/demo/compact/current/01-overview.png
 Sleep 150ms
 
+# View: processes
 # The unfiltered committed process forest, not a handpicked mock process list.
 Type "2"
-Wait+Screen@10s /SYNCHRONIZED watch|PARTIAL native visibility/
+Wait+Screen@10s /Process tree/
+Wait+Screen@10s /LIVE/
 Sleep 5s
-Screenshot .test/demo/02-process-forest.png
+Screenshot .test/demo/compact/current/02-process-forest.png
 Sleep 150ms
 PageDown
 Sleep 2s
 
+# View: files
 # Explicit root discovery, native-order browse, and one bounded regular-file read.
 Type "3"
-Wait+Screen@10s /Content grant: true/
+Wait+Screen@10s /Locations/
+Wait+Screen@10s /Root 1/
 Sleep 2s
-Screenshot .test/demo/03-filesystem-roots.png
+Screenshot .test/demo/compact/current/03-filesystem-roots.png
 Sleep 150ms
 Enter
-Wait+Screen@10s /iterator EOF; not a snapshot/
+Wait+Screen@10s /Directory/
+Wait+Screen@10s /notes.txt/
 Sleep 2s
-Type "/README.txt"
+Screenshot .test/demo/compact/current/04-directory.png
+Sleep 150ms
+Type "/notes.txt"
 Enter
 Enter
-Wait+Screen@10s /Preview text.*offset 0.*EOF true/
+Wait+Screen@10s /text ·/
+Wait+Screen@5s /Native Linux fixture[.]/
 Sleep 4s
-Screenshot .test/demo/04-file-preview.png
+Screenshot .test/demo/compact/current/05-file-preview.png
 Sleep 150ms
 Type "x"
-Wait+Screen@5s /Preview hex/
+Wait+Screen@5s /hex ·/
 Sleep 2s
+Screenshot .test/demo/compact/current/06-file-hex.png
+Sleep 150ms
 
+# View: services
 # Observe real systemd state. This recording requests no restart or other action.
 Type "4"
-Wait+Screen@10s /linux:systemd-system-bus/
+Wait+Screen@10s /LIVE/
 Type "/console-demo.service"
 Enter
 Wait+Screen@5s /console-demo.service/
 Sleep 2s
 Enter
-Wait+Screen@10s /Fresh inspection: loaded.*active.*running/
+Wait+Screen@10s /VERIFIED +active . running/
+Wait+Screen@5s /Load +loaded +PID +[0-9]+/
 Sleep 4s
-Screenshot .test/demo/05-systemd-unit.png
+Screenshot .test/demo/compact/current/07-systemd-unit.png
 Sleep 150ms
 Escape
 
+# View: packages
 # Read the installed dpkg database, then inspect a real selected package.
 Type "5"
-Wait+Screen@15s /663.663 loaded.*installed 663/
+Wait+Screen@15s /663 packages/
 Sleep 4s
-Screenshot .test/demo/06-package-inventory.png
+Screenshot .test/demo/compact/current/08-package-inventory.png
 Sleep 150ms
 Type "/dpkg:arm64"
 Enter
 Enter
 Wait+Screen@5s /Name: dpkg/
+Wait+Screen@5s /Architecture: arm64/
+Wait+Screen@5s /State: installed/
 Sleep 3s
-Screenshot .test/demo/07-package-details.png
+Screenshot .test/demo/compact/current/09-package-details.png
 Sleep 150ms
 Escape
 Escape
 
+# View: tools
 # Capability coverage, discoverable help, and the real view palette.
 Type "8"
-Wait+Screen@10s /Committed (SYNCHRONIZED|PARTIAL)/
+Wait+Screen@10s /Availability/
 Sleep 3s
-Screenshot .test/demo/08-capabilities.png
+Screenshot .test/demo/compact/current/10-capabilities.png
 Sleep 150ms
 Type "?"
-Wait+Screen@5s /Explore first. Change only with explicit authority./
+Wait+Screen@5s /Keyboard/
 Sleep 3s
-Screenshot .test/demo/09-help.png
+Screenshot .test/demo/compact/current/11-help.png
 Sleep 150ms
 Escape
 Ctrl+k
-Wait+Screen@5s /Jump to a native view/
+Wait+Screen@5s /Command palette/
 Type "Overview"
 Sleep 3s
-Screenshot .test/demo/10-palette.png
+Screenshot .test/demo/compact/current/12-palette.png
 Sleep 150ms
 Enter
-Wait+Screen@10s /Committed (SYNCHRONIZED|PARTIAL)/
+Wait+Screen@10s /Memory/
+Wait+Screen@10s /Logical CPUs/
 Sleep 2s
 Ctrl+c
 Wait+Line@10s /> ?$/
