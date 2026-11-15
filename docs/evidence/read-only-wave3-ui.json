@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-15",
+  "scope": "Actual native Darwin arm64 TUI consumer workflows, not View mocks or a generated demo",
+  "console_source_checkpoint": "1c72264",
+  "broker_source_checkpoint": "be9754a7670a",
+  "terminal_geometries": [[120, 40], [80, 24]],
+  "provider_browser": {
+    "native_homebrew_instances": 2,
+    "engine_versions_unobserved_not_fabricated": true,
+    "explicit_v_discovery": true,
+    "compact_field_support_columns": true,
+    "provenance_selectors_and_coverage_behind_d": true,
+    "help_escape_restores_detail_state": true,
+    "direct_numeric_view_navigation_from_fields_and_diagnostics": true,
+    "esc_and_v_restore_filtered_inventory_and_selection": true,
+    "initial_failure": "Original detail capture intercepted global numeric navigation; long provenance and selector prose dominated the normal view.",
+    "fix_acceptance": "Refined binary passed 5/v/Enter/d/d/?/Esc/2 in both real terminal geometries. Earlier trap captures remain private as superseded evidence."
+  },
+  "filesystem_preview": {
+    "authority": "Exactly one owned temporary fixture root with explicit read-content; default Home/Working-directory grants replaced. No process/service control or host content reads.",
+    "sorted_names_and_unicode_target": true,
+    "metadata_before_explicit_content": true,
+    "text_and_binary_hex": true,
+    "text_mode_escapes_binary_control_bytes": true,
+    "hostile_filename_escaped": true,
+    "first_range_bytes": 32768,
+    "tail_offset": 32768,
+    "tail_eof_and_no_forward_past_eof": true,
+    "previous_range_restored": true,
+    "rapid_abandon_selection_and_valid_new_preview": "No stale content or hung admission gate observed.",
+    "escape_restores_browser": true,
+    "private_capture_count": 30,
+    "worker_visually_inspected": 18,
+    "console_exit_codes": [0, 0],
+    "owned_application_tree_processes_exited": 6
+  },
+  "integration_owner_independent_visual_review": [
+    "120x40 Unicode text preview",
+    "120x40 binary hex preview",
+    "80x24 binary hex preview",
+    "120x40 tail range with exact @32768 and EOF",
+    "120x40 compact provider fields",
+    "80x24 compact provider fields",
+    "120x40 direct Process view switch from provider fields"
+  ],
+  "limits": "Native package inventory images stay private under .test, not in this repository's published evidence. This does not prove Linux/Windows TUI runtime, native watch/edit, transactions or whole-host package coverage. Read-only per-file PARTIAL remains visible; ranges are not an immutable whole-file snapshot."
+}

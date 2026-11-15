@@ -1,0 +1,31 @@
+{
+  "date": "2026-11-15",
+  "console_source_checkpoint": "1c72264",
+  "broker_source_checkpoint": "be9754a7670ae08a23b18564ef24ce2aca620d20",
+  "broker_module": "github.com/omniviewdev/systems-broker@v0.1.1-0.20261115165037-be9754a7670a",
+  "toolchain": "Go 1.27.4",
+  "dependency_mode": "Published immutable dependency, GOWORK=off, GOTOOLCHAIN=local, -mod=readonly; temporary integration workspace removed.",
+  "checks": {
+    "affected_console_race_suites": ["internal/panes/files", "internal/panes/packages", "internal/app"],
+    "affected_broker_race_suites": ["internal/platform/packages", "pkg/client", "internal/runtime", "internal/protocol", "cmd/broker", "cmd/brokerctl"],
+    "golden_broker_lint_issues": 0,
+    "golden_console_lint_issues": 0,
+    "golden_format_suggestions_applied": true,
+    "protobuf_format_and_lint": "Passed pinned automatic checks; generated with protoc33.0/protoc-gen-go1.36.11.",
+    "new_lint_waivers": 0,
+    "native_console_build": "make build passed after source checkpoint",
+    "broker_artifacts": "make brokers built six pinned broker binaries and manifest: darwin/linux/windows, amd64/arm64"
+  },
+  "native_sdk": {
+    "homebrew_installed_records": 439,
+    "homebrew_provider_instances": 2,
+    "apk_installed_records": 16,
+    "dpkg_installed_records": 78,
+    "exact_provider_joins": true,
+    "unrequested_enrichment_absent": true,
+    "preview_fixture_range_bytes": 32768,
+    "one_time_transfer_and_consumer_wiping": true,
+    "linux_isolation": "Native cached Alpine3.22 and Debian trixie arm64 containers, UID65534, read-only root, no network, no capabilities, no-new-privileges; no package commands or host content reads."
+  },
+  "scope": "Scoped acceptance, not a general latency benchmark, full management-plan delivery, native Windows runtime proof or package/filesystem mutation support. Private native inventory images stay under .test."
+}
