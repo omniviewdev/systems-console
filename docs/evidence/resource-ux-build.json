@@ -1,0 +1,33 @@
+{
+  "source_checkpoint": "794ac82",
+  "broker_dependency": "v0.1.1-0.20261115084059-158c10c493c8",
+  "toolchain": "go1.27.4",
+  "source_checkpoint_scope": "794ac82 application source plus the final published SDK continuity fix and dependency pin.",
+  "native_inspection_continuity": "Broker portable race regression verifies successful and failed detail GETs do not reset a compatible CPU watch baseline; final Console process race suite and all six bundles rebuilt.",
+  "workspace": "GOWORK=off; no production replace directive",
+  "race_packages_passed": [
+    "internal/app",
+    "internal/ui",
+    "internal/panes/processes",
+    "internal/panes/files",
+    "internal/panes/services",
+    "internal/panes/packages",
+    "internal/panes/observations"
+  ],
+  "golden_golangci_lint": {"version": "v2.15.0", "issues": 0, "new_rule_exceptions": 0},
+  "golden_formatting": "clean",
+  "packaging_regressions": {"passed": 3},
+  "broker_artifacts_built": 6,
+  "development_console_archives": [
+    "linux/amd64",
+    "linux/arm64",
+    "darwin/amd64",
+    "darwin/arm64",
+    "windows/amd64",
+    "windows/arm64"
+  ],
+  "dependency_source_archive_and_checksums": true,
+  "initial_bundle_attempt": "Refused incomplete Homebrew libexec root because its root LICENSE was absent. License validation was not weakened.",
+  "successful_bundle_environment": "Explicit GOROOT and GO selected the complete cached golang.org/toolchain@v0.0.1-go1.27.4.darwin-arm64 distribution; make release VERSION=dev passed.",
+  "scope": "Local Darwin arm64 checks and cross-builds. These are unsigned development artifacts, not native runtime acceptance for all six targets or a hosted CI result. Actual terminal acceptance is recorded separately."
+}

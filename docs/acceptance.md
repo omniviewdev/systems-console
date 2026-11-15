@@ -5,7 +5,7 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 ## Source and toolchain
 
 - Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
-- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115081035-2f23ca93e006`; earlier evidence below names its own preceding broker checkpoint.
+- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115084059-158c10c493c8`; earlier evidence below names its own preceding broker checkpoint.
 - Console core milestone: `ea64f5b`; runtime acceptance fixes follow that checkpoint.
 - No production module replacements or neighboring workspace. The temporary pre-push integration workspace was removed after standalone checks passed.
 - Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
