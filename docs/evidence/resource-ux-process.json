@@ -1,0 +1,135 @@
+{
+  "platform": "darwin/arm64",
+  "source": "794ac82 application with published 158c10c SDK continuity fix and adjacent native broker",
+  "mode": "Final plain --local without --broker, isolated config and no process-control/filesystem grants.",
+  "workload": {
+    "owned_disposable": true,
+    "busy_threads": 2,
+    "busy_seconds": 8,
+    "idle_seconds": 4,
+    "touched_growth_mib": 4,
+    "growth_interval_seconds": 2,
+    "maximum_growth_mib": 256,
+    "only_compilation": "throwaway Go workload; no application rebuild by this worker"
+  },
+  "native_cpu": {
+    "minimum_observed_percent": 0.3,
+    "maximum_observed_percent": 201.6,
+    "exceeded_one_logical_core": true,
+    "maximum_percent_evidence": "80x24-process.png (reviewed actual GIF frame)"
+  },
+  "accepted_image_rss_mib": {
+    "80x24": {
+      "process": 33.5,
+      "after_enter": 41.6,
+      "after_escape": 53.7
+    },
+    "120x40": {
+      "process": 101.8,
+      "after_enter": 109.8,
+      "after_escape": 121.9
+    },
+    "360x60": {
+      "process": 186,
+      "after_enter": 194,
+      "after_escape": 206
+    }
+  },
+  "geometries": [
+    {
+      "columns": 80,
+      "rows": 24,
+      "exact_geometry": true,
+      "visual_review": {
+        "process_numeric_cpu_rss": true,
+        "segmented_colored_bars": true,
+        "multiline_real_history": true,
+        "explicit_cpu_and_rss_axes": true,
+        "default_technical_wall": false,
+        "wide_parallel_cards": false,
+        "overview_cpu_per_core_and_memory_segmented_bars": true
+      }
+    },
+    {
+      "columns": 120,
+      "rows": 40,
+      "exact_geometry": true,
+      "visual_review": {
+        "process_numeric_cpu_rss": true,
+        "segmented_colored_bars": true,
+        "multiline_real_history": true,
+        "explicit_cpu_and_rss_axes": true,
+        "default_technical_wall": false,
+        "wide_parallel_cards": false,
+        "overview_cpu_per_core_and_memory_segmented_bars": true
+      }
+    },
+    {
+      "columns": 360,
+      "rows": 60,
+      "exact_geometry": true,
+      "visual_review": {
+        "process_numeric_cpu_rss": true,
+        "segmented_colored_bars": true,
+        "multiline_real_history": true,
+        "explicit_cpu_and_rss_axes": true,
+        "default_technical_wall": false,
+        "wide_parallel_cards": true,
+        "overview_cpu_per_core_and_memory_segmented_bars": true
+      }
+    }
+  ],
+  "controls": "c/m/T/s/p preserve selected workload; Enter retains graphs; d opens diagnostics; Esc restores graphs.",
+  "fixed_explicit_broker_enter": {
+    "observations_after_enter": 35,
+    "cpu_gap_frames": 0,
+    "graph_frames": 35,
+    "diagnostics_opened": true,
+    "escape_restored_graphs": true
+  },
+  "final_plain_local_enter": {
+    "observations_after_enter": 35,
+    "cpu_gap_frames": 0,
+    "graph_frames": 35,
+    "diagnostics_opened": true,
+    "escape_restored_graphs": true
+  },
+  "help_background_observation": {
+    "held_seconds": 7,
+    "before_samples": 6,
+    "after_samples": 20
+  },
+  "original_enter_bug": "Detail GET cleared portable watch baseline. Fixed in158c10c; original failing captures retained privately.",
+  "main_review": {
+    "accepted": true,
+    "images": [
+      "120x40 process inspector",
+      "80x24 Enter inspector",
+      "360x60 inspector crop",
+      "120x40 default Overview"
+    ],
+    "observed": "Colored segmented meters, real multiline histories, explicit >100% CPU axes, RSS selected-peak axes, compact identity/state facts, parallel wide cards and host per-core/memory bars."
+  },
+  "failures_remaining": [],
+  "cleanup": {
+    "original-cleanup": {
+      "console_exit_code": "0",
+      "owned_tmux_stopped": true,
+      "owned_workload_stopped": true
+    },
+    "fixed-cleanup": {
+      "console_exit_code": "0",
+      "owned_tmux_stopped": true,
+      "owned_workload_stopped": true
+    },
+    "cleanup": {
+      "console_exit_code": "0",
+      "owned_tmux_stopped": true,
+      "owned_workload_stopped": true,
+      "owned_application_tree_stopped": true,
+      "owned_application_tree_processes": 3
+    }
+  },
+  "privacy": "No native inventory, process identifiers, screenshots or GIFs published; images remain ignored.",
+  "limits": "Protected/unrelated Darwin visibility remains partial. Controlled workload and UI scenarios are not a general performance guarantee or native Windows acceptance."
+}

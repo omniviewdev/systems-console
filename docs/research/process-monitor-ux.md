@@ -24,7 +24,7 @@ These names are not interchangeable. In particular, `docs.rs/ktop/latest` does *
 
 **Material Darwin finding:** `proc_pidinfo(pid, PROC_PIDTASKINFO, ...)` returns `pti_total_user` and `pti_total_system` in **Mach timebase units**, not already nanoseconds. XNU `fill_taskprocinfo` directly assigns `recount_times_mach` values; `recount.h` explicitly labels the underlying time unit. The inspected Apple revision is `f6217f891ac0bb64f3d375211650a4c1ff8ca1ea` (`xnu-12377.1.9`). [Assignment][apple-task], [unit definition][apple-recount].
 
-Convert with the runtime `mach_timebase_info` numerator/denominator using overflow-safe arithmetic. Do not truncate the ratio before multiplication. btop's macOS collector applies a timebase factor but initializes it with integer `numer / denom`; its arithmetic is not a safe formula to copy. It also derives process rate against host CPU tick deltas. [macOS setup and collection][btop-mac].
+Convert the native accounting units with overflow-safe rational arithmetic; do not truncate a numerator/denominator ratio before multiplication. Broker's accepted Darwin collector uses the public 64-bit `hw.tbfrequency` hardware frequency ABI, tied to the kernel accounting clock. A caller's `mach_timebase_info` is not automatically interchangeable under translation: Rosetta may expose a translated caller clock. See the [native metric contract and pinned XNU evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/metrics.md#darwin-units-abi-and-visibility). btop initializes a timebase factor with integer `numer / denom` and derives process rate against host CPU tick deltas; neither implementation detail is a formula to copy.
 
 For the broker contract, use:
 

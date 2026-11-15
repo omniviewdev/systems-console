@@ -1,0 +1,310 @@
+{
+  "status": "passed; Main independently reviewed representative native images; owned runtime resources cleaned",
+  "artifact_root": "Private ignored capture directory; native images are not published.",
+  "scenario": "Frozen native local Console plus native broker in real tmux PTYs; not an isolated View() rendering",
+  "platform": "darwin/arm64",
+  "application_source_edits_or_rebuilds": false,
+  "public_assets_changed_or_native_images_uploaded": false,
+  "privacy": {
+    "raw_captures_and_images_contain_private_native_inventory": true,
+    "all_captures_remain_under_ignored_dot_test": true,
+    "aggregate_contains_no_native_job_names_process_names_or_host_paths": true,
+    "readme_gif_replaced": false
+  },
+  "authority": {
+    "filesystem": "Only the owned fixture root, names and metadata",
+    "read_content": false,
+    "file_content_open_keys_sent": false,
+    "process_control": false,
+    "service_control": false,
+    "package_actions": false,
+    "elevation": false,
+    "content_rpc_instrumentation": "Not performed; metadata-only grant and read-disabled UI were observed"
+  },
+  "text_state_assertions": {
+    "successful_native_tmux_sessions": 3,
+    "nine_destination_help_cases": 27,
+    "esc_and_question_dismiss_help": true,
+    "all_active_subviews_and_selected_row_identity_fields_preserved": true,
+    "selection_audit": "selection-audit.json",
+    "small_height_help_scroll": "All nine destinations paged successfully at 80x24; Processes also overflowed and paged at 120x40",
+    "files": {
+      "fixture": "330 files created in reverse numeric order, plus four directories",
+      "expected_first_names": [
+        "alpha",
+        "Folder2",
+        "Folder10",
+        "Zulu",
+        "file1.txt",
+        "file2.txt",
+        "file3.txt"
+      ],
+      "all_loaded_names_checked_in_global_natural_order_at_each_size": [
+        128,
+        256,
+        334
+      ],
+      "page_last_names": [
+        "file124.txt",
+        "file252.txt",
+        "file330.txt"
+      ],
+      "final_name_page_reports_eof": true,
+      "native_toggle_restarts_at_128_and_n_loads_256": true,
+      "name_toggle_restarts_at_128_with_natural_order_restored": true,
+      "list_and_inspector_reach_actual_allocated_edges": true
+    },
+    "units": {
+      "enter_then_down_changes_native_job_selection": true,
+      "up_returns_previous_native_job_selection": true,
+      "enter_does_not_take_list_focus": true,
+      "tab_explicitly_focuses_details": true,
+      "page_down_in_details_preserves_native_job_selection": true,
+      "help_preserves_explicit_detail_focus_and_selection": true,
+      "escape_returns_list_then_arrows_work": true,
+      "numeric_switch_from_explicit_detail_focus_reaches_processes": true,
+      "service_actions_requested": false
+    },
+    "normal_ctrl_c_exit_codes": [
+      0,
+      0,
+      0
+    ],
+    "tracked_native_children_exited_after_ctrl_c": true,
+    "raw_reports": [
+      "text-80x24.json",
+      "text-120x40.json",
+      "text-360x60.json"
+    ]
+  },
+  "actual_visual_review": {
+    "reviewer": "NavigationHelpLiveUI",
+    "independent_main_review": {
+      "accepted": true,
+      "images": [
+        "visual/80x24/help-3.png",
+        "visual/120x40/help-2.png",
+        "visual/360x60/files-name.png",
+        "visual/80x24/units-escape-return.png"
+      ],
+      "observed": "Modal columns, visible application background and readability; full-width natural Name layout; service list-focus cues",
+      "cleanup_approved_after_review": true
+    },
+    "method": "Read all 27 original help PNGs, Files and Units at all three sizes, compact help scroll and focus-return images, Native order at all sizes, representative EOF and normal-exit images. Read nine display-only crops of the original ultrawide help images for native-scale text legibility.",
+    "all_nine_help_overlays_centered_over_visible_actual_application": true,
+    "readable_key_action_columns_all_sizes": true,
+    "80x24_layout": "Aligned key/action columns with grouped local and Global sections stacked; visible scroll range and working paging",
+    "120x40_and_360x60_layout": "Separate local and Global columns, aligned key/action text, framed centered card, live application visible around it",
+    "files": "Natural first names visible; directory and selection frames fill allocated width. Wide Locations/sidebar/list/inspector geometry reaches both workspace edges.",
+    "units": "Enter/Down image shows second native job and list focus. Compact Tab/PageDown image shows Details focus; Esc-return image shows list focus and second selected job.",
+    "crop_provenance": {
+      "directory": "review-crops/360x60",
+      "source": "Unmodified PNGs in visual/360x60/help-{1..9}.png",
+      "crop_xywh": [
+        1260,
+        260,
+        1140,
+        1080
+      ],
+      "purpose": "Display-only legibility review; not a replacement for original full-frame geometry evidence"
+    },
+    "machine_capture_reports": [
+      "visual-80x24.json",
+      "visual-120x40.json",
+      "visual-360x60.json"
+    ],
+    "machine_capture_review_status": "Review flags updated only after required native PNGs were read"
+  },
+  "ptys_and_images": [
+    {
+      "native_tmux_pty_columns_rows": [
+        80,
+        24
+      ],
+      "actual_vhs_outer_pty_columns_rows": [
+        80,
+        24
+      ],
+      "png_width_height": [
+        864,
+        672
+      ],
+      "files_frame_left_width_columns": [
+        [
+          1,
+          46
+        ],
+        [
+          48,
+          31
+        ]
+      ],
+      "image_directory": "visual/80x24",
+      "help_images": [
+        "help-1.png",
+        "help-2.png",
+        "help-3.png",
+        "help-4.png",
+        "help-5.png",
+        "help-6.png",
+        "help-7.png",
+        "help-8.png",
+        "help-9.png"
+      ],
+      "files_images": [
+        "files-name.png",
+        "files-name-eof.png",
+        "files-native.png"
+      ],
+      "units_images": [
+        "units-enter-down.png",
+        "units-details-focus.png",
+        "units-focused-help.png",
+        "units-escape-return.png"
+      ],
+      "scroll_image": "help-3-scrolled.png",
+      "exit_image": "normal-ctrl-c-exit.png"
+    },
+    {
+      "native_tmux_pty_columns_rows": [
+        120,
+        40
+      ],
+      "actual_vhs_outer_pty_columns_rows": [
+        120,
+        40
+      ],
+      "png_width_height": [
+        1280,
+        1100
+      ],
+      "files_frame_left_width_columns": [
+        [
+          1,
+          18
+        ],
+        [
+          20,
+          59
+        ],
+        [
+          80,
+          39
+        ]
+      ],
+      "image_directory": "visual/120x40",
+      "help_images": [
+        "help-1.png",
+        "help-2.png",
+        "help-3.png",
+        "help-4.png",
+        "help-5.png",
+        "help-6.png",
+        "help-7.png",
+        "help-8.png",
+        "help-9.png"
+      ],
+      "files_images": [
+        "files-name.png",
+        "files-name-eof.png",
+        "files-native.png"
+      ],
+      "units_images": [
+        "units-enter-down.png",
+        "units-details-focus.png",
+        "units-focused-help.png",
+        "units-escape-return.png"
+      ],
+      "exit_image": "normal-ctrl-c-exit.png"
+    },
+    {
+      "native_tmux_pty_columns_rows": [
+        360,
+        60
+      ],
+      "actual_vhs_outer_pty_columns_rows": [
+        360,
+        60
+      ],
+      "png_width_height": [
+        3776,
+        1600
+      ],
+      "files_frame_left_width_columns": [
+        [
+          1,
+          18
+        ],
+        [
+          20,
+          203
+        ],
+        [
+          224,
+          135
+        ]
+      ],
+      "image_directory": "visual/360x60",
+      "help_images": [
+        "help-1.png",
+        "help-2.png",
+        "help-3.png",
+        "help-4.png",
+        "help-5.png",
+        "help-6.png",
+        "help-7.png",
+        "help-8.png",
+        "help-9.png"
+      ],
+      "files_images": [
+        "files-name.png",
+        "files-name-eof.png",
+        "files-native.png"
+      ],
+      "units_images": [
+        "units-enter-down.png",
+        "units-details-focus.png",
+        "units-focused-help.png",
+        "units-escape-return.png"
+      ],
+      "exit_image": "normal-ctrl-c-exit.png"
+    }
+  ],
+  "recorder": ".tools/vhs-v0.10.0; screenshots from actual native tmux sessions",
+  "initial_failures_and_corrections": [
+    "initial-failure.json",
+    "harness-corrections.json"
+  ],
+  "rejected_initial_images": "visual-initial-unheld; not acceptance evidence",
+  "production_bugs_observed": [],
+  "limitations": [
+    "Native Darwin caller-scoped observations only; no Linux or Windows runtime claim.",
+    "Live inventory and metric values can change between captures; missing PID does not mean stopped.",
+    "At 80x24 all help sections require scrolling; at 120x40 Processes help requires scrolling.",
+    "The selected launchd detail fits at wider sizes, so PageDown there proves focus and selection preservation, not a required nonzero scroll distance.",
+    "Functional and visual acceptance only; not a performance, memory, freshness, or complete-host-coverage benchmark.",
+    "No content reads, package/service mutations, process actions, or elevated authority were requested or enabled."
+  ],
+  "cleanup": {
+    "owned_tmux_sessions": "Stopped in each harness finally block; no owned recording server command remains",
+    "owned_recording_socket_names_checked": 6,
+    "owned_recording_servers_remaining": 0,
+    "normal_native_child_shutdown": "Observed two tracked children per text session, all six exited after normal Ctrl+C",
+    "fixture_removed_after_main_review": true,
+    "empty_config_files_removed_after_main_review": true,
+    "created_harness_executables": 0,
+    "reproduction_harness": "Retained live_ui.py; it regenerates only its owned metadata fixture and empty configs",
+    "evidence_owner_only_permissions": true,
+    "private_evidence": "Ignored local images/evidence retained for final Main review; never publish native images"
+  },
+  "main_review": {
+    "accepted": true,
+    "representative_images": [
+      "80x24 Files help",
+      "120x40 Processes help",
+      "360x60 Name-sorted Files",
+      "80x24 Units Escape return"
+    ],
+    "observed": "Readable centered modal over actual application, useful full-width file frames and natural first names, service list-focus and exit cues."
+  }
+}
