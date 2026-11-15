@@ -36,7 +36,7 @@ Keep the trusted bundle's `brokers/` directory beside the console. A local conne
 
 Explicit `--local` grants **Home** for names, metadata, and bounded regular-file previews. If the working directory is outside Home, it also grants **Working directory**. These defaults do not authorize writes, process signals, service actions, or tracing. Use `--local --no-filesystem` to disable the default filesystem grants. Explicit `--root` grants replace them and are metadata-only unless combined with `--read-content`. SSH targets, saved profiles (including local profiles), and SDK authority defaults are unchanged; they do not acquire these CLI defaults.
 
-Directory observation is independent: `--local --root "workspace=$PWD" --observe-metadata` grants native metadata hints for those explicit roots only. Press `w` in Files to start; no watch starts merely because a grant exists. The flag requires explicit roots, conflicts with `--no-filesystem` and does not grant content reads. Saved roots use `observe_metadata`; the add-target form defaults it to no.
+Directory observation is independent: `--local --root "workspace=$PWD" --observe-metadata` permits native metadata observation for explicit roots only. In Files, `w` starts cheap hints; `W` explicitly starts bounded Live names. Neither starts merely because a grant exists. The flag requires explicit roots, conflicts with `--no-filesystem` and does not grant content reads. Saved roots use `observe_metadata`; the add-target form defaults it to no.
 
 Windows uses `systems-console.exe` and native paths. Use an interactive terminal. Three root chrome rows leave a **78 × 21** pane body at **80 × 24**, or **118 × 37** at **120 × 40**. Panes adapt their inspectors to that space. Below 60 × 18, the root shows a size warning instead of hiding necessary interaction context.
 
@@ -146,9 +146,10 @@ At 80 × 24, the directory sits beside selected metadata or an explicitly opened
 | Left / `h` / Backspace / `u` | Go to the native parent; never escape a granted root. |
 | `o` | Return to the root picker. |
 | `n` | Load the next page in the selected Name or Native order. |
-| `S` | Toggle global Name order / native streaming; restart this directory. |
-| `r` | Rediscover roots in the picker, or explicitly restart the directory at page one. |
-| `w` | Start/stop separately granted native invalidation for this directory only; never recursive or automatic. |
+| `S` | Toggle Name / Native browsing; from Live, explicitly exit into actual Native streaming. |
+| `r` | Rediscover roots or restart ordinary browsing. Restart a Live baseline only while its source is active. |
+| `w` | Start/stop cheap native hints; from Live, stop scans and retain stale Name-ordered cached rows. |
+| `W` | Explicitly start/stop bounded Live names; restart a stopped Live source. |
 | `[` / `]`, Alt+Left / Alt+Right | Move through bounded target history. This reopens targets, not cached cursors. |
 | `/` | Filter **loaded names only**. Enter accepts; Esc restores the previous filter; `Ctrl+U` clears typing. |
 | `i` | Toggle metadata and coverage detail. |
@@ -169,6 +170,14 @@ Only the selection receives an explicit metadata request. A preview holds one ra
 With explicit `observe_metadata` authority, `w` attaches one native immediate-directory source. **OBSERVING** acknowledges attachment, not a fresh baseline. **CHANGED** preserves old rows, selected metadata and preview bytes as **STALE**, abandons pending work and blocks further paging/content inspection until explicit `r`. Refresh retains the observation and compares a shared SDK checkpoint; later hints mark the result changed again. Name mode explicitly rebuilds its bounded index, while Native mode reloads lazy pages. Watch start and dirty notification never trigger a scan or stat/content read.
 
 Native loss or a selected ancestor moving ends observation as **STOPPED / STALE**. `r` can reread names but never restarts the source; explicit `w` is required. Navigation and pane/session close stop observation rather than silently following moved-out directories or reattaching elsewhere. Linux inotify and macOS kqueue advertise partial native coverage, not complete child-content history. At most two sources and 32 relative components are admitted; Windows observation is unsupported. See the [native observation contract](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem-observation.md).
+
+`W` explicitly admits a shared SDK Live view of **at most 512 names and 512 KiB charged state**, with natural directory-first order. Broker reserves native work and membership; SDK validates staged intervals and exposes only complete commits. The Console does not reconstruct wire transactions or collect native facts. The header separates RECONCILED, STALE, LIMIT and STOPPED. Counts describe interval observations, not an event audit.
+
+Live updates can insert/remove names while preserving exact-name selection. A commit never freshens previously inspected metadata or cached content; explicitly inspect/read again. Removing the selected name clears its owned bytes. Every removal needs native held-parent no-follow absence evidence; incomplete scans and permission failures do not become empty success. A state-byte limit can trigger before 512 names.
+
+`r` explicitly starts a new baseline only for an active Live source. Once stopped, use `W`; `r` does not reattach it. `S` returns to real Native pages. `w` switches to cheap hints without scanning and leaves cached rows stale until explicit refresh. Ordinary idle cursors expire after 30 seconds; refresh/navigation releases an already absent owner idempotently and joins any actual native close still running.
+
+Native work remains finite: two passes share the original cycle budget, with fixed native-hint coalescing rather than polling or endless retry. Sustained churn can stop convergence visibly. Windows observation, content streams, edits and history replay remain unsupported.
 
 Directory EOF means a live iterator reached its end. Concurrent changes can cause missing, repeated, or stale names; the view is not an atomic directory snapshot. A root confines lookup names, not data provenance: hard links and mounts can expose data with other names. This is not an OS sandbox. On macOS, regular-file checks do not promise atomic regular-only opens during hostile device substitution. Reads can update access times or cause native provider effects. Some kernel/provider calls can outlive request cancellation; native resource ownership remains charged until actual completion. See the broker's [filesystem contract](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem.md).
 

@@ -38,8 +38,8 @@ github.com/mattn/go-runewidth v0.0.30 h1:+KUuiDA4fF0R1p5FeueHefjDm+GIM+kWfFnDjyb
 github.com/mattn/go-runewidth v0.0.30/go.mod h1:3qAiGCV4Koz/yuveO58qUefmUTRm8r0IGEXZ9jeHp/8=
 github.com/muesli/cancelreader v0.2.2 h1:3I4Kt4BQjOR54NavqnDogx/MIoWBFa0StPA8ELUXHmA=
 github.com/muesli/cancelreader v0.2.2/go.mod h1:3XuTXfFS2VjM+HTLZY9Ak0l6eUKfijIfMUZ4EgX0QYo=
-github.com/omniviewdev/systems-broker v0.1.1-0.20261115183008-2e8b8133adef h1:JL5AMGfpuqa5UJyyFzoYLf6o18xgL7owmQsdKXsKXmo=
-github.com/omniviewdev/systems-broker v0.1.1-0.20261115183008-2e8b8133adef/go.mod h1:/aeqoHJMkznNAoqSdsC9juB1ZMmOGWmogMZvDxg4dik=
+github.com/omniviewdev/systems-broker v0.1.1-0.20261115233206-f3aac136536b h1:VLxlGNjFLHCIvoVJW6UVPcjyUwwhSTVHYsy7RZ46Z4A=
+github.com/omniviewdev/systems-broker v0.1.1-0.20261115233206-f3aac136536b/go.mod h1:/aeqoHJMkznNAoqSdsC9juB1ZMmOGWmogMZvDxg4dik=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=
 github.com/rivo/uniseg v0.4.7/go.mod h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88=
 github.com/xo/terminfo v1.0.0 h1:2ZpYzqWzyyytjk3TP6aJVDhkMAkc99/1xKQdA3TDTBY=

@@ -42,6 +42,8 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		return model.restartBrowsing()
 	case "w":
 		return model.toggleObservation()
+	case "W":
+		return model.toggleReconciliation()
 	case "S":
 		return model.toggleOrder()
 	case "[", "alt+left":
@@ -59,10 +61,7 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		model.showDetails = !model.showDetails
 		model.status = ""
 	case "x":
-		if model.preview != nil {
-			model.previewHex, model.previewMode = !model.previewHex, true
-			model.previewLine = 0
-		}
+		model.togglePreviewFormat()
 	case ">":
 		return model.shiftRange(1)
 	case "<":
@@ -75,17 +74,36 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (model *Model) togglePreviewFormat() {
+	if model.preview != nil {
+		model.previewHex, model.previewMode = !model.previewHex, true
+		model.previewLine = 0
+	}
+}
+
 func (model *Model) restartBrowsing() tea.Cmd {
 	if model.picker {
 		model.history, model.target = nil, nil
 		model.historyIndex = -1
 		return model.showRoots(true)
 	}
+	if model.live {
+		if model.reconciliation == nil {
+			model.status = reconciliationStoppedStatus
+			return nil
+		}
+		return model.restartReconciliation()
+	}
 	model.saveSelection()
 	return model.startDirectory("Refreshing directory")
 }
 
 func (model *Model) toggleOrder() tea.Cmd {
+	if model.live {
+		model.saveSelection()
+		model.nativeOrder = true
+		return model.startDirectory("Live off · Native order")
+	}
 	model.saveSelection()
 	model.nativeOrder = !model.nativeOrder
 	if model.picker {
@@ -321,9 +339,18 @@ func (*Model) Help() []pane.HelpBinding {
 		{Keys: "← / h / Backspace", Action: "Parent directory", Group: helpGroupBrowse},
 		{Keys: "o", Action: "Choose granted root", Group: helpGroupBrowse},
 		{Keys: "[ / ]", Action: "Back / forward history", Group: helpGroupBrowse},
-		{Keys: "S", Action: "Toggle global Name / streaming Native order", Group: helpGroupDirectory},
-		{Keys: "r", Action: "Refresh selected order; keep observation", Group: helpGroupDirectory},
-		{Keys: "w", Action: "Start / stop this directory observation", Group: helpGroupDirectory},
+		{
+			Keys:   "S",
+			Action: "Toggle global Name / streaming Native order; exit Live to Native",
+			Group:  helpGroupDirectory,
+		},
+		{
+			Keys:   "r",
+			Action: "Refresh; keep cheap observation / restart active Live baseline",
+			Group:  helpGroupDirectory,
+		},
+		{Keys: "w", Action: "Start / stop cheap directory observation", Group: helpGroupDirectory},
+		{Keys: "W", Action: "Start / stop bounded Live names (512); required after STOPPED", Group: helpGroupDirectory},
 		{Keys: "n", Action: "Load next page", Group: helpGroupDirectory},
 		{Keys: "/", Action: "Filter loaded names only", Group: helpGroupDirectory},
 		{Keys: "Esc", Action: "Clear filter / preview / return", Group: helpGroupDirectory},

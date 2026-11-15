@@ -8,9 +8,10 @@ import (
 )
 
 func (model *Model) showRoots(discover bool) tea.Cmd {
-	cleanup := sequence(model.resetObservation(), model.stopView())
+	cleanup := sequence(model.resetReconciliation(), sequence(model.resetObservation(), model.stopView()))
 	model.picker = true
 	model.rows = directoryRows{}
+	model.cachedDirectory = false
 	model.filter, model.filterBefore = "", ""
 	model.editingFilter = false
 	model.loading, model.restart = discover, false
@@ -59,6 +60,8 @@ func (model *Model) acceptRoots(message *rootsMsg) {
 	model.readBound = min(uint32(previewBytes), message.result.GetMaxReadBytes())
 	model.observationLimit = message.result.GetMaxObservations()
 	model.observationPathLimit = message.result.GetMaxObservationPathComponents()
+	model.liveEntryLimit = min(uint32(retainedRows), message.result.GetMaxReconciliationEntries())
+	model.liveStateLimit = min(uint32(reconciliationStateBytes), message.result.GetMaxReconciliationStateBytes())
 	model.table.Sync(&model.roots)
 	if model.roots.Len() == 0 {
 		model.status = "No roots granted"
@@ -69,15 +72,21 @@ func (model *Model) acceptRoots(message *rootsMsg) {
 
 func (model *Model) startDirectory(status string) tea.Cmd {
 	var observationCleanup tea.Cmd
+	wasLive := model.live
+	liveCleanup := model.resetReconciliation()
+	if wasLive {
+		model.knownChanged = false
+	}
 	if model.observationTarget != nil && !sameLocation(model.observationTarget, model.target) {
 		observationCleanup = model.resetObservation()
 	}
-	cleanup := sequence(observationCleanup, model.stopView())
+	cleanup := sequence(liveCleanup, sequence(observationCleanup, model.stopView()))
 	if model.observation != nil {
 		model.refresh = model.observation.checkpoint()
 	}
 	model.picker = false
 	model.rows = directoryRows{encoding: model.target.root.GetNameEncoding()}
+	model.cachedDirectory = false
 	model.filter, model.filterBefore = "", ""
 	model.editingFilter = false
 	model.pageNumber, model.observed = 0, 0
@@ -106,6 +115,10 @@ func (model *Model) startDirectory(status string) tea.Cmd {
 }
 
 func (model *Model) loadNext() tea.Cmd {
+	if model.live {
+		model.status = "Live names bounded to 512 · S Native"
+		return nil
+	}
 	if model.knownChanged && model.restart {
 		model.status = "CHANGED · r refresh"
 		return nil

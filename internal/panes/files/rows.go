@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
@@ -26,6 +27,7 @@ type fileRow struct {
 	kind       v1.FilesystemEntryType
 	accessible bool
 	hasSize    bool
+	change     client.FilesystemDirectoryChangeKind
 }
 
 type directoryPage struct {
@@ -40,6 +42,7 @@ type rowRef struct {
 }
 
 type directoryRows struct {
+	source   string
 	pages    []directoryPage
 	visible  []rowRef
 	bytes    int
@@ -55,6 +58,16 @@ func (rows *directoryRows) Key(index int) string { return rows.at(index).key }
 func (rows *directoryRows) Cells(index int, cells []string) {
 	row := rows.at(index)
 	cells[0] = row.display
+	if rows.source != "" {
+		switch row.change {
+		case client.FilesystemDirectoryAdded:
+			cells[0] = "+ " + row.display
+		case client.FilesystemDirectoryUpdated:
+			cells[0] = "~ " + row.display
+		case client.FilesystemDirectoryUnchanged:
+			cells[0] = "  " + row.display
+		}
+	}
 	cells[1] = entryType(row.kind)
 	cells[2] = "—"
 	if row.hasSize {
@@ -91,21 +104,57 @@ func (rows *directoryRows) add(entries []*v1.FilesystemEntry, number, firstOrdin
 	}
 	page := directoryPage{number: number, rows: make([]fileRow, 0, len(entries)), bytes: size}
 	for index, entry := range entries {
-		native := string(entry.GetName())
-		ordinal := firstOrdinal + uint64(index)
-		key := strconv.FormatUint(ordinal, 10) + ":" + native
-		display := nativeDisplayName(native, entry.GetDisplayName(), rows.encoding)
-		match := strings.ToLower(display)
-		page.rows = append(page.rows, fileRow{
-			native: native, display: display, match: match, key: key,
-			ordinal: ordinal, kind: entry.GetType(), accessible: entry.GetAccessibleName(),
-			size: entry.GetMetadata().GetSize(), hasSize: entry.GetMetadata() != nil && entry.GetMetadata().Size != nil,
-		})
+		page.rows = append(page.rows, makeFileRow(entry, firstOrdinal+uint64(index), "", rows.encoding))
 	}
 	rows.pages = append(rows.pages, page)
 	rows.bytes += page.bytes
 	rows.loaded += len(page.rows)
 	rows.filter(filter)
+	return true
+}
+
+func makeFileRow(entry *v1.FilesystemEntry, ordinal uint64, source string, encoding v1.FilesystemNameEncoding) fileRow {
+	native := string(entry.GetName())
+	prefix := source
+	if prefix == "" {
+		prefix = strconv.FormatUint(ordinal, 10)
+	}
+	display := nativeDisplayName(native, entry.GetDisplayName(), encoding)
+	return fileRow{
+		native: native, display: display, match: strings.ToLower(display), key: prefix + ":" + native,
+		ordinal: ordinal, kind: entry.GetType(), accessible: entry.GetAccessibleName(),
+		size: entry.GetMetadata().GetSize(), hasSize: entry.GetMetadata() != nil && entry.GetMetadata().Size != nil,
+	}
+}
+
+// SDK pages may be short because their encoded-entry budget is independent of
+// the display window. Keep only bounded rows, never protobuf pages or an index.
+func (rows *directoryRows) appendReconciled(
+	entries []*v1.FilesystemEntry, changes []client.FilesystemDirectoryChangeKind, total int,
+) bool {
+	start := rows.loaded
+	if start < 0 || start > retainedRows || len(entries) > retainedRows-start || len(changes) != len(entries) ||
+		total < 0 || total > retainedRows {
+		return false
+	}
+	ordinal := uint64(start)
+	size := pageCost(entries, ordinal) + len(entries)*(len(rows.source)+1)
+	if rows.bytes+size > retainedBytes {
+		return false
+	}
+	if len(rows.pages) == 0 {
+		rows.pages = []directoryPage{{number: 1, rows: make([]fileRow, 0, total)}}
+	}
+	page := &rows.pages[0]
+	for index, entry := range entries {
+		row := makeFileRow(entry, ordinal, rows.source, rows.encoding)
+		ordinal++
+		row.change = changes[index]
+		page.rows = append(page.rows, row)
+	}
+	page.bytes += size
+	rows.bytes += size
+	rows.loaded += len(entries)
 	return true
 }
 

@@ -5,9 +5,9 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 ## Source and toolchain
 
 - Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
-- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115183008-2e8b8133adef`; earlier evidence below names its own preceding broker checkpoint.
+- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115233206-f3aac136536b`; earlier evidence below names its own preceding broker checkpoint.
 - Console core milestone: `ea64f5b`; runtime acceptance fixes follow that checkpoint.
-- No production module replacements or neighboring workspace. The temporary pre-push integration workspace was removed after standalone checks passed.
+- No production module replacements or neighboring workspace. The temporary integration workspace was removed; standalone immutable-dependency checks passed.
 - Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
 
 ## Observed checks
@@ -61,7 +61,7 @@ The recorder must wait for real committed states, preserve failures rather than 
 
 ## Boundaries that remain deliberate
 
-Filesystem browsing is read-only and paginated: bounded global Name order is the default, while explicit Native mode preserves streaming order. Previews require separate content permission and retain at most one bounded range. Directory watches, file edits, arbitrary commands and package transactions are not hidden features. Package inventory uses native Linux dpkg or Darwin Homebrew metadata; service mutation targets Linux systemd system scope only. Trace-access capability information does not enable privileged tracing. Windows filesystem behavior remains explicitly experimental and unverified, separate from older broker telemetry acceptance.
+Filesystem browsing is read-only: bounded global Name order, explicit Native streaming and separately granted cheap hints or bounded Live reconciliation. Previews need independent content permission. File edits, arbitrary commands and package transactions are not hidden features. Native Windows filesystem/observation execution remains unverified; older telemetry acceptance does not promote it.
 
 ## Application-first UI revision
 
@@ -143,3 +143,17 @@ The real add-target form exposes default-off observation consent at both geometr
 [Native SDK evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/filesystem-observation-native.json) covers Darwin and non-root Linux arm64, a 10,000-entry directory, eight queued valid hints preceding terminal source loss, move-out containment, held-root rename, checkpoint invalidation and continued unary operations. CPU/heap profiling used actual native Broker/SDK work over owned in-process framed transport; scenario allocations include fixture creation and transport, not only collection. Native notification coverage remains partial.
 
 All verifier-owned processes, terminal servers, profiles, fixtures and capture helpers were removed. Ignored private images/reports and useful profiles remain. Native Windows observation, SSH-specific observation execution, bounded reconciled deltas/deletion proofs, metadata history, content streams and conditional edits are not claimed. The [delivery ledger](https://github.com/omniviewdev/systems-broker/blob/main/docs/implementation-progress.md) retains those separate boundaries.
+
+## Bounded Live directory reconciliation
+
+Explicit `W` consumes the Broker's version-2 bounded names/types source. SDK owns interval validation, membership, natural ordering and epoch viewports; Console owns only bounded presentation and selection. `w` remains enumeration-free. No content, mutation, recursive, replay or automatic-restart authority follows.
+
+Architecture review fixed source/SDK memory-charge drift, proof bookkeeping consuming candidate state, allocation before admission, lost post-scan hints and canceled waiter wake theft. Native few-file bursts initially exhausted immediate retries; fixed coalescing stays inside the original finite cycle. Budget exhaustion now remains RESOURCE_EXHAUSTED and displays LIMIT, rather than an ambiguous resync stop. A cached Live-to-cheap selection bug could attach old bytes to another row; selection changes now clear and wipe mismatched evidence.
+
+[Actual UI evidence](evidence/filesystem-reconciliation-ui.json) covers 120×40 and 80×24 native terminals: baseline, additions/removals, same-turn bursts, natural order/full width, short SDK page fragments, exact-name selection, cached preview STALE across commits, selected removal, cheap-mode switching, active-only restart, actual Native exit, help/Escape/global navigation, native ancestor loss, LIMIT retention and bounded churn. Initial monochrome captures inherited `TERM=dumb` and `NO_COLOR=1`; corrected captures used a real true-color PTY, not image recoloring.
+
+The same interaction exposed a separate idle-cursor defect: `S` then `r` after approximately 33 seconds left a persistent Cleanup failed status despite expiry. Authorized release now acknowledges an absent owner idempotently, atomically claims any existing close and joins its actual native completion. Strict resume/replay/root/query checks remain. A controlled real-native close regression uses `testing/synctest` to prove no early acknowledgement or early resource release. Fresh native S→r after 33.012 seconds, then Live, paging and navigation passed at both sizes without Cleanup failed.
+
+[Native Broker/SDK evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/filesystem-reconciliation-native.json) covers thirteen Darwin and eleven non-root Linux scenarios, with 256/512-name Darwin profiles through real framed transport. CPU/heap samples include fixture and harness overhead. Linux filesystem races also passed without network or capabilities. These are not native Windows, SSH-specific reconciliation, atomic-snapshot, persistent-absence, content-freshness or throughput guarantees. Private raw images, commands, prior failures and profiles remain separate from README assets.
+
+Final [standalone build evidence](evidence/filesystem-reconciliation-build.json) records the published Broker pin, scoped race checks, zero-issue golden lint, clean formatter/protobuf gates and release artifact build. Native terminal captures exercised the same reconciliation behavior before the final concurrent-close claim hardening; deterministic native-close race tests cover that final change.

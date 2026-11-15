@@ -20,6 +20,8 @@ type Model struct {
 	observation          *observationOwner
 	observationTarget    *location
 	refresh              observationRefresh
+	reconciliationSource reconciliationSource
+	reconciliation       *reconciliationOwner
 	sessionCtx           context.Context
 	viewCtx              context.Context
 	selectCtx            context.Context
@@ -45,6 +47,13 @@ type Model struct {
 	roots                rootRows
 	restore              anchor
 	rows                 directoryRows
+	reconciliationEpoch  uint64
+	liveEpoch            uint64
+	liveEntryLimit       uint32
+	liveStateLimit       uint32
+	liveAdded            int
+	liveUpdated          int
+	liveRemoved          int
 	sessionEpoch         uint64
 	viewEpoch            uint64
 	observationEpoch     uint64
@@ -82,6 +91,11 @@ type Model struct {
 	observationStopped   bool
 	knownChanged         bool
 	selectionStale       bool
+	live                 bool
+	liveReady            bool
+	liveStopped          bool
+	liveLimited          bool
+	cachedDirectory      bool
 }
 
 // New creates an unbound pane. Root owns the theme pointer and terminal frame.
@@ -115,6 +129,8 @@ func (model *Model) Bind(bound *session.Session) tea.Cmd {
 	if bound == nil {
 		model.api, model.sessionCtx = nil, nil
 		model.observationSource = nil
+		model.reconciliationSource = nil
+		model.liveEntryLimit, model.liveStateLimit = 0, 0
 		model.observationLimit, model.observationPathLimit = 0, 0
 		model.sessionEpoch = 0
 		model.roots = rootRows{}
@@ -125,6 +141,7 @@ func (model *Model) Bind(bound *session.Session) tea.Cmd {
 	}
 	model.api, model.sessionCtx = bound.Client(), bound.Context()
 	model.observationSource = sdkObservationSource{client: bound.Client()}
+	model.reconciliationSource = sdkReconciliationSource{client: bound.Client()}
 	model.sessionEpoch, model.active = bound.Epoch(), true
 	model.cleanupErr = nil
 	if previousEpoch == model.sessionEpoch && model.target != nil && !model.picker {
@@ -144,8 +161,9 @@ func (model *Model) Bind(bound *session.Session) tea.Cmd {
 func (model *Model) Close() tea.Cmd {
 	model.saveSelection()
 	model.active = false
-	cleanup := sequence(model.resetObservation(), model.stopView())
+	cleanup := sequence(model.resetReconciliation(), sequence(model.resetObservation(), model.stopView()))
 	model.rows = directoryRows{}
+	model.cachedDirectory = false
 	model.loading = false
 	model.editingFilter = false
 	model.status = "Inactive"
@@ -170,6 +188,8 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		model.acceptPreview(&event)
 	case observationMsg:
 		command = model.acceptObservation(&event)
+	case reconciliationMsg:
+		command = model.acceptReconciliation(&event)
 	case cleanupMsg:
 		if model.active && event.session == model.sessionEpoch && event.err != nil {
 			model.cleanupErr = event.err
@@ -188,7 +208,11 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 
 func (model *Model) nextEpoch() epoch {
 	model.request++
-	return epoch{session: model.sessionEpoch, view: model.viewEpoch, request: model.request}
+	stamp := epoch{session: model.sessionEpoch, view: model.viewEpoch, request: model.request}
+	if model.live {
+		stamp.source, stamp.directory = model.reconciliationEpoch, model.liveEpoch
+	}
+	return stamp
 }
 
 func (model *Model) valid(stamp epoch, request uint64) bool {

@@ -1,0 +1,83 @@
+{
+  "native_application": true,
+  "mocked": false,
+  "terminals": [
+    {
+      "geometry": "120x40",
+      "live_sequence": [
+        195,
+        196,
+        195
+      ],
+      "membership_states": [
+        {
+          "capture": "01-live-baseline",
+          "cleanup_failed": false
+        },
+        {
+          "capture": "02-live-addition",
+          "cleanup_failed": false
+        },
+        {
+          "capture": "03-live-removal",
+          "cleanup_failed": false
+        }
+      ],
+      "native_S_to_r_seconds": 33.012473,
+      "cleanup_failed_after_expiry": false,
+      "active_Live_restart_passed": true,
+      "native_paging_and_navigation_passed": true
+    },
+    {
+      "geometry": "80x24",
+      "live_sequence": [
+        195,
+        196,
+        195
+      ],
+      "membership_states": [
+        {
+          "capture": "01-live-baseline",
+          "cleanup_failed": false
+        },
+        {
+          "capture": "02-live-addition",
+          "cleanup_failed": false
+        },
+        {
+          "capture": "03-live-removal",
+          "cleanup_failed": false
+        }
+      ],
+      "native_S_to_r_seconds": 33.012461,
+      "cleanup_failed_after_expiry": false,
+      "active_Live_restart_passed": true,
+      "native_paging_and_navigation_passed": true
+    }
+  ],
+  "other_updated_native_cases": [
+    "small multi-file burst stays LIVE",
+    "directory-first natural ordering and full-width layout",
+    "byte-bounded SDK viewport fragments",
+    "selected preview remains STALE across Dirty and Commit",
+    "selected native name preserved through insertion",
+    "selected removal clears owned bytes",
+    "Live-to-cheap new selection does not show prior content",
+    "explicit r/W/S and help/Escape/global navigation",
+    "native ancestor loss retains STOPPED stale rows",
+    "state-byte exhaustion shows LIMIT and retained sentinel",
+    "tight churn can stop visibly rather than loop forever"
+  ],
+  "failure_provenance": [
+    "initial TERM=dumb/NO_COLOR=1 capture setup corrected without image recoloring",
+    "old few-file burst and budget-code failures retained before fixes",
+    "33-second expired cursor cleanup failure retained before idempotent native release fix"
+  ],
+  "scope_limits": [
+    "No native Windows or SSH-specific reconciliation acceptance",
+    "No atomic snapshot, persistent absence, content freshness or throughput guarantee",
+    "Final concurrent-close ownership hardening covered by deterministic race tests; prior terminal images exercise the same release contract"
+  ],
+  "raw_private_images_and_reports_retained": true,
+  "owned_terminal_processes_and_fixture_copies_cleaned": true
+}

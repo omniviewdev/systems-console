@@ -1,0 +1,63 @@
+{
+  "milestone": "bounded filesystem directory reconciliation",
+  "toolchain": "go1.27.4",
+  "broker_commit": "f3aac136536b79b13fd0ebe3f2270dd285d58ee2",
+  "broker_module": "github.com/omniviewdev/systems-broker",
+  "broker_version": "v0.1.1-0.20261115233206-f3aac136536b",
+  "broker_sum": "h1:VLxlGNjFLHCIvoVJW6UVPcjyUwwhSTVHYsy7RZ46Z4A=",
+  "module_workspace": "off; temporary integration workspace removed",
+  "checks": [
+    {
+      "repository": "systems-broker",
+      "command": "go test -race -count=1 ./internal/filesystem ./internal/runtime ./internal/protocol ./pkg/client",
+      "platform": "darwin/arm64",
+      "result": "passed"
+    },
+    {
+      "repository": "systems-broker",
+      "command": "go test -mod=readonly -race -count=1 ./internal/filesystem",
+      "platform": "linux/arm64",
+      "environment": "native container; non-root; no network; read-only root; capabilities dropped",
+      "result": "passed"
+    },
+    {
+      "repository": "systems-console",
+      "command": "go test -mod=readonly -race -count=1 ./internal/panes/files ./internal/app",
+      "platform": "darwin/arm64",
+      "dependency": "published immutable Broker module; GOWORK=off",
+      "result": "passed"
+    },
+    {
+      "repositories": ["systems-broker", "systems-console"],
+      "command": ".tools/golangci-lint run --timeout=10m ./...",
+      "tool": "repository-pinned golangci-lint v2.15.0; golden baseline",
+      "result": "zero issues in both repositories; no new lint exceptions"
+    },
+    {
+      "repositories": ["systems-broker", "systems-console"],
+      "command": ".tools/golangci-lint fmt --diff ./...",
+      "result": "clean"
+    },
+    {
+      "repository": "systems-broker",
+      "commands": ["bash scripts/proto.sh fmt-check", "bash scripts/proto.sh lint"],
+      "result": "passed after schema generation; no subsequent schema changes"
+    },
+    {
+      "repository": "systems-console",
+      "command": "make build brokers",
+      "environment": "complete Go 1.27.4 toolchain; GOWORK=off",
+      "result": "built Console and six Broker artifacts from published module",
+      "broker_targets": ["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64"]
+    }
+  ],
+  "native_evidence": "https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/filesystem-reconciliation-native.json",
+  "ui_evidence": "filesystem-reconciliation-ui.json",
+  "limits": [
+    "Cross-build success does not establish native Windows acceptance.",
+    "Native terminal captures preceded final concurrent-close claim hardening; deterministic native-close race tests cover that final change.",
+    "No SSH-specific reconciliation acceptance or universal throughput claim.",
+    "Reconciliation commits names and types, not atomic snapshots or fresh content/metadata.",
+    "History, content subscriptions and conditional filesystem mutations remain outside this milestone."
+  ]
+}

@@ -86,9 +86,11 @@ type historyEntry struct {
 }
 
 type epoch struct {
-	session uint64
-	view    uint64
-	request uint64
+	session   uint64
+	view      uint64
+	request   uint64
+	source    uint64
+	directory uint64
 }
 
 type rootsMsg struct {

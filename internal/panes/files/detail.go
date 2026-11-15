@@ -15,16 +15,21 @@ import (
 const staleSelectionStatus = "Selection stale · r refresh"
 
 func (model *Model) inspectSelection() tea.Cmd {
+	row := model.selectedRow()
 	if model.selectionInspectionBlocked() {
+		if row == nil || row.key != model.metadataKey {
+			model.clearSelection()
+			model.selectionStale = true
+			model.layout()
+		}
 		return nil
 	}
-	row := model.selectedRow()
 	if row == nil {
 		model.clearSelection()
 		model.layout()
 		return nil
 	}
-	if row.key == model.metadataKey {
+	if row.key == model.metadataKey && !model.selectionStale {
 		return nil
 	}
 	model.clearSelection()
@@ -50,7 +55,7 @@ func (model *Model) inspectSelection() tea.Cmd {
 }
 
 func (model *Model) acceptMetadata(message *metadataMsg) tea.Cmd {
-	if !model.valid(message.epoch, model.metadataID) || message.key != model.metadataKey {
+	if !model.validSelection(message.epoch, model.metadataID) || message.key != model.metadataKey {
 		return nil
 	}
 	model.metadataBusy = false
@@ -62,7 +67,7 @@ func (model *Model) acceptMetadata(message *metadataMsg) tea.Cmd {
 		model.openAfterStat = false
 		return nil
 	}
-	if row := model.selectedRow(); row != nil && row.key == message.key {
+	if row := model.selectedRow(); !model.live && row != nil && row.key == message.key {
 		metadata := message.entry.GetMetadata()
 		row.kind = message.entry.GetType()
 		row.size = metadata.GetSize()
@@ -132,8 +137,9 @@ func (model *Model) startPreview(offset uint64) tea.Cmd {
 		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE {
 		return nil
 	}
-	if model.selectionStale || model.selectCtx == nil || model.selectCtx.Err() != nil {
-		model.status = staleSelectionStatus
+	if model.selectionStale || model.selectCtx == nil || model.selectCtx.Err() != nil ||
+		model.live && !model.reconciliationCurrent(model.liveEpoch) {
+		model.status = model.staleSelectionLabel()
 		return nil
 	}
 	root := model.target.root
@@ -183,6 +189,14 @@ func (model *Model) startPreview(offset uint64) tea.Cmd {
 }
 
 func (model *Model) selectionInspectionBlocked() bool {
+	if model.live {
+		if model.liveEpoch != 0 && model.reconciliationCurrent(model.liveEpoch) &&
+			model.viewCtx != nil && model.viewCtx.Err() == nil {
+			return false
+		}
+		model.status = "Selection stale · await names / W restart"
+		return true
+	}
 	if !model.knownChanged && model.viewCtx != nil && model.viewCtx.Err() == nil {
 		return false
 	}
@@ -191,7 +205,7 @@ func (model *Model) selectionInspectionBlocked() bool {
 }
 
 func (model *Model) acceptPreview(message *previewMsg) {
-	if !model.valid(message.epoch, model.readID) || message.key != model.metadataKey ||
+	if !model.validSelection(message.epoch, model.readID) || message.key != model.metadataKey ||
 		message.owner != model.readOwner {
 		message.owner.Abandon()
 		return
@@ -208,6 +222,28 @@ func (model *Model) acceptPreview(message *previewMsg) {
 		model.previewHex = !textLike(model.preview.Result().GetData())
 	}
 	model.layout()
+}
+
+func (model *Model) reconciliationCurrent(directory uint64) bool {
+	return model.reconciliation != nil && model.reconciliation.current(directory)
+}
+
+func (model *Model) validSelection(stamp epoch, request uint64) bool {
+	if !model.valid(stamp, request) {
+		return false
+	}
+	if !model.live {
+		return stamp.source == 0
+	}
+	return stamp.source == model.reconciliationEpoch && stamp.directory == model.liveEpoch &&
+		model.reconciliationCurrent(stamp.directory)
+}
+
+func (model *Model) staleSelectionLabel() string {
+	if model.live {
+		return "Selection stale · Enter inspects"
+	}
+	return staleSelectionStatus
 }
 
 func (model *Model) shiftRange(direction int) tea.Cmd {

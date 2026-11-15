@@ -166,6 +166,10 @@ func (model *Model) toggleObservation() tea.Cmd {
 		model.status = "Observation off"
 		return model.stopObservation()
 	}
+	if model.live {
+		cleanup := sequence(model.resetReconciliation(), model.invalidateDirectory())
+		return sequence(cleanup, model.toggleObservation())
+	}
 	root := model.target.root
 	if !root.GetObserveMetadataAllowed() {
 		model.status = "Observation disabled for this root"
@@ -262,7 +266,7 @@ func (model *Model) invalidateDirectory() tea.Cmd {
 }
 
 // invalidateSelection preserves displayed evidence but abandons pending SDK
-// ownership. Existing metadata and preview bytes remain visibly stale until r.
+// ownership. Cached metadata and preview bytes require explicit refresh or inspection.
 func (model *Model) invalidateSelection() {
 	if model.selectCancel != nil {
 		model.selectCancel()
@@ -309,6 +313,9 @@ func observationPolicy(root *v1.FilesystemRoot) string {
 	}
 	if !root.GetObserveMetadataSupported() {
 		return "unsupported"
+	}
+	if root.GetReconciliationSupported() {
+		return "available · w hints / W Live"
 	}
 	return "available · w starts"
 }

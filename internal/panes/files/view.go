@@ -62,6 +62,10 @@ func (model *Model) directoryView() string {
 	if model.rows.Len() == 0 {
 		content = "No entries loaded"
 		switch {
+		case model.live && model.liveStopped:
+			content = "Live stopped · W restart / S Native"
+		case model.live && model.liveEpoch == 0:
+			content = "SYNCING · bounded directory names…"
 		case model.loading:
 			content = "Loading directory…"
 			if !model.nativeOrder {
@@ -125,6 +129,9 @@ func (model *Model) footerLine() string {
 		selected = model.table.Index() + 1
 	}
 	status := fmt.Sprintf("%d/%d", selected, rows.Len())
+	if model.live {
+		status += fmt.Sprintf(" · +%d ~%d −%d · Enter inspect", model.liveAdded, model.liveUpdated, model.liveRemoved)
+	}
 	if model.preview != nil && !model.picker {
 		result := model.preview.Result()
 		status += fmt.Sprintf(" · @%d · %s", result.GetOffset(), ui.Bytes(uint64(len(result.GetData()))))
@@ -153,6 +160,14 @@ func (model *Model) footerLine() string {
 }
 
 func (model *Model) coverage() string {
+	if model.live {
+		return model.reconciliationStatus() + " · " + strconv.Itoa(model.rows.loaded) + " names"
+	}
+	if model.cachedDirectory {
+		return model.observationCoverage(
+			model.orderName() + " · CACHED · STALE · " + strconv.Itoa(model.rows.loaded) + " names",
+		)
+	}
 	if model.loading && !model.nativeOrder && model.pageNumber == 0 {
 		return model.observationCoverage("Name · INDEXING · S Native")
 	}
@@ -232,11 +247,19 @@ func (model *Model) inspectionLines(lines []string) []string {
 			"Generation  "+model.target.root.GetReference().GetGeneration(),
 		)
 	}
-	lines = append(lines, fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed))
+	switch {
+	case model.live:
+		lines = append(lines, fmt.Sprintf("Live epoch %d · %s", model.liveEpoch, model.reconciliationCounts()),
+			"Names/types · Enter inspects metadata")
+	case model.cachedDirectory:
+		lines = append(lines, "Cached "+model.orderName()+" names · r refresh")
+	default:
+		lines = append(lines, fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed))
+	}
 	if state := model.observationStatus(); state != "" {
 		lines = append(lines, state)
 	}
-	if !model.nativeOrder {
+	if !model.live && !model.cachedDirectory && !model.nativeOrder {
 		charged := unknownValue
 		if indexBytes := model.indexBytes; indexBytes >= 0 {
 			charged = ui.Bytes(uint64(indexBytes))
@@ -333,7 +356,10 @@ func (model *Model) metadataLines() []string {
 	}
 	if model.metadata == nil {
 		if model.selectionStale {
-			return append(lines, "STALE · r refresh", "")
+			return append(lines, model.staleSelectionLabel(), "")
+		}
+		if model.live {
+			return append(lines, "Metadata — · Enter inspects", "")
 		}
 		return append(lines, "Metadata —", "")
 	}
