@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "platform": "darwin/arm64",
+  "broker_dependency": "v0.1.1-0.20261115015627-a3c18a2aef0d",
+  "scenario": "Actual local workstation, not the prior non-root Linux fixture",
+  "successful_sessions": 12,
+  "actual_pty_sizes": ["240x60", "80x24"],
+  "processes": {
+    "observed_loaded_range": [1233, 1253],
+    "committed_streaming_frames_per_size": 14,
+    "approximate_steady_clip_seconds": 22,
+    "resource_exhausted_observed": false,
+    "native_partial_coverage_remained_visible": true
+  },
+  "filesystem": {
+    "plain_local_default": "Home",
+    "grant_count_on_this_working_directory": 1,
+    "access": "read-only with separately represented preview permission",
+    "actual_home_directory_entered": true,
+    "loaded_metadata_entries": 128,
+    "iterator_state": "MORE",
+    "complete_directory_inventory_claimed": false,
+    "existing_file_contents_opened": false,
+    "gap_stale_or_receive_exhaustion_in_directory_proof": false
+  },
+  "launchd": {
+    "observed_label_count": 1030,
+    "typed_scopes": ["system", "user/<caller-uid>"],
+    "positive_native_pids_visible": true,
+    "native_partial_coverage_remained_visible": true,
+    "control_actions_requested": false
+  },
+  "homebrew": {
+    "installed_metadata_rows": 439,
+    "formula_kegs": 426,
+    "casks": 13,
+    "both_kinds_displayed_at_both_sizes": true,
+    "package_mutations_or_network_refresh_requested": false,
+    "native_partial_coverage_remained_visible": true
+  },
+  "autodiscovery": {
+    "executable": "dist/systems-console",
+    "flags": ["--local", "--config <private-fixture>", "--ssh-config <comment-only-fixture>", "--no-mouse"],
+    "broker_override": false,
+    "root_override": false,
+    "published_dependency_and_adjacent_broker_artifacts_used": true
+  },
+  "verification": {
+    "successful_recordings_fully_decoded": true,
+    "console_exit_status": 0,
+    "console_stderr_empty": true,
+    "actual_return_to_shell_observed": true,
+    "integration_owner_reviewed_representative_native_frames": true
+  },
+  "limits": [
+    "Metadata and inventory observations are caller-scoped, sampled, and may be partial.",
+    "No package update, service mutation, file-content inspection, or privilege elevation was performed.",
+    "A rapid scripted Escape/Escape package-filter transition was ambiguous; independent formula and cask sessions verified both kinds without claiming that timing issue fixed.",
+    "An early startup-navigation timeout and screenshot race were harness failures, not silently promoted acceptance.",
+    "These are functional native UI observations, not Console FPS, peak memory, or six-platform runtime benchmarks.",
+    "Private screenshots, native process/application names, home-directory names, terminal transcripts, credentials and raw inventories are not included in this public evidence."
+  ]
+}

@@ -71,7 +71,14 @@ func (m *Model) beginInspect(action v1.ServiceControlAction) tea.Cmd {
 	m.resizeTable()
 	row := m.selected()
 	if row == nil {
-		m.notice = "No received unit selected"
+		m.notice = "No received service selected"
+		return nil
+	}
+	if row.native.GetManager() == managerLaunchd {
+		m.notice = ""
+		if action != v1.ServiceControlAction_SERVICE_CONTROL_ACTION_UNSPECIFIED {
+			m.notice = "launchd control not implemented · no action submitted"
+		}
 		return nil
 	}
 	if !m.active || m.sdk == nil || m.ctx == nil || m.ctx.Err() != nil {
@@ -80,6 +87,10 @@ func (m *Model) beginInspect(action v1.ServiceControlAction) tea.Cmd {
 	}
 	if row.native.GetManager() == "" {
 		m.notice = "Unknown manager · inspection unavailable"
+		return nil
+	}
+	if row.scope == "" {
+		m.notice = "Unknown native scope · inspection unavailable"
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, inspectionTimeout)
@@ -141,6 +152,10 @@ func inspectionMatches(result *v1.ServiceControlInspectResult, row *serviceRow, 
 func (m *Model) requestAction(action v1.ServiceControlAction) tea.Cmd {
 	if m.executing {
 		m.notice = "Operation pending · outcome unknown"
+		return nil
+	}
+	if row := m.selected(); row != nil && row.native.GetManager() == managerLaunchd {
+		m.notice = "launchd control not implemented · no action submitted"
 		return nil
 	}
 	if m.inspection == nil || m.inspectionKey != m.table.Selected() {

@@ -31,10 +31,12 @@ const (
 	searchExtraWidth  = 2
 	stateColumnWidth  = 9
 	subColumnWidth    = 10
+	scopeColumnWidth  = 15
 	pidColumnWidth    = 7
 	wheelScrollRows   = 3
 	keyEscape         = "esc"
 	labelUnknown      = "unknown"
+	managerLaunchd    = "launchd"
 )
 
 type (
@@ -77,6 +79,7 @@ type Model struct {
 	host            string
 	status          string
 	notice          string
+	observationErr  string
 	inspectionKey   string
 	search          textinput.Model
 	rows            serviceRows
@@ -93,6 +96,7 @@ type Model struct {
 	executeID       requestID
 	syncState       v1.SyncState
 	inspectAction   v1.ServiceControlAction
+	observationCode v1.Code
 	active          bool
 	live            bool
 	gap             bool
@@ -100,6 +104,7 @@ type Model struct {
 	diagnostics     bool
 	inspectPending  bool
 	executing       bool
+	launchdTable    bool
 }
 
 var _ pane.Pane = (*Model)(nil)
@@ -111,22 +116,40 @@ func New(theme *ui.Theme) *Model {
 	}
 	search := textinput.New()
 	search.Prompt = "/"
-	search.Placeholder = "filter received units"
+	search.Placeholder = "filter received services"
 	search.CharLimit = maxSearchRunes
 	search.SetStyles(textinput.Styles{})
 	model := &Model{
 		theme:  theme,
 		search: search,
-		table: ui.NewTable(
-			ui.Column{Title: "Unit", Width: 0},
-			ui.Column{Title: "State", Width: stateColumnWidth},
-			ui.Column{Title: "Substate", Width: subColumnWidth},
-			ui.Column{Title: "PID", Width: pidColumnWidth},
-		),
+		table:  newServiceTable(false),
 		status: "No connected host",
 	}
 	model.Resize(defaultPaneWidth, defaultPaneHeight)
 	return model
+}
+
+func newServiceTable(launchd bool) *ui.Table {
+	identity, detail, detailWidth := "Service", "Substate", subColumnWidth
+	if launchd {
+		identity, detail, detailWidth = "Label", "Scope", scopeColumnWidth
+	}
+	return ui.NewTable(
+		ui.Column{Title: identity},
+		ui.Column{Title: "State", Width: stateColumnWidth},
+		ui.Column{Title: detail, Width: detailWidth},
+		ui.Column{Title: "PID", Width: pidColumnWidth},
+	)
+}
+
+func (m *Model) syncNativeTable() {
+	launchd := m.metadata.GetSource() == sourceDarwinLaunchd
+	if launchd == m.launchdTable {
+		return
+	}
+	m.launchdTable = launchd
+	m.table = newServiceTable(launchd)
+	m.resizeTable()
 }
 
 // Init leaves connection ownership with the root model.
@@ -147,10 +170,12 @@ func (m *Model) Bind(connection *session.Session) tea.Cmd {
 	m.table.Sync(&m.rows)
 	m.search.Reset()
 	m.metadata, m.pendingMetadata = nil, nil
+	m.syncNativeTable()
 	// Keep the last exact-host outcome, especially uncertainty caused by leaving this pane.
 	m.observed, m.sequence, m.lost = 0, 0, 0
 	m.gap, m.details, m.diagnostics = false, false, false
-	m.notice = ""
+	m.notice, m.observationErr = "", ""
+	m.observationCode = v1.Code_OK
 	m.detailOffset = 0
 	if connection == nil {
 		m.status = "No connected host"
@@ -191,14 +216,19 @@ func (m *Model) CapturesInput() bool {
 }
 
 // Help returns local bindings for the root's on-demand help overlay.
-func (*Model) Help() string {
-	return "↑/↓ j/k       Select unit; scroll focused details\n" +
+func (m *Model) Help() string {
+	common := "↑/↓ j/k       Select service; scroll focused details\n" +
 		"PgUp/PgDn     Page list or focused details\n" +
-		"/             Filter received units\n" +
-		"Enter         Inspect exact unit\n" +
+		"/             Filter received services\n" +
 		"Tab / Esc     Toggle details / return to list\n" +
+		"R / d         Refresh observations / diagnostics\n"
+	if row := m.selected(); m.metadata.GetSource() == sourceDarwinLaunchd ||
+		(row != nil && row.native.GetManager() == managerLaunchd) {
+		return common + "Enter         Selected label and scope details\n" +
+			"launchd       Observation only; control not implemented"
+	}
+	return common + "Enter         Inspect exact service\n" +
 		"s/x/r/l       Start/stop/restart/reload; granted actions only\n" +
-		"R / d         Refresh observations / diagnostics\n" +
 		"y / n or Esc  Submit once / cancel confirmation"
 }
 

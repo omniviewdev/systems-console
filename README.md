@@ -36,19 +36,21 @@ A real, non-root Ubuntu arm64 SSH session: live CPU/memory histories, caller-vis
 Extract a trusted bundle for your client platform. Keep the complete `brokers/` directory beside the executable, including `brokers/manifest.json`.
 
 ```sh
-./systems-console --local              # Native observation, no extra grants
+./systems-console --local              # Home browsing and bounded read-only previews
 ./systems-console                      # Choose an SSH alias or saved target
 ```
 
 In the picker, Enter connects and `a` adds a target. `--connect lab` selects a saved profile ID/name or supported literal SSH alias. Windows uses `systems-console.exe` and native paths.
 
-To browse one local directory:
+Local mode grants **Home** by default, plus **Working directory** when launched outside Home. Both permit names, metadata, and bounded file previews—not writes, process signals, or service actions. Use `--local --no-filesystem` for observation without filesystem grants.
+
+To replace those defaults with one local directory:
 
 ```sh
 ./systems-console --local --root "workspace=$PWD"
 ```
 
-That grants names and metadata only. Add `--read-content` deliberately for bounded file previews; it applies to **every root on that invocation**. Runtime never downloads or builds a missing broker. See [offline packaging](docs/packaging.md) and [safe profiles](docs/usage.md#profiles-and-separate-grants).
+Explicit `--root` grants replace the defaults and permit names and metadata only. Add `--read-content` deliberately for bounded file previews; it applies to **every explicit root on that invocation**. `--no-filesystem` conflicts with `--root` and `--read-content`. SSH and saved-profile defaults remain unchanged: no filesystem grants are inferred. Runtime never downloads or builds a missing broker. See [offline packaging](docs/packaging.md) and [safe profiles](docs/usage.md#profiles-and-separate-grants).
 
 ### From source
 
@@ -70,14 +72,16 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 | **Overview** | Real CPU/memory history, per-core bars, host facts, mounts, and disk counters. |
 | **Processes** | Lifetime-aware forest, contextual filter, selected-process inspector. |
 | **Files** | Granted locations, native-order pages, selected metadata, bounded text/hex preview. |
-| **Services** | Native service state and exact-unit inspection; separately granted systemd actions. |
-| **Packages** | Offline dpkg inventory with native version, architecture, and installation state. |
+| **Services** | Native service state; macOS launchd labels and scopes; separately granted Linux systemd actions. |
+| **Packages** | Offline Linux dpkg or macOS Homebrew formula/cask inventory with native versions and identity. |
 | **Network** | Interfaces, routes, neighbors, and sockets where available. |
 | **Identity** | Local users, groups, and effective credentials. |
 | **Capabilities** | Available providers, typed fields, and native limitations. |
 | **Diagnostics** | Broker health, retained diagnostic history, and informational trace access. |
 
 Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. `?` opens key help; explicit diagnostics hold longer provenance text. Partial, stale, denied, and gap states remain visible. The [usage guide](docs/usage.md) has exact per-pane controls.
+
+On macOS, Services observes readable launchd jobs in reported `system` and `user/<uid>` scopes; **launchd control is not implemented**. Packages reads installed Homebrew metadata without running `brew` or Ruby. Neither provider implies complete host coverage. Package updates, repository catalogs, and vulnerability analysis are future planning, not current features. The recording above remains the Linux SSH demo.
 
 Built with **Bubble Tea v2.1.1**, **Bubbles v2.2.1**, and **Lip Gloss v2.1.0**. Large tables format visible rows rather than constructing every loaded row; [research](docs/research.md) covers the layout references and rendering tradeoffs.
 
@@ -110,12 +114,12 @@ Local mode launches the same broker as a child process. SSH deployment can use r
 
 ## Trust and boundaries
 
-**Read-only is the starting point.** No filesystem roots, file-content access, process control, service-control grants, or active tracing are inferred from SSH access. Names/metadata, file contents, lifetime-qualified process actions, and exact-unit service actions are separate permissions. Grants never elevate privileges; actions still need native authorization and explicit UI confirmation.
+**Read-only is the starting point.** Explicit `--local` grants Home and, when needed, an external working directory for bounded read-only browsing. SSH access and saved profiles do not infer roots or content access. Names/metadata, file contents, lifetime-qualified process actions, and exact-unit service actions remain separate permissions. No mode implicitly grants mutations, process control, service control, or active tracing. Grants never elevate privileges; actions still need native authorization and explicit UI confirmation.
 
 - **SSH trust stays strict.** Unknown keys need independently verified, explicit enrollment. Changed/revoked keys stop. Each jump is verified. The config reader supports a constrained subset—not full OpenSSH, command proxies, forwarding, or a shell fallback.
 - **Files stay bounded.** At most 128 names per page; four retained pages, 512 rows, and 1 MiB of directory-entry data. One preview range is at most 32 KiB, or a lower negotiated limit. Filters cover loaded names only. No link/reparse traversal, watch, edit, or external previewer.
 - **Native limits stay honest.** Polling misses events between samples; directory EOF is not a snapshot; history is bounded and session-local. Rooted lookup is not an OS sandbox. Hard links, mounts, hostile native providers, access-time effects, macOS device-open races, and blocking native calls remain relevant. Cancellation does not undo a submitted action.
-- **Providers are specific.** Default package inventory is Linux dpkg only; service mutation is Linux systemd/system scope only. Windows console execution remains unverified, and Windows filesystem support is experimental and native-unverified.
+- **Providers are specific.** Default package inventory is Linux dpkg or macOS Homebrew installed metadata; service mutation is Linux systemd/system scope only. Launchd scope is reported, never inferred as a GUI domain; an absent PID means unknown, not stopped. Windows console execution remains unverified, and Windows filesystem support is experimental and native-unverified.
 - **Integrity is not identity.** Unsigned manifests/checksums do not authenticate a publisher. Keep bundles, profiles, credentials, and known-host state under trusted control. Cleanup is best effort; no console latency, memory, or fleet-scale guarantee is claimed.
 
 Detailed [usage and security boundaries](docs/usage.md) explain grants, provider coverage, native errors, and resource ownership.

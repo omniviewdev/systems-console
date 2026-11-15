@@ -83,23 +83,19 @@ func (m *Model) layout() serviceLayout {
 
 func (m *Model) listView() string {
 	layout := m.layout()
-	content := m.table.View(m.theme, &m.rows)
 	if m.rows.Len() == 0 {
-		empty := "No received units"
-		if m.search.Value() != "" {
-			empty = "No matching units"
-		} else if !m.live {
-			empty = m.status
-		}
-		content += "\n" + m.theme.Dim.Render(ui.Safe(empty))
+		body := ui.Frame(m.theme, "Services", m.theme.Dim.Render(m.emptyServicesText()), m.width, m.height-toolbarLines)
+		return lipgloss.JoinVertical(lipgloss.Left, m.toolbar(), body)
 	}
-	title := "Received units"
-	if m.metadata.GetSource() == sourceSystemdSystemBus {
+	content := m.table.View(m.theme, &m.rows)
+	title := "Received services"
+	switch m.metadata.GetSource() {
+	case sourceSystemdSystemBus:
 		title = "Loaded units"
+	case sourceDarwinLaunchd:
+		title = "Launchd labels"
 	}
-	if m.rows.Len() != 0 {
-		title += " · " + strconv.Itoa(m.table.Index()+1) + "/" + strconv.Itoa(m.rows.Len())
-	}
+	title += " · " + strconv.Itoa(m.table.Index()+1) + "/" + strconv.Itoa(m.rows.Len())
 	list := ui.Frame(m.theme, title, content, layout.listWidth, layout.listHeight)
 	inspector := m.inspectorView(layout.inspectorWidth, layout.inspectorHeight)
 	var body string
@@ -111,6 +107,37 @@ func (m *Model) listView() string {
 	return lipgloss.JoinVertical(lipgloss.Left, m.toolbar(), body)
 }
 
+func (m *Model) emptyServicesText() string {
+	switch {
+	case m.search.Value() != "" && len(m.rows.records) != 0:
+		return "No matching services\n/ change filter · Esc return to list"
+	case m.observationErr != "":
+		switch m.observationCode {
+		case v1.Code_UNSUPPORTED:
+			return "Service observation unsupported on this host\nChoose a supported host · d diagnostics"
+		case v1.Code_PERMISSION_DENIED, v1.Code_POLICY_DENIED:
+			return "Service observation access denied\nCheck native read access and broker policy · R retry · d diagnostics"
+		case v1.Code_OK, v1.Code_INVALID_ARGUMENT, v1.Code_NOT_FOUND, v1.Code_RESOURCE_GONE,
+			v1.Code_STALE_IDENTITY, v1.Code_RESOURCE_EXHAUSTED, v1.Code_DEADLINE_EXCEEDED,
+			v1.Code_CANCELLED, v1.Code_INTERNAL, v1.Code_TRANSPORT, v1.Code_DATA_GAP,
+			v1.Code_RESYNC_REQUIRED, v1.Code_INCOMPATIBLE_VERSION:
+			// Other native errors use the common unavailable state.
+		}
+		return "Service observation unavailable\nCheck host connection and native manager · R retry · d diagnostics"
+	case !m.active:
+		return "No active host\nConnect to a host to observe native services"
+	case !m.live:
+		return m.status + "\nR retry · d diagnostics"
+	case m.metadata.GetPartial() || m.syncState == v1.SyncState_PARTIAL || m.rows.unrecognized != 0 ||
+		(m.metadata != nil && m.metadata.EnumerationComplete != nil && !m.metadata.GetEnumerationComplete()):
+		return "No readable services returned within partial native coverage\nR refresh · d coverage and limits"
+	case m.metadata == nil || m.metadata.EnumerationComplete == nil:
+		return "No services returned; native coverage unknown\nR refresh · d coverage and limits"
+	default:
+		return "No services returned within native coverage\nR refresh · d coverage"
+	}
+}
+
 func (m *Model) toolbar() string {
 	count := strconv.Itoa(m.rows.Len()) + "/" + strconv.Itoa(len(m.rows.records))
 	source, coverage := knownLabel(m.metadata.GetSource()), "received"
@@ -119,14 +146,23 @@ func (m *Model) toolbar() string {
 		source, coverage = "systemd/system", "loaded"
 	case sourceWindowsSCM:
 		source, coverage = "SCM/local", "services"
+	case sourceDarwinLaunchd:
+		source, coverage = managerLaunchd, "labels"
 	}
 	left := m.theme.Heading.Render(ui.Safe(count + " " + coverage + " · " + source))
 	badges := make([]string, 0, toolbarBadgeCapacity)
 	now := time.Now()
-	if !m.live || m.observed <= 0 || now.Before(time.Unix(0, m.observed)) ||
-		now.Sub(time.Unix(0, m.observed)) > staleObservationIntervals*watchIntervalMS*time.Millisecond {
+	switch {
+	case m.observationErr != "" && len(m.rows.records) == 0:
+		badges = append(badges, m.theme.Danger.Render("UNAVAILABLE"))
+	case !m.active:
+		badges = append(badges, m.theme.Dim.Render("OFFLINE"))
+	case !m.live && m.observed <= 0:
+		badges = append(badges, m.theme.Accent.Render("READING"))
+	case !m.live || m.observed <= 0 || now.Before(time.Unix(0, m.observed)) ||
+		now.Sub(time.Unix(0, m.observed)) > staleObservationIntervals*watchIntervalMS*time.Millisecond:
 		badges = append(badges, m.theme.Warning.Render("STALE"))
-	} else {
+	default:
 		badges = append(badges, m.theme.Success.Render("LIVE"))
 	}
 	if m.metadata.GetPartial() || m.syncState == v1.SyncState_PARTIAL || m.rows.unrecognized != 0 ||
@@ -204,9 +240,20 @@ func (m *Model) inspectorView(width, height int) string {
 func (m *Model) inspectorSummary() []string {
 	row := m.selected()
 	if row == nil {
-		return []string{"No selected unit"}
+		return []string{"No selected service"}
 	}
 	native := row.native
+	if native.GetManager() == managerLaunchd {
+		lines := []string{
+			"SAMPLED  " + knownLabel(native.GetActiveState()) + "   PID " + observedPID(native.GetMainPid()),
+			"Scope  " + knownLabel(row.scope),
+			"Load  " + knownLabel(native.GetLoadState()),
+		}
+		if native.GetSubState() != "" {
+			lines = append(lines, "Native  "+native.GetSubState())
+		}
+		return append(lines, "Manager  launchd")
+	}
 	lines := m.inspectionLines()
 	if len(lines) == 0 {
 		lines = append(lines,
@@ -215,7 +262,7 @@ func (m *Model) inspectorSummary() []string {
 		)
 	}
 	lines = append(lines,
-		"Manager  "+knownLabel(native.GetManager())+"/"+row.scope,
+		"Manager  "+knownLabel(native.GetManager())+"/"+knownLabel(row.scope),
 		"Requires  "+strconv.Itoa(len(native.GetRequires()))+"   Wants "+strconv.Itoa(len(native.GetWants())),
 	)
 	if description := native.GetDescription(); description != "" {
@@ -234,6 +281,10 @@ func (m *Model) inspectorActions(width int) []string {
 	}
 	if !m.active {
 		return []string{"Offline"}
+	}
+	if row := m.selected(); row != nil && row.native.GetManager() == managerLaunchd {
+		lines := appendWordLines(nil, "↵ Details · observation only", width, maxActionLines)
+		return appendWordLines(lines, "launchd control not implemented", width, maxActionLines)
 	}
 	var actions strings.Builder
 	actions.Grow(inspectorActionCapacity)
@@ -280,6 +331,8 @@ func (m *Model) coverage() string {
 		return "loaded system .service units only; unloaded files and user managers excluded"
 	case sourceWindowsSCM:
 		return "readable local SCM services only; drivers excluded; control unsupported"
+	case sourceDarwinLaunchd:
+		return "readable launchd labels in reported system/caller-user scopes only; API-limited; control not implemented"
 	default:
 		return "native coverage unknown; only received records are shown"
 	}
@@ -327,9 +380,13 @@ func (m *Model) detailLines() []string {
 	layout := m.layout()
 	lines := make([]string, 0, detailLineCapacity)
 	if row := m.selected(); row != nil {
+		label := "Service"
+		if row.native.GetManager() == managerLaunchd {
+			label = "Label"
+		}
 		lines = appendWordLines(
 			lines,
-			"Unit  "+row.native.GetName(),
+			label+"  "+row.native.GetName(),
 			max(1, layout.inspectorWidth-frameBorderSize),
 			maxDetailLines,
 		)
@@ -361,6 +418,9 @@ func (m *Model) diagnosticView() string {
 
 func (m *Model) diagnosticLines(width int) []string {
 	lines := []string{m.coverageLine(), m.observationLine(), m.sourceLine(), enumerationText(m.metadata)}
+	if m.observationErr != "" {
+		lines = append(lines, "Observation error: "+m.observationErr)
+	}
 	if m.notice != "" {
 		lines = append(lines, m.notice)
 	}
@@ -639,7 +699,7 @@ func enumerationText(metadata *v1.Metadata) string {
 		return "enumeration completeness unknown"
 	}
 	if metadata.GetEnumerationComplete() {
-		return "enumeration complete within declared native coverage, not all units"
+		return "enumeration complete within declared native coverage, not all services"
 	}
 	return "enumeration incomplete"
 }

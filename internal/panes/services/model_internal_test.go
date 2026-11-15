@@ -64,7 +64,7 @@ func serviceModel(t *testing.T) (*Model, *recordingSDK) {
 	}
 	model.observed = model.metadata.GetObservedUnixNano()
 	model.committed = &client.View{}
-	model.rows.reset([]*v1.Record{serviceRecord("alpha.service", 72)}, model.metadata)
+	model.rows.reset([]*v1.Record{serviceRecord("alpha.service", 72)})
 	model.rows.filter("")
 	model.table.Sync(&model.rows)
 	model.live = true
@@ -73,7 +73,8 @@ func serviceModel(t *testing.T) (*Model, *recordingSDK) {
 
 func serviceRecord(unit string, pid uint32) *v1.Record {
 	return &v1.Record{Id: unit, Value: &v1.Record_Service{Service: &v1.Service{
-		Name: unit, Manager: "systemd", LoadState: "loaded", ActiveState: "active", SubState: "running", MainPid: pid,
+		Name: unit, Manager: "systemd", Scope: "system", LoadState: "loaded",
+		ActiveState: "active", SubState: "running", MainPid: pid,
 	}}}
 }
 

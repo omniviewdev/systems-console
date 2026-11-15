@@ -20,7 +20,7 @@ This guide describes the current controls and source contracts. It is not a clai
 Keep the trusted bundle's `brokers/` directory beside the console. A local connection launches a real native broker child; an SSH connection selects and transfers a broker from the local manifest. Neither mode downloads or compiles missing artifacts at runtime.
 
 ```sh
-# Local observation, with no extra grants.
+# Local observation with Home browsing and bounded read-only previews.
 ./systems-console --local
 
 # Open the target picker.
@@ -33,6 +33,8 @@ Keep the trusted bundle's `brokers/` directory beside the console. A local conne
 ./systems-console --config /absolute/private/config.json \
   --ssh-config /absolute/private/ssh_config
 ```
+
+Explicit `--local` grants **Home** for names, metadata, and bounded regular-file previews. If the working directory is outside Home, it also grants **Working directory**. These defaults do not authorize writes, process signals, service actions, or tracing. Use `--local --no-filesystem` to disable the default filesystem grants. Explicit `--root` grants replace them and are metadata-only unless combined with `--read-content`. SSH targets, saved profiles (including local profiles), and SDK authority defaults are unchanged; they do not acquire these CLI defaults.
 
 Windows uses `systems-console.exe` and native paths. Use an interactive terminal. Three root chrome rows leave a **78 × 21** pane body at **80 × 24**, or **118 × 37** at **120 × 40**. Panes adapt their inspectors to that space. Below 60 × 18, the root shows a size warning instead of hiding necessary interaction context.
 
@@ -122,9 +124,9 @@ Process actions require all of the following: `process_control: true`, an availa
 
 ### 3 · Files
 
-Files starts at the broker's **explicitly granted roots**, not a local file picker or an inferred remote home. A root permits names and metadata. File bytes need `read_content: true` on that root, and the broker must support the native read.
+Files starts at the broker's **granted roots**, not an unrestricted file picker or an inferred remote home. Explicit `--local` supplies Home and, when outside Home, Working directory with bounded read-only previews. Saved profiles and SSH targets use only their configured roots. A root permits names and metadata; file bytes also need `read_content: true` and native read support.
 
-At 80 × 24, the directory sits beside selected metadata or an explicitly opened preview. At 120 × 40, a Locations sidebar joins them. Below 68 pane columns, detail stacks when height permits or collapses in smaller space. Breadcrumbs and loaded counts retain MORE/EOF and stale/gap status. Backend root IDs, generations, and weak revisions are available through `i`, not permanent chrome.
+At 80 × 24, the directory sits beside selected metadata or an explicitly opened preview. At 120 × 40, a Locations sidebar joins them. Root names use the operator's root ID, with `home` shown as Home and `working-directory` as Working directory. Below 68 pane columns, detail stacks when height permits or collapses in smaller space. Breadcrumbs and loaded counts retain MORE/EOF and stale/gap status. Root generations and weak revisions are available through `i`, not permanent chrome.
 
 | Key | Action |
 | --- | --- |
@@ -152,24 +154,28 @@ Directory EOF means a live iterator reached its end. Concurrent changes can caus
 
 ### 4 · Services
 
-This view observes native services, not shell-command output. Linux lists loaded system-manager `.service` units over systemd D-Bus. Unloaded unit files and user managers are excluded. Windows source supports readable local SCM services, excluding drivers; control remains unsupported there. Darwin has no supported native service-enumeration provider.
+This view observes native services, not shell-command output. Linux lists loaded system-manager `.service` units over systemd D-Bus; unloaded unit files and user managers are excluded. macOS observes readable launchd jobs through the public `SMCopyAllJobDictionaries` API. Windows supports readable local SCM services, excluding drivers.
 
-The compact Unit/State/Substate/PID table stays visible with its selected inspector: beside it at 120 × 40, or in a bottom drawer at 80 × 24. The toolbar shows source, counts, age, and relevant LIVE/STALE/PARTIAL/GAP status. Longer source/coverage explanations require explicit `d` diagnostics.
+Scope comes from typed `Service.scope`: `system` for Linux systemd, `local` for Windows SCM, and reported `system` or `user/<uid>` for launchd. Identical launchd labels in different scopes remain distinct. The console never infers a GUI domain or fills an unknown scope from a label.
+
+The compact Service/State/Substate/PID table stays visible with its selected inspector: beside it at 120 × 40, or in a bottom drawer at 80 × 24. Launchd instead shows Label/State/Scope/PID. Enter opens received launchd details without requesting control inspection. **Launchd control is not implemented**; action keys do not submit requests. A known positive PID means observed running; zero or absent PID means unknown, not stopped. Last-exit status is historical, not current health or state.
+
+Launchd's public API is deprecated and its dictionaries are unstable. Readable system/caller-user scopes are incomplete host coverage, not all launchd domains or installed definitions. Native calls have no native timeout; cancellation cannot interrupt them, and worker/resource ownership remains charged until cleanup. Returned Core Foundation array allocation occurs before the broker can bound decoded records. The toolbar retains LIVE/STALE/PARTIAL/GAP status; `d` opens source and coverage diagnostics.
 
 | Key | Action |
 | --- | --- |
-| `/` | Filter received loaded-unit observations. Enter or Esc ends typing. |
-| Enter | Inspect the exact selected native unit and its explicit action grants. |
+| `/` | Filter received service observations, including reported launchd scope. Enter or Esc ends typing. |
+| Enter | Open received launchd details, or inspect the exact selected service and explicit action grants where supported. |
 | Tab | Focus/unfocus the detailed inspector without a remote read. |
 | `d` | Toggle separate diagnostics for coverage, source, limitations, manager generation, and full last-operation evidence; no remote read. |
 | `R`, `Ctrl+R`, F5 | Refresh observations. |
-| `s` / `x` | Request start / stop. |
-| `r` / `l` | Request restart / unit reload. **Lowercase `r` is not refresh.** |
+| `s` / `x` | Request start / stop for supported, separately granted systemd units only. |
+| `r` / `l` | Request restart / unit reload for supported, separately granted systemd units only. **Lowercase `r` is not refresh.** |
 | Esc | Return to the list and invalidate inspection, or cancel confirmation. |
 
-Navigation keys select rows or scroll the focused inspector. Ordinary detail contains compact unit facts: verified state after explicit inspection, load/PID, manager/scope, observed dependency counts, description, and granted actions. It does not duplicate state/PID or permanent explanation. `d` reveals supporting diagnostics without granting new authority. A displayed main PID never authorizes process control.
+Navigation keys select rows or scroll the focused inspector. Ordinary detail contains compact native facts. Launchd shows sampled state, PID, label, and reported scope, without inventing systemd dependencies or control grants. Supported control inspection adds verified state, load/PID, manager/scope, observed dependency counts, description, and granted actions. `d` reveals supporting diagnostics without granting new authority. A displayed main PID never authorizes process control.
 
-The action workflow is deliberate:
+For supported systemd units, the action workflow is deliberate:
 
 1. Press Enter to inspect the exact unit.
 2. Request one of its explicitly granted actions.
@@ -183,9 +189,9 @@ Broker policy and native systemd permission are both required. The result distin
 
 ### 5 · Packages
 
-Packages reads the Linux dpkg status database offline. It does not call `apt`, `dpkg`, or another package-manager executable, query repositories, refresh indexes, or perform transactions.
+Packages reads installed metadata offline: the Linux dpkg status database or macOS Homebrew formula and cask records. It does not run `apt`, `dpkg`, `brew`, Ruby, or another package-manager executable, query repositories, refresh indexes, elevate privileges, or perform transactions.
 
-A count/status strip sits above the Package/Version/Arch/State table. Wide pane bodies (at least 110 columns) show a selected sidebar automatically; at 80 × 24, Enter opens a full-width detail drawer. Ordinary selected detail contains name, version, architecture, native state, and relevant non-default desired/error state—not metadata prose. Only an already-loaded description can appear. READING/PARTIAL/STALE states stay visible.
+A count/status strip sits above the Package/Version/Arch/State table. Wide pane bodies (at least 110 columns) show a selected sidebar automatically; at 80 × 24, Enter opens a full-width detail drawer. Ordinary detail contains name, version, any reported architecture, and native state. Homebrew adds formula/cask kind and prefix; dpkg adds relevant non-default desired/error state. No dpkg state is invented for Homebrew. Only an already-loaded description can appear. READING/PARTIAL/STALE states stay visible.
 
 - `/` searches loaded name, version, architecture, installation state, provider, scope, native ID, selection/error state, and state class.
 - Enter opens compact selected detail, or focuses the wide inspector. Esc, Enter, or `q` closes it; Esc in the list clears the filter.
@@ -194,11 +200,13 @@ A count/status strip sits above the Package/Version/Arch/State table. Wide pane 
 - Detail uses Up/Down or `j`/`k`, Page Up/Page Down or `Ctrl+U`/`Ctrl+D`, and Home/End.
 - Enter accepts search typing; Esc restores the previous query; `Ctrl+U` clears typing.
 
-Provider is `dpkg`; normal scope is `system`; default database is `/var/lib/dpkg/status`. The console follows bounded list continuations and retains at most 65,536 entries, 256 pages, and 8 MiB of encoded inventory. It does not start a package watch or request descriptions. Explicit diagnostics retain provider-qualified native identity, observation age, coverage, limitations, and weak revision information. A provider or revision change while paging becomes an explicit partial read, not a silently coherent replacement.
+On Linux, provider is `dpkg`, scope is `system`, and the default database is `/var/lib/dpkg/status`. Versions such as `2:1.4.0-3ubuntu2` and multiarch rows remain separate. Residual `config-files`, broken states, held selections, and error flags are not all “installed.” The status file excludes pending update fragments, other databases, containers, unmanaged software, and payload contents.
 
-Preserve versions such as `2:1.4.0-3ubuntu2` and multiarch rows separately. Residual `config-files`, broken installation states, held selections, and native error flags are not all “installed.” The status file excludes pending update fragments, other databases, containers, unmanaged software, and payload contents. This is not an SBOM, vulnerability report, integrity check, upgrade advisor, or proof of whole-host software coverage.
+On macOS, provider is `homebrew`, scope is `prefix:<absolute-prefix>`, and native IDs are `formula/<name>/<version>` or `cask/<token>/<version>`. Every installed keg revision remains distinct; formula and cask records never merge by display name. Discovery checks standard prefixes, an absolute `HOMEBREW_PREFIX`, and safe PATH entries without executing a program. It reads installed receipts and cask metadata directly, with bounded files, records, and traversal. A legacy Ruby cask definition is only a presence marker; it is never executed. Architecture appears only when supplied by a receipt, never guessed from the host. Installed metadata does not prove that payload files exist or work, and this is not Apple installer-receipt or whole-host inventory.
 
-A missing dpkg database or another default platform reports unsupported. There is no RPM, APK, Homebrew, or Windows package fallback. Profiles have **no package-write grant or package-database-path option**. The broker's internal fixture/database option is not exposed by the console. See [package inventory](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md).
+The console follows bounded list continuations and retains at most **65,536 entries, 256 pages, and 8 MiB** of encoded inventory. It does not start a package watch or request descriptions. The broker's optional descriptions use already-structured metadata only. Diagnostics retain provider-qualified identity, prefix/scope, observation age, coverage, limitations, and weak revision information. A provider or revision change while paging becomes an explicit partial read, not a silently coherent replacement.
+
+A missing readable dpkg database or Homebrew installation can report unsupported or incomplete coverage; inspect the provider's diagnostics. There is no RPM, APK, or Windows package fallback. Profiles have **no package-write grant or package-database-path option**. The broker's explicit offline-dpkg option remains unchanged and is not exposed by the console. Package updates, repository catalogs, and vulnerability analysis are future planning, not implemented features. This inventory is not an SBOM, integrity check, upgrade advisor, or proof of whole-host software coverage. See [package inventory](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md).
 
 ### 6 · Network
 
@@ -246,7 +254,7 @@ The document uses **schema version 1** and exact lowercase **snake_case** field 
 
 ### Start with no extra authority
 
-This complete profile document adds a local observation-only target:
+This complete profile document adds a local observation-only target with **no filesystem grants**. Unlike explicit `--local`, connecting to this saved target does not add Home or Working directory:
 
 ```json
 {
@@ -355,7 +363,13 @@ Remove any grant you do not need. A service action still requires an exact fresh
 Command-line filesystem/process grants are deliberately local-only:
 
 ```sh
-# Names and metadata only.
+# Default Home previews, plus Working directory when outside Home.
+./systems-console --local
+
+# Observation without default filesystem grants.
+./systems-console --local --no-filesystem
+
+# Replace defaults: names and metadata in this explicit root only.
 ./systems-console --local --root "workspace=$PWD"
 
 # Explicit content access within every root on this invocation.
@@ -365,7 +379,7 @@ Command-line filesystem/process grants are deliberately local-only:
 ./systems-console --local --process-control
 ```
 
-Repeat `--root ID=PATH` for additional roots. `--read-content` requires at least one root and applies to all command-line roots. `--root`, `--read-content`, and `--process-control` require explicit `--local`; they cannot silently grant a selected SSH target authority. `--local` and `--connect` are mutually exclusive. Use a saved profile for service grants or remote grants. There is no package mutation grant.
+Repeat `--root ID=PATH` for additional roots, up to eight total. Any explicit root replaces the Home/Working directory defaults. Without explicit roots, `--local` already enables bounded previews for its default roots. With explicit roots, `--read-content` enables previews in **all** those roots; otherwise they are metadata-only. `--no-filesystem` conflicts with both `--root` and `--read-content`. `--root`, `--read-content`, `--no-filesystem`, and `--process-control` require explicit `--local`; they cannot grant a selected SSH or saved target authority. `--local` and `--connect` are mutually exclusive. Use a saved profile for service grants or remote grants. There is no package mutation grant.
 
 ## SSH authentication and trust
 
@@ -407,9 +421,9 @@ The bundle target set is **Linux, Darwin/macOS, and Windows, each on amd64 and a
 | Host/mount/disk | Native procfs/syscall-backed counters and statistics | Native sysctl/Mach/filesystem/disk interfaces | Native system, volume, and disk APIs |
 | Network | Interface APIs, route netlink, SOCK_DIAG | Interfaces, routing sysctl, accessible libproc sockets | IP Helper, interfaces, routes/neighbors, socket tables |
 | Identity | Local account files and effective credentials | Native account and credential interfaces | Local accounts, SIDs, and effective token |
-| Service observation | Loaded systemd system-bus `.service` units | Unsupported | Readable local SCM services; drivers excluded |
-| Service control | Exact already-loaded systemd/system units, separate grants | Unsupported | Unsupported |
-| Packages | Offline dpkg status database only | Default unsupported | Default unsupported |
+| Service observation | Loaded systemd system-bus `.service` units; typed `system` scope | Readable launchd jobs; reported typed `system` or `user/<uid>` scopes; deprecated public API | Readable local SCM services; typed `local` scope; drivers excluded |
+| Service control | Exact already-loaded systemd/system units, separate grants | Launchd control not implemented | Unsupported |
+| Packages | Offline dpkg status database | Offline Homebrew formula kegs and casks, prefix-scoped and version-qualified | Default unsupported |
 | Files | Held native roots and separately authorized regular-file ranges | Held native roots and compatible nonblocking regular-file checks | Experimental handle-relative implementation; native acceptance unavailable |
 | Active tracing in this console | No profile policy; not started | Not started | Not started |
 
@@ -419,6 +433,7 @@ Current acceptance boundaries:
 - The newer broker filesystem slice has Linux arm64 and macOS arm64 native evidence. Its Windows implementation remains **experimental and native-unverified**; other architectures do not inherit arm64 proof.
 - **Windows console integration is unverified.** A cross-build, a workflow definition, or an older broker-only native run is not a Windows console pass.
 - Current native Linux broker SDK proof covers 663 dpkg entries across three pages, one explicit filesystem root, a real systemd restart reported as `SUBMITTED` / `SUCCEEDED` / `done`, a native other-unit denial, an independent broker-policy denial, and remote SSH cleanup observed at 353 ms. These are backend SDK observations, not a terminal-UI visual or native frontend pass, and the cleanup timing is not a guarantee.
+- Native macOS broker observations returned 1,033 launchd jobs (465 `system`, 568 `user/501`, 574 positive PIDs) and 439 versioned Homebrew records (426 formula kegs, 13 casks) on one host. These are single-host observations, not complete-host coverage, performance benchmarks, or a terminal-UI acceptance claim.
 - Recorded console verification includes `make check`, native Darwin arm64 and Linux arm64 race suites with zero-issue golden lint, Windows arm64 cross-platform golden analysis, six built target archives, and a real extracted Darwin arm64 archive session that committed native host metrics, quit, and removed its staged broker. Other archive targets were built, not runtime-tested. See the [acceptance ledger](acceptance.md) for the exact scope.
 - Hosted CI is configured, not claimed to have passed. It needs an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. These private development artifacts are not a claim of a public stable release.
 
@@ -445,15 +460,16 @@ Closing a session cancels owned work and closes the broker, authentication resou
 | SSH incompatibility with source/line | Read the selected directive. Use a manual profile for supported semantics; no shell fallback exists. |
 | Unknown host key | Verify the fingerprint independently, then make the explicit trust decision. Never treat the prompt itself as proof. |
 | Changed/revoked host key | Stop and investigate out of band. The UI does not replace it. |
-| No file roots | Add a deliberate root grant and reconnect. An SSH login alone grants none. |
-| File preview denied | Check that root's separate `read_content` grant, native support, and native permission. Metadata access does not imply content access. |
+| No file roots | SSH and saved profiles require configured grants. Explicit `--local` supplies Home/Working directory unless replaced by `--root` or disabled by `--no-filesystem`. Reconnect after changing grants. |
+| File preview denied | Check the root's `read_content` grant, native support, and permission. Default `--local` roots permit previews; explicit `--root` needs `--read-content`. Metadata alone does not grant bytes. |
 | MORE or restart-required file state | Use `n` for the next page or `r` for an explicit restart. Loaded filtering does not inspect unseen names. |
-| Service action unavailable | Enter to inspect the exact unit, then check separate action grants, native manager support, and native permission. Never substitute a main-PID signal. |
+| Service action unavailable | Launchd control is not implemented. For systemd, Enter to inspect the exact unit, then check separate action grants and native permission. Never substitute a main-PID signal. |
 | Service outcome unknown | Do not automatically retry. Inspect native state again; the first submission may already have had effects. |
-| Unsupported package inventory | Confirm this is a Linux dpkg target with a readable status database. No alternate package provider is implied. |
+| Unsupported package inventory | Check Linux dpkg database access or macOS Homebrew prefix discovery and metadata access. Missing providers do not trigger package-manager execution or another package backend. |
 | History unavailable | Open Diagnostics Health first. Evicted source history still requires a new baseline, not reconstruction. |
 | Trace access but no events | Expected: this console has no active tracing policy. Availability alone never starts collection. |
 | Empty, partial, stale, or lost data | Inspect capabilities, source, age, limitations, and continuity. Refresh deliberately; do not infer healthy absence. |
+| `RESOURCE_EXHAUSTED` on operation admission | The connection reserves receive-window and request bytes before admitting work. Close or consume owned operations; do not treat exhaustion as missing native data or silently retry. |
 | Terminal size warning | Enlarge the terminal. Confirmations remain unavailable until their safety context can be shown. |
 
 For design sources, see [research](research.md). For build commands, unsigned artifact integrity, and private-repository access, see [packaging](packaging.md).

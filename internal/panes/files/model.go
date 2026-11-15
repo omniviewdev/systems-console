@@ -205,7 +205,7 @@ func (model *Model) currentRows() ui.Rows {
 
 func rootTable() *ui.Table {
 	return ui.NewTable(ui.Column{Title: "Root"},
-		ui.Column{Title: "Backend", Width: rootBackendColumnWidth},
+		ui.Column{Title: "Access", Width: rootAccessColumnWidth},
 		ui.Column{Title: "Read", Width: rootReadColumnWidth})
 }
 

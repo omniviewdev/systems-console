@@ -23,9 +23,9 @@ type watchOpenedMsg struct {
 }
 
 type watchBatchMsg struct {
-	batch        *v1.Batch
 	subscription *client.Subscription
 	err          error
+	batches      []*v1.Batch
 	stamp        messageStamp
 }
 
@@ -48,8 +48,8 @@ func openWatchCommand(ctx context.Context, broker *client.Client, stamp messageS
 
 func receiveCommand(ctx context.Context, subscription *client.Subscription, stamp messageStamp) tea.Cmd {
 	return func() tea.Msg {
-		batch, err := subscription.Recv(ctx)
-		return watchBatchMsg{stamp: stamp, subscription: subscription, batch: batch, err: err}
+		batches, err := subscription.RecvBatch(ctx)
+		return watchBatchMsg{stamp: stamp, subscription: subscription, batches: batches, err: err}
 	}
 }
 
@@ -100,39 +100,47 @@ func (model *Model) watchBatch(message *watchBatchMsg) tea.Cmd {
 		model.clearDetail()
 		return disposeSubscription(message.subscription, message.stamp)
 	}
-	batch := message.batch
-	if batch.GetLost() > 0 {
-		model.lost += min(batch.GetLost(), math.MaxUint64-model.lost)
-		return model.requireResync(message, "known loss="+strconv.FormatUint(batch.GetLost(), 10))
+	changed := false
+	defer func() {
+		if changed {
+			records, _, sequence, _ := model.sdkView.Snapshot()
+			model.installForest(records)
+			model.sequence = sequence
+		}
+	}()
+	for _, batch := range message.batches {
+		if batch.GetLost() > 0 {
+			model.lost += min(batch.GetLost(), math.MaxUint64-model.lost)
+			return model.requireResync(message, "known loss="+strconv.FormatUint(batch.GetLost(), 10))
+		}
+		if err := model.sdkView.Apply(batch); err != nil {
+			return model.requireResync(message, batch.GetKind().String()+": "+errorText(err))
+		}
+		changed = model.applyWatchBatch(batch) || changed
 	}
-	if err := model.sdkView.Apply(batch); err != nil {
-		return model.requireResync(message, batch.GetKind().String()+": "+errorText(err))
-	}
-	model.applyWatchBatch(batch)
 	return receiveCommand(model.viewContext, message.subscription, message.stamp)
 }
 
-func (model *Model) applyWatchBatch(batch *v1.Batch) {
+func (model *Model) applyWatchBatch(batch *v1.Batch) bool {
 	kind := batch.GetKind()
 	if kind == v1.EventKind_SNAPSHOT_START {
 		model.loading, model.continuous = true, false
 		model.watchStatus = "Snapshot in progress…"
-		return
+		return false
 	}
 	if kind == v1.EventKind_SNAPSHOT {
-		return
+		return false
 	}
-	if kind == v1.EventKind_SNAPSHOT_END || kind == v1.EventKind_CREATE ||
-		kind == v1.EventKind_UPDATE || kind == v1.EventKind_DELETE {
-		records, _, sequence, _ := model.sdkView.Snapshot()
-		model.installForest(records)
-		model.sequence = sequence
+	changed := kind == v1.EventKind_SNAPSHOT_END || kind == v1.EventKind_CREATE ||
+		kind == v1.EventKind_UPDATE || kind == v1.EventKind_DELETE
+	if changed {
 		model.committed, model.loading, model.continuous = true, false, true
 		model.watchStatus = ""
 	}
 	model.metadata, model.syncState = batch.GetMetadata(), batch.GetSyncState()
 	model.intervalMS = batch.GetIntervalMs()
 	model.lastReceived = time.Now()
+	return changed
 }
 
 func (model *Model) requireResync(message *watchBatchMsg, reason string) tea.Cmd {

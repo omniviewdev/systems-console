@@ -26,7 +26,7 @@ const (
 	metadataSummaryLines         = 4
 	previewHeaderLines           = 2
 	previewBadgeCapacity         = 4
-	rootBackendColumnWidth       = 12
+	rootAccessColumnWidth        = 12
 	rootReadColumnWidth          = 8
 	entryTypeColumnWidth         = 9
 	entrySizeColumnWidth         = 8

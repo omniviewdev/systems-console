@@ -115,9 +115,85 @@ func TestUnsupportedObservationAndControlRemainUnavailable(t *testing.T) {
 	if model.inspection != nil || model.confirm != nil || !strings.Contains(model.notice, "UNSUPPORTED") {
 		t.Fatal("unsupported typed inspection enabled control")
 	}
-	if observationScope("systemd", "unknown-source") != "unknown" ||
-		observationScope("scm", sourceWindowsSCM) != "local" {
-		t.Fatal("observation guessed a system-manager control scope")
+	unknown := serviceRecord("unknown.service", 0)
+	unknown.GetService().Scope = ""
+	model.rows.reset([]*v1.Record{unknown})
+	model.rows.filter("")
+	model.table.Sync(&model.rows)
+	if inspectCommand := model.beginInspect(
+		v1.ServiceControlAction_SERVICE_CONTROL_ACTION_UNSPECIFIED,
+	); inspectCommand != nil {
+		t.Fatal("missing native scope acquired source-derived control authority")
+	}
+}
+
+func TestLaunchdScopesKeepNativeIdentityAndObservationOnly(t *testing.T) {
+	t.Parallel()
+	model, sdk := serviceModel(t)
+	model.metadata = &v1.Metadata{
+		Source: sourceDarwinLaunchd, Partial: true, EnumerationComplete: new(false),
+		ObservedUnixNano: time.Now().UnixNano(),
+	}
+	records := make([]*v1.Record, 0, 2)
+	for _, scope := range []string{"system", "user/501"} {
+		records = append(records, &v1.Record{
+			Id: scope + "/com.example.shared",
+			Value: &v1.Record_Service{Service: &v1.Service{
+				Name: "com.example.shared", Manager: managerLaunchd, Scope: scope,
+				LoadState: "loaded", ActiveState: "running", MainPid: 123, SubState: "last-exit-status=0",
+			}},
+		})
+	}
+	model.rows.reset(records)
+	model.rows.filter("")
+	model.syncNativeTable()
+	model.table.Sync(&model.rows)
+	if model.rows.Len() != 2 || model.rows.Key(0) == model.rows.Key(1) {
+		t.Fatal("identical launchd labels in different native scopes lost identity")
+	}
+	cells := make([]string, 4)
+	model.rows.Cells(1, cells)
+	if cells[0] != "com.example.shared" || cells[1] != "running" || cells[2] != "user/501" || cells[3] != "123" {
+		t.Fatalf("launchd label/scope/state/PID changed into systemd facts: %v", cells)
+	}
+	model.table.SetIndex(1, &model.rows)
+	selected := model.table.Selected()
+	model.rows.reset([]*v1.Record{records[1], records[0]})
+	model.rows.filter("user/501")
+	model.table.Sync(&model.rows)
+	if model.rows.Len() != 1 || model.table.Selected() != selected || model.selected().scope != "user/501" {
+		t.Fatal("native launchd scope filtering or replacement changed selected identity")
+	}
+	if command := model.beginInspect(v1.ServiceControlAction_SERVICE_CONTROL_ACTION_UNSPECIFIED); command != nil {
+		t.Fatal("launchd received-details view requested unsupported service control inspection")
+	}
+	if command := model.requestAction(v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART); command != nil {
+		t.Fatal("launchd observation created a service action")
+	}
+	if len(sdk.inspections) != 0 || len(sdk.executions) != 0 || model.confirm != nil {
+		t.Fatal("launchd observation acquired systemd control authority")
+	}
+	content := model.View().Content
+	if !strings.Contains(content, "com.example.shared") || !strings.Contains(content, "user/501") ||
+		!strings.Contains(content, "control not implemented") || strings.Contains(content, "Restart") ||
+		strings.Contains(content, "Requires") || strings.Contains(content, "systemd") {
+		t.Fatal("launchd view hid native identity or exposed systemd semantics")
+	}
+	if strings.Contains(model.Help(), "s/x/r/l") {
+		t.Fatal("launchd help advertised unimplemented service controls")
+	}
+	unknown := records[0].GetService()
+	unknown.Scope = ""
+	var rows serviceRows
+	rows.reset(records[:1])
+	if rows.records[0].scope != "" {
+		t.Fatal("launchd scope was guessed from record ID or source")
+	}
+	native := serviceRecord("alpha.service", 72)
+	native.GetService().Scope = "user/777"
+	rows.reset([]*v1.Record{native})
+	if rows.records[0].scope != "user/777" {
+		t.Fatal("an authoritative native scope changed")
 	}
 }
 
@@ -204,7 +280,7 @@ func TestPartialCoverageUnknownPIDAndFreshnessRemainExplicit(t *testing.T) {
 	model, _ := serviceModel(t)
 	model.metadata.Partial = true
 	model.metadata.Limitations = []string{"Some MainPID properties were unavailable"}
-	model.rows.reset([]*v1.Record{serviceRecord("alpha.service", 0)}, model.metadata)
+	model.rows.reset([]*v1.Record{serviceRecord("alpha.service", 0)})
 	model.rows.filter("")
 	model.table.Sync(&model.rows)
 	cells := make([]string, 4)

@@ -4,6 +4,7 @@ package packages
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 
 	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/session"
@@ -53,6 +56,7 @@ type Model struct {
 	err          string
 	rows         packageRows
 	inventory    inventory
+	errCode      v1.Code
 	sessionEpoch uint64
 	viewEpoch    viewEpoch
 	width        int
@@ -100,6 +104,7 @@ func (model *Model) Bind(connection *session.Session) tea.Cmd {
 	model.inventory = inventory{}
 	model.rows.entries = nil
 	model.query, model.queryBefore, model.err = "", "", ""
+	model.errCode = v1.Code_OK
 	model.table.Sync(&model.rows)
 	if connection == nil {
 		return nil
@@ -133,8 +138,8 @@ func (model *Model) Help() string {
 		"r  Refresh native inventory · d  Diagnostics",
 		"Esc  Close details / clear filter",
 		"Details: ↑/↓ scroll · Home/End first/last",
-		"Native database only · read-only",
-		"dpkg only; other providers unsupported",
+		"Native installed metadata only · read-only",
+		"Coverage depends on host provider · d for limits",
 	}, "\n")
 }
 
@@ -147,13 +152,14 @@ func (model *Model) refresh() tea.Cmd {
 	}
 	model.viewEpoch++
 	model.loading, model.err = true, ""
+	model.errCode = v1.Code_OK
 	ctx, cancel := context.WithTimeout(model.session.Context(), requestTimeout)
 	model.cancel = cancel
-	client := model.session.Client()
+	brokerClient := model.session.Client()
 	sessionEpoch, epoch := model.sessionEpoch, model.viewEpoch
 	return func() tea.Msg {
 		defer cancel()
-		result, err := readInventory(ctx, client)
+		result, err := readInventory(ctx, brokerClient)
 		return inventoryMsg{sessionEpoch: sessionEpoch, viewEpoch: epoch, result: result, err: err}
 	}
 }
@@ -193,6 +199,9 @@ func (model *Model) acceptInventory(result *inventoryMsg) {
 	}
 	if result.err != nil {
 		model.err = boundedSafe(result.err.Error(), maxMetadataBytes)
+		if status, ok := errors.AsType[*client.Error](result.err); ok {
+			model.errCode = status.Code
+		}
 		return
 	}
 	model.inventory = result.result
@@ -347,9 +356,17 @@ func (model *Model) summary() string {
 	if badge != "" {
 		count = badge + " · " + count
 	}
-	return fmt.Sprintf("%s · %d installed · %d residual · %d broken · %d other",
-		count, model.inventory.counts.installed, model.inventory.counts.residual,
-		model.inventory.counts.broken, model.inventory.counts.other)
+	var summary strings.Builder
+	summary.WriteString(count)
+	for index, label := range model.inventory.counts.labels {
+		if label != "" {
+			fmt.Fprintf(&summary, " · %d %s", model.inventory.counts.totals[index], label)
+		}
+	}
+	if additional := model.inventory.counts.additional; additional != 0 {
+		fmt.Fprintf(&summary, " · %d more", additional)
+	}
+	return summary.String()
 }
 
 func (model *Model) detailsView(width, height int) string {
@@ -405,6 +422,9 @@ func (model *Model) bodyView() string {
 	if model.diagnostics || (model.details && model.width < sidebarMinimumWidth) {
 		return model.detailsView(model.width, height)
 	}
+	if model.rows.Len() == 0 {
+		return model.inventoryFrame(model.width, height)
+	}
 	width := model.width
 	wide := width >= sidebarMinimumWidth
 	if wide {
@@ -419,26 +439,50 @@ func (model *Model) bodyView() string {
 }
 
 func (model *Model) inventoryFrame(width, height int) string {
-	content := model.table.View(model.theme, &model.rows)
+	var content string
 	if model.rows.Len() == 0 {
-		content += "\n" + model.theme.Dim.Render(model.emptyInventoryLabel())
+		content = model.theme.Dim.Render(model.emptyInventoryLabel())
+	} else {
+		content = model.table.View(model.theme, &model.rows)
 	}
 	title := "Packages"
-	if model.inventory.source != "" {
-		title += " · " + model.inventory.source
+	switch model.inventory.source {
+	case "darwin:homebrew-installed-metadata":
+		title += " · Homebrew"
+	case "linux:dpkg-status", "dpkg:configured-status-file":
+		title += " · dpkg"
 	}
 	return ui.Frame(model.theme, title, content, width, height)
 }
 
 func (model *Model) emptyInventoryLabel() string {
 	switch {
+	case model.err != "" && !model.inventory.received:
+		switch model.errCode {
+		case v1.Code_UNSUPPORTED:
+			return "Package inventory unsupported on this host\nChoose a supported host · d diagnostics"
+		case v1.Code_PERMISSION_DENIED, v1.Code_POLICY_DENIED:
+			return "Package inventory access denied\nCheck native read access and broker policy · r retry · d diagnostics"
+		case v1.Code_OK, v1.Code_INVALID_ARGUMENT, v1.Code_NOT_FOUND, v1.Code_RESOURCE_GONE,
+			v1.Code_STALE_IDENTITY, v1.Code_RESOURCE_EXHAUSTED, v1.Code_DEADLINE_EXCEEDED,
+			v1.Code_CANCELLED, v1.Code_INTERNAL, v1.Code_TRANSPORT, v1.Code_DATA_GAP,
+			v1.Code_RESYNC_REQUIRED, v1.Code_INCOMPATIBLE_VERSION:
+			// Other native errors use the common unavailable state.
+		}
+		return "Package inventory unavailable\nCheck host connection and provider · r retry · d diagnostics"
+	case model.err != "":
+		return "Cached inventory is empty; refresh failed\nr retry · d diagnostics"
 	case model.inventory.received && model.query != "":
-		return "No matching packages"
+		return "No matching packages\n/ change filter · Esc clear filter"
 	case !model.inventory.received && model.loading:
-		return "Reading native database…"
+		return "Reading native installed metadata…"
+	case !model.active:
+		return "No active host\nConnect to a host to read package inventory"
 	case !model.inventory.received:
-		return "No inventory"
+		return "No inventory received\nr retry · d diagnostics"
+	case model.inventory.partial || !model.inventory.complete || !model.inventory.coverageKnown:
+		return "No package records within partial native coverage\nr refresh · d coverage and limits"
 	default:
-		return "No package records"
+		return "No package records within native coverage\nr refresh · d coverage"
 	}
 }

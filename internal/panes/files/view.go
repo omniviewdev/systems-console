@@ -167,15 +167,16 @@ func (model *Model) rootDetails(layout paneLayout) string {
 	index := model.table.Index()
 	root := model.roots.roots[index]
 	lines := []string{
-		"Root " + strconv.Itoa(index+1),
-		"Backend  " + root.GetSource(),
-		"Read     " + contentPolicy(root),
+		rootLabel(root, index),
+		"Access   read-only",
+		"Preview  " + contentPolicy(root),
 	}
 	if (!root.GetContentReadAllowed() || !root.GetContentReadSupported()) && root.GetContentReadReason() != "" {
 		lines = append(lines, root.GetContentReadReason())
 	}
 	if model.showDetails {
 		lines = append(lines,
+			"Backend  "+root.GetSource(),
 			"ID  "+root.GetReference().GetId(),
 			"Generation  "+root.GetReference().GetGeneration(),
 			"Encoding  "+root.GetNameEncoding().String(),
@@ -332,10 +333,7 @@ func (model *Model) breadcrumb(width int) string {
 	if model.target == nil {
 		return "Locations"
 	}
-	root := "Root"
-	if index := model.rootIndex(model.target.root); index >= 0 {
-		root += " " + strconv.Itoa(index+1)
-	}
+	root := rootLabel(model.target.root, model.rootIndex(model.target.root))
 	if len(model.target.components) == 0 {
 		return root + " /"
 	}
@@ -368,9 +366,9 @@ func (model *Model) navigatorLines(layout paneLayout) string {
 	end := min(model.roots.Len(), start+height)
 	lines := make([]string, 0, max(0, end-start))
 	for index := start; index < end; index++ {
-		label := "  Root " + strconv.Itoa(index+1)
+		label := "  " + rootLabel(model.roots.roots[index], index)
 		if index == selected {
-			label = "› Root " + strconv.Itoa(index+1)
+			label = "› " + rootLabel(model.roots.roots[index], index)
 		}
 		label = ui.Clip(label, max(0, layout.navigator-paneBorderLines))
 		if index == selected {

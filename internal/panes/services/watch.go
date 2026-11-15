@@ -14,6 +14,8 @@ import (
 const (
 	sourceSystemdSystemBus = "linux:systemd-system-bus"
 	sourceWindowsSCM       = "windows:local-service-control-manager"
+	sourceDarwinLaunchd    = "darwin:launchd-servicemanagement"
+	maxStatusBytes         = 1024
 )
 
 type watchOpenedMsg struct {
@@ -55,6 +57,7 @@ func (m *Model) startWatch(status string) tea.Cmd {
 	m.invalidateInspection()
 	m.live = false
 	m.status = status
+	m.observationErr, m.observationCode = "", v1.Code_OK
 	m.watch++
 	m.committed = &client.View{}
 	m.pendingMetadata = nil
@@ -78,11 +81,11 @@ func (m *Model) watchOpened(message *watchOpenedMsg) tea.Cmd {
 		return closeSubscription(message.subscription)
 	}
 	if message.err != nil || message.subscription == nil {
-		m.live = false
-		m.status = "Service observation unavailable: " + statusText(message.err)
-		if message.err == nil {
-			m.status = "Service observation unavailable: broker returned no subscription."
+		err := message.err
+		if err == nil {
+			err = errors.New("broker returned no subscription")
 		}
+		m.failObservation("Service observation unavailable", err)
 		return closeSubscription(message.subscription)
 	}
 	m.subscription = message.subscription
@@ -106,16 +109,14 @@ func (m *Model) watchBatch(message *watchBatchMsg) tea.Cmd {
 		return nil
 	}
 	if message.err != nil {
-		m.live = false
 		m.invalidateInspection()
-		m.status = "Service observation stopped: " + statusText(message.err)
+		m.failObservation("Service observation stopped", message.err)
 		return m.releaseWatch()
 	}
 	batch := message.batch
 	if batch == nil {
-		m.live = false
 		m.invalidateInspection()
-		m.status = "Service observation failed: missing broker batch"
+		m.failObservation("Service observation unavailable", errors.New("missing broker batch"))
 		return m.releaseWatch()
 	}
 	m.addLoss(batch.GetLost())
@@ -144,6 +145,7 @@ func (m *Model) applyCommitted(batch *v1.Batch) {
 		m.commitRows()
 		m.live = true
 		m.status = "Sampled native services"
+		m.observationErr, m.observationCode = "", v1.Code_OK
 	case v1.EventKind_CREATE, v1.EventKind_UPDATE, v1.EventKind_DELETE:
 		m.updateMetadata(batch)
 		m.commitRows()
@@ -169,8 +171,9 @@ func (m *Model) updateMetadata(batch *v1.Batch) {
 func (m *Model) commitRows() {
 	records, _, sequence, state := m.committed.Snapshot()
 	previous := m.table.Selected()
-	m.rows.reset(records, m.metadata)
+	m.rows.reset(records)
 	m.rows.filter(m.search.Value())
+	m.syncNativeTable()
 	m.table.Sync(&m.rows)
 	m.sequence, m.syncState = sequence, state
 	if previous != m.table.Selected() {
@@ -213,13 +216,16 @@ func (rows *serviceRows) Cells(index int, cells []string) {
 	cells[0] = native.GetName()
 	cells[1] = knownLabel(native.GetActiveState())
 	cells[2] = knownLabel(native.GetSubState())
+	if native.GetManager() == managerLaunchd {
+		cells[2] = knownLabel(row.scope)
+	}
 	cells[3] = labelUnknown
 	if native.GetMainPid() != 0 {
 		cells[3] = strconv.FormatUint(uint64(native.GetMainPid()), 10)
 	}
 }
 
-func (rows *serviceRows) reset(records []*v1.Record, metadata *v1.Metadata) {
+func (rows *serviceRows) reset(records []*v1.Record) {
 	clear(rows.records)
 	rows.records = rows.records[:0]
 	rows.unrecognized = 0
@@ -229,10 +235,9 @@ func (rows *serviceRows) reset(records []*v1.Record, metadata *v1.Metadata) {
 			rows.unrecognized++
 			continue
 		}
-		scope := observationScope(native.GetManager(), metadata.GetSource())
 		rows.records = append(rows.records, serviceRow{
-			key:    native.GetManager() + "\x00" + scope + "\x00" + record.GetId(),
-			native: native, scope: scope,
+			key:    native.GetManager() + "\x00" + native.GetScope() + "\x00" + record.GetId(),
+			native: native, scope: native.GetScope(),
 		})
 	}
 }
@@ -261,16 +266,6 @@ func matchesRow(row *serviceRow, query string) bool {
 	return false
 }
 
-func observationScope(manager, source string) string {
-	if manager == "systemd" && source == sourceSystemdSystemBus {
-		return "system"
-	}
-	if manager == "scm" && source == sourceWindowsSCM {
-		return "local"
-	}
-	return labelUnknown
-}
-
 func (m *Model) selected() *serviceRow {
 	if m.rows.Len() == 0 {
 		return nil
@@ -278,14 +273,32 @@ func (m *Model) selected() *serviceRow {
 	return &m.rows.records[m.rows.visible[m.table.Index()]]
 }
 
+func (m *Model) failObservation(status string, err error) {
+	m.live = false
+	m.status = status
+	m.observationErr = statusText(err)
+	m.observationCode = v1.Code_OK
+	if native, ok := errors.AsType[*client.Error](err); ok {
+		m.observationCode = native.Code
+		m.status += " · " + native.Code.String()
+	}
+}
+
 func statusText(err error) string {
 	if err == nil {
 		return "unknown broker failure"
 	}
 	if status, ok := errors.AsType[*client.Error](err); ok {
-		return status.Code.String() + ": " + status.Message
+		return status.Code.String() + ": " + boundedStatus(status.Message)
 	}
-	return err.Error()
+	return boundedStatus(err.Error())
+}
+
+func boundedStatus(value string) string {
+	if len(value) > maxStatusBytes {
+		return value[:maxStatusBytes] + "…"
+	}
+	return value
 }
 
 func knownLabel(value string) string {

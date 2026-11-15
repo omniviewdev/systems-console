@@ -61,7 +61,7 @@ func TestManagerSelectionStaysVisibleAfterResize(t *testing.T) {
 	for index := range records {
 		records[index] = serviceRecord("unit-"+strconv.Itoa(index)+".service", uint32(index+1))
 	}
-	model.rows.reset(records, model.metadata)
+	model.rows.reset(records)
 	model.rows.filter("")
 	model.table.Sync(&model.rows)
 	model.Update(tea.KeyPressMsg{Code: tea.KeyEnd})

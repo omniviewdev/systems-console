@@ -39,18 +39,19 @@ func (roots *rootFlags) Set(value string) error {
 }
 
 type arguments struct {
-	configPath  string
-	sshConfig   string
-	artifacts   string
-	manifest    string
-	broker      string
-	connect     string
-	roots       rootFlags
-	local       bool
-	readContent bool
-	process     bool
-	noMouse     bool
-	version     bool
+	configPath   string
+	sshConfig    string
+	artifacts    string
+	manifest     string
+	broker       string
+	connect      string
+	roots        rootFlags
+	local        bool
+	noFilesystem bool
+	readContent  bool
+	process      bool
+	noMouse      bool
+	version      bool
 }
 
 func main() {
@@ -79,8 +80,14 @@ func parseArguments(args []string) (*arguments, error) {
 	flags.StringVar(&options.broker, "broker", "", "explicit native local broker executable")
 	flags.StringVar(&options.connect, "connect", "", "connect to a saved profile ID/name or literal SSH alias")
 	flags.BoolVar(&options.local, "local", false, "explicitly connect to a local broker")
+	flags.BoolVar(&options.noFilesystem, "no-filesystem", false, "disable default --local filesystem browsing")
 	flags.Var(&options.roots, "root", "explicit --local filesystem grant, repeat ID=PATH")
-	flags.BoolVar(&options.readContent, "read-content", false, "allow content reads within explicit --local roots")
+	flags.BoolVar(
+		&options.readContent,
+		"read-content",
+		false,
+		"allow bounded content reads within explicit --local roots",
+	)
 	flags.BoolVar(&options.process, "process-control", false, "allow lifetime-qualified --local process actions")
 	flags.BoolVar(&options.noMouse, "no-mouse", false, "disable terminal mouse reporting")
 	flags.BoolVar(&options.version, "version", false, "print build information without starting a terminal")
@@ -90,11 +97,13 @@ func parseArguments(args []string) (*arguments, error) {
 	if flags.NArg() != 0 {
 		return nil, errors.New("unexpected positional arguments; use --connect or --local")
 	}
-	if !options.local && (len(options.roots) != 0 || options.readContent || options.process) {
-		return nil, errors.New("--root, --read-content, and --process-control require explicit --local")
+	if !options.local && (len(options.roots) != 0 || options.readContent || options.process || options.noFilesystem) {
+		return nil, errors.New(
+			"--root, --read-content, --process-control, and --no-filesystem require explicit --local",
+		)
 	}
-	if options.readContent && len(options.roots) == 0 {
-		return nil, errors.New("--read-content requires an explicit --root")
+	if options.noFilesystem && (len(options.roots) != 0 || options.readContent) {
+		return nil, errors.New("--no-filesystem cannot be combined with --root or --read-content")
 	}
 	if options.local && options.connect != "" {
 		return nil, errors.New("choose --local or --connect, not both")
@@ -123,6 +132,13 @@ func run(args []string) error {
 		return fmt.Errorf("load profiles: %w", err)
 	}
 	applyOptions(&settings, options)
+	var local *config.Server
+	if options.local {
+		local, err = localServer(options)
+		if err != nil {
+			return fmt.Errorf("configure local browsing: %w", err)
+		}
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	model := app.New(
@@ -131,7 +147,7 @@ func run(args []string) error {
 			Settings:   &settings,
 			ConfigPath: options.configPath,
 			Connect:    options.connect,
-			Local:      localServer(options),
+			Local:      local,
 		},
 	)
 	_, runErr := tea.NewProgram(model, tea.WithContext(ctx)).Run()
@@ -156,19 +172,17 @@ func applyOptions(settings *config.Settings, options *arguments) {
 	}
 }
 
-func localServer(options *arguments) *config.Server {
-	if !options.local {
-		return nil
-	}
-	for index := range options.roots {
-		options.roots[index].ReadContent = options.readContent
+func localServer(options *arguments) (*config.Server, error) {
+	roots, err := localRoots(options)
+	if err != nil {
+		return nil, err
 	}
 	return &config.Server{
 		ID:              "command-line-local",
 		Name:            "Local host",
 		Local:           true,
 		Broker:          options.broker,
-		FilesystemRoots: options.roots,
+		FilesystemRoots: roots,
 		ProcessControl:  options.process,
-	}
+	}, nil
 }

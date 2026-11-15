@@ -164,9 +164,25 @@ func (rows *rootRows) Key(index int) string {
 
 func (rows *rootRows) Cells(index int, cells []string) {
 	root := rows.roots[index]
-	cells[0] = "Root " + strconv.Itoa(index+1)
-	cells[1] = root.GetSource()
+	cells[0] = rootLabel(root, index)
+	cells[1] = "read-only"
 	cells[2] = contentPolicy(root)
+}
+
+func rootLabel(root *v1.FilesystemRoot, index int) string {
+	switch id := root.GetReference().GetId(); id {
+	case "home":
+		return "Home"
+	case "working-directory":
+		return "Working directory"
+	case "":
+		if index < 0 {
+			return "Root"
+		}
+		return "Root " + strconv.Itoa(index+1)
+	default:
+		return ui.Safe(id)
+	}
 }
 
 func entryType(kind v1.FilesystemEntryType) string {

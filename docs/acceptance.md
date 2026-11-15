@@ -5,7 +5,7 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 ## Source and toolchain
 
 - Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
-- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261114212735-8e8c2407d5c0`.
+- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115015627-a3c18a2aef0d`; the earlier Linux proof below used the preceding broker checkpoint.
 - Console core milestone: `ea64f5b`; runtime acceptance fixes follow that checkpoint.
 - No production module replacements or neighboring workspace. The temporary pre-push integration workspace was removed after standalone checks passed.
 - Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
@@ -61,7 +61,7 @@ The recorder must wait for real committed states, preserve failures rather than 
 
 ## Boundaries that remain deliberate
 
-Filesystem browsing is read-only, native-order and paginated. Previews require separate content permission and retain at most one bounded range. Directory watches, file edits, arbitrary commands and package transactions are not hidden features. Package inventory defaults to Linux dpkg; service mutation targets Linux systemd system scope only. Trace-access capability information does not enable privileged tracing. Windows filesystem behavior remains explicitly experimental and unverified, separate from older broker telemetry acceptance.
+Filesystem browsing is read-only, native-order and paginated. Previews require separate content permission and retain at most one bounded range. Directory watches, file edits, arbitrary commands and package transactions are not hidden features. Package inventory uses native Linux dpkg or Darwin Homebrew metadata; service mutation targets Linux systemd system scope only. Trace-access capability information does not enable privileged tracing. Windows filesystem behavior remains explicitly experimental and unverified, separate from older broker telemetry acceptance.
 
 ## Application-first UI revision
 
@@ -79,3 +79,13 @@ Observed verification for this revision:
 These are interactive-client and fixture observations, not throughput benchmarks or new Windows runtime acceptance. The final demo capture uses the same reviewed layout and real target; its asset details are recorded in the terminal-recording section above.
 
 `make release VERSION=dev` rebuilt all six redesigned console distributions, the dependency-source archive, and checksum record. These remain unsigned development artifacts, not native runtime proof on every target. After final recording acceptance, the owned VM stopped; its SSH listener and open disk were confirmed absent, and its ephemeral image, seed, key, trust file, and private profile were removed.
+
+## Plain local Darwin follow-up
+
+The prior small remote fixture did not cover a normal desktop process population. A real `--local` report exposed a byte-credit/frame-count mismatch: the transport could authorize more small batches than its eight-frame receive queue held. The shared v1 transport now limits unacknowledged frames without changing wire version or inflating that queue. SDK `RecvBatch` preserves ordered events and bounds draining; the process pane rebuilds its forest once per drain instead of once per update chunk.
+
+The published dependency and adjacent broker artifacts were then exercised by actual `dist/systems-console --local` without a broker or root override. Native application proofs covered **240 × 60** and **80 × 24** PTYs, **1,233–1,253 loaded processes**, repeated committed updates, real launchd scopes/PIDs, and **439 Homebrew installation-metadata entries**: 426 formula kegs and 13 casks. No receive-queue exhaustion appeared. All twelve successful clips decoded and returned normally to the shell with exit zero and empty stderr. The integration owner inspected native process, Home, launchd, cask and directory frames.
+
+Default Home browsing opened **128 actual metadata entries** with `MORE`, not a claim of an exhaustive or atomic directory snapshot. No existing file contents were opened. These local-only grants authorize read-only browsing and bounded previews; explicit `--root` replaces them and `--no-filesystem` disables them. Remote profiles and SDK defaults still receive no implicit filesystem authority.
+
+Launchd support is public-native, caller-scoped observation, not systemd emulation or control. Homebrew support reads installed receipts without executing Ruby, package commands, updates or network refresh. Native partial states remain visible. See [privacy-safe native UI evidence](evidence/local-darwin-console.json) and [separate SDK profiling evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/local-darwin-performance.json). Profiling does not establish Console frame rate or a native collector speedup.

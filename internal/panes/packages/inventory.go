@@ -27,8 +27,10 @@ const (
 	maxPackageFieldBytes    = 1024
 	maxRevisionDisplayBytes = 64
 	maxDescriptionLines     = 8
+	maxSummaryStates        = 4
 	detailLineCapacity      = 32
 	unknownValue            = "unknown"
+	providerDpkg            = "dpkg"
 	stateInstalled          = "installed"
 	stateResidual           = "residual"
 	stateBroken             = "broken"
@@ -49,7 +51,11 @@ type packageEntry struct {
 	key    string
 }
 
-type stateCounts struct{ installed, residual, broken, other int }
+type stateCounts struct {
+	labels     [maxSummaryStates]string
+	totals     [maxSummaryStates]int
+	additional int
+}
 
 type inventory struct {
 	source        string
@@ -247,19 +253,24 @@ func qualifiedKey(provider, scope, nativeID string) string {
 }
 
 func (result *inventory) count(native *v1.InstalledPackage) {
-	switch stateClass(native) {
-	case stateInstalled:
-		result.counts.installed++
-	case stateResidual:
-		result.counts.residual++
-	case stateBroken:
-		result.counts.broken++
-	default:
-		result.counts.other++
+	label := tableState(native)
+	for index, existing := range result.counts.labels {
+		if existing == "" || existing == label {
+			result.counts.labels[index] = label
+			result.counts.totals[index]++
+			return
+		}
 	}
+	result.counts.additional++
 }
 
 func stateClass(native *v1.InstalledPackage) string {
+	if native.GetProvider() != providerDpkg {
+		if native.GetState() == "" {
+			return unknownValue
+		}
+		return native.GetState()
+	}
 	if native.GetErrorState() != "" && native.GetErrorState() != "ok" {
 		return stateBroken
 	}
@@ -276,6 +287,9 @@ func stateClass(native *v1.InstalledPackage) string {
 }
 
 func stateLabel(native *v1.InstalledPackage) string {
+	if native.GetProvider() != providerDpkg {
+		return optionalNativeState(native.GetState())
+	}
 	class := stateClass(native)
 	if class == stateBroken {
 		return "broken · " + boundedSafe(
@@ -414,7 +428,7 @@ func (result *inventory) ageLine(now time.Time) string {
 
 func (model *Model) detailLines() []string {
 	if model.rows.Len() == 0 {
-		return []string{"No package selected"}
+		return strings.Split(model.emptyInventoryLabel(), "\n")
 	}
 	return appendPackageDetails(make([]string, 0, detailLineCapacity),
 		model.rows.entries[model.table.Index()].native)
@@ -447,11 +461,22 @@ func appendPackageDetails(lines []string, native *v1.InstalledPackage) []string 
 		"Architecture: "+optionalText(native.Architecture),
 		"State: "+optionalNativeState(native.GetState()),
 	)
-	if native.GetDesiredState() != "install" || native.GetState() != stateInstalled {
-		lines = append(lines, "Desired state: "+optionalNativeState(native.GetDesiredState()))
+	if native.GetProvider() == "homebrew" {
+		kind, _, _ := strings.Cut(native.GetNativeId(), "/")
+		if kind == "formula" || kind == "cask" {
+			lines = append(lines, "Kind: "+kind)
+		}
+		if prefix, ok := strings.CutPrefix(native.GetScope(), "prefix:"); ok {
+			lines = append(lines, "Prefix: "+boundedSafe(prefix, maxPackageFieldBytes))
+		}
 	}
-	if native.GetErrorState() != "ok" {
-		lines = append(lines, "Error state: "+optionalNativeState(native.GetErrorState()))
+	if desired := native.GetDesiredState(); (desired != "" || native.GetProvider() == providerDpkg) &&
+		(desired != "install" || native.GetState() != stateInstalled) {
+		lines = append(lines, "Desired state: "+optionalNativeState(desired))
+	}
+	if nativeError := native.GetErrorState(); nativeError != "ok" &&
+		(nativeError != "" || native.GetProvider() == providerDpkg) {
+		lines = append(lines, "Error state: "+optionalNativeState(nativeError))
 	}
 	if native.Description != nil {
 		lines = append(lines, "", "Description:")

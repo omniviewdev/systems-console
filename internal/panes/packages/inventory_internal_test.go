@@ -46,14 +46,17 @@ func TestNativeStatesAndLoadedFactSearch(t *testing.T) {
 		t.Run(test.state+"/"+test.desired+"/"+test.nativeError, func(t *testing.T) {
 			t.Parallel()
 			native := &v1.InstalledPackage{
-				Provider: "dpkg", Scope: "system", NativeId: "sample:arm64", Name: "Sample",
+				Provider: providerDpkg, Scope: "system", NativeId: "sample:arm64", Name: "Sample",
 				Version: new("1:2.0~rc1-3"), Architecture: new("arm64"), State: test.state,
 				DesiredState: test.desired, ErrorState: test.nativeError,
 			}
 			if stateClass(native) != test.class || !strings.Contains(stateLabel(native), test.label) {
 				t.Fatalf("misleading state: class=%q label=%q", stateClass(native), stateLabel(native))
 			}
-			for _, query := range []string{"sample", "1:2.0~rc1", "arm64", "dpkg", test.state, test.desired, test.nativeError, test.class} {
+			for _, query := range []string{
+				"sample", "1:2.0~rc1", "arm64", providerDpkg,
+				test.state, test.desired, test.nativeError, test.class,
+			} {
 				if !matches(native, query) {
 					t.Errorf("loaded fact %q did not match", query)
 				}
@@ -62,6 +65,70 @@ func TestNativeStatesAndLoadedFactSearch(t *testing.T) {
 				t.Error("search invented a match")
 			}
 		})
+	}
+}
+
+func TestNonDPKGStatesKeepProviderMeaning(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"installed", "half-configured", "config-files", "staged"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			native := &v1.InstalledPackage{
+				Provider: "native-provider", State: state, DesiredState: "hold", ErrorState: "not-observed",
+			}
+			if stateClass(native) != state || stateLabel(native) != state || tableState(native) != state {
+				t.Fatal("another provider's native state inherited dpkg health or selection semantics")
+			}
+		})
+	}
+}
+
+func TestHomebrewInventoryKeepsInstalledVersionsAndPackageKinds(t *testing.T) {
+	t.Parallel()
+	model := New(nil)
+	model.active = true
+	model.inventory = inventory{
+		source: "darwin:homebrew-installed-metadata", received: true, complete: true, coverageKnown: true,
+	}
+	for _, identity := range []struct {
+		id      string
+		version string
+	}{
+		{id: "formula/sample/1.2.3_1", version: "1.2.3_1"},
+		{id: "formula/sample/2.0-beta,4", version: "2.0-beta,4"},
+		{id: "cask/sample", version: "2026.11,12345"},
+	} {
+		native := &v1.InstalledPackage{
+			Provider: "homebrew", Scope: "prefix:/opt/homebrew", NativeId: identity.id,
+			Name: "sample", Version: new(identity.version), State: "installed",
+		}
+		model.inventory.entries = append(model.inventory.entries, packageEntry{
+			native: native, key: qualifiedKey(native.GetProvider(), native.GetScope(), native.GetNativeId()),
+		})
+		model.inventory.count(native)
+	}
+	model.filter()
+	model.Resize(120, 37)
+	if model.rows.Len() != 3 || model.rows.Key(0) == model.rows.Key(1) || model.rows.Key(1) == model.rows.Key(2) {
+		t.Fatal("formula versions or cask identity collapsed into a display name")
+	}
+	summary := model.summary()
+	if !strings.Contains(summary, "3 installed") || strings.Contains(summary, "broken") ||
+		strings.Contains(summary, "other") {
+		t.Fatalf("installed Homebrew metadata received dpkg health counts: %q", summary)
+	}
+	cells := make([]string, 4)
+	model.rows.Cells(1, cells)
+	if cells[1] != "2.0-beta,4" || cells[2] != "unknown" || cells[3] != "installed" {
+		t.Fatalf("native version or absent architecture changed: %v", cells)
+	}
+	for index, kind := range []string{"formula", "formula", "cask"} {
+		model.table.SetIndex(index, &model.rows)
+		details := strings.Join(model.detailLines(), "\n")
+		if !strings.Contains(details, "Kind: "+kind) || !strings.Contains(details, "Prefix: /opt/homebrew") ||
+			strings.Contains(details, "Desired state:") || strings.Contains(details, "Error state:") {
+			t.Fatalf("Homebrew details invented dpkg states or lost native kind/scope: %s", details)
+		}
 	}
 }
 
@@ -346,7 +413,7 @@ func TestSelectedFactsKeepDiagnosticsExplicit(t *testing.T) {
 
 func testPackage(name, scope, architecture string) packageEntry {
 	native := &v1.InstalledPackage{
-		Provider: "dpkg", Scope: scope, NativeId: name + ":" + architecture, Name: name,
+		Provider: providerDpkg, Scope: scope, NativeId: name + ":" + architecture, Name: name,
 		Architecture: new(architecture), State: "installed", DesiredState: "install", ErrorState: "ok",
 	}
 	return packageEntry{
