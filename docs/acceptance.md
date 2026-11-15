@@ -62,3 +62,18 @@ The recorder must wait for real committed states, preserve failures rather than 
 ## Boundaries that remain deliberate
 
 Filesystem browsing is read-only, native-order and paginated. Previews require separate content permission and retain at most one bounded range. Directory watches, file edits, arbitrary commands and package transactions are not hidden features. Package inventory defaults to Linux dpkg; service mutation targets Linux systemd system scope only. Trace-access capability information does not enable privileged tracing. Windows filesystem behavior remains explicitly experimental and unverified, separate from older broker telemetry acceptance.
+
+## Application-first UI revision
+
+The revised workspace replaces permanent instructional paragraphs with compact chrome, framed data displays, selected-item inspectors, and explicit help/diagnostics. The first redesigned native prototype still exposed protocol metadata and limitation prose in several inspectors; those screens were rejected before recording acceptance and revised again.
+
+Observed verification for this revision:
+
+- Native Darwin arm64 race suites passed for the application, shared UI, and all five pane packages, including native subscription fanout, filesystem cursor/read ownership, process lifetime qualification, service confirmations, package state, and responsive geometry.
+- Whole-module golden lint reported **zero issues** with the existing performance and style rules. No new lint exceptions or configuration waivers were added.
+- Eight separate native SSH manager sessions passed actual PTY-size checks, full recording decode, and return-to-shell waits: Processes, Files, Services, and Packages at **120 × 40** and **80 × 24**. The integration owner inspected representative decoded frames at both sizes.
+- Two additional native Overview sessions passed at those same sizes. The inspected frames contained **five valid CPU deltas** and **six native memory observations**, covering approximately eight seconds of actual sampled time. Idle graphs remained honestly flat; no workload, sample history, or dashboard records were fabricated.
+- CPU and memory histories retain at most **120 samples per metric**, allocate only for Overview, and reset for gaps, invalid samples, source changes, and session changes. Plot coordinates use native observation timestamps; history rendering does not prefill or extrapolate missing samples.
+- Filesystem content still requires an explicit open and an independent root content grant. Ordinary service/package inspectors show native facts; `d` opens their technical diagnostics. Process and service authority, generation/lifetime checks, native permission, and explicit confirmations remain unchanged.
+
+These are interactive-client and fixture observations, not throughput benchmarks or new Windows runtime acceptance. The final demo capture uses the same reviewed layout and real target; its asset details are recorded in the terminal-recording section above.

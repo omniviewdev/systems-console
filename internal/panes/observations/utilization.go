@@ -110,7 +110,7 @@ func (history *utilizationHistory) title(label string, width int) string {
 	}
 	title := label + " · " + count + unit
 	if window.span > 0 {
-		title += " · " + time.Duration(window.span).String()
+		title += " · " + time.Duration(window.span).Round(time.Second).String()
 	} else if window.count > 1 {
 		title += " · time ?"
 	}

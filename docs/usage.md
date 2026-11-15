@@ -89,11 +89,13 @@ The form supports one native filesystem root and one exact systemd/system unit w
 
 Use Tab/Shift+Tab to cycle **Summary**, **CPUs**, **Mounts**, and **Disks**. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles technical detail and coverage, and `[`/`]` scrolls that detail. Esc clears the loaded-row search; Enter finishes typing a search.
 
-Metrics include the native hostname, OS/architecture, kernel, CPU count, memory, swap, load where supplied, boot time, and monotonic clock. CPU busy percentages come from counter differences and need two samples; load averages are not percentages. Mounts show native capacity observations, not file-browsing authority. Disk counters marked `Σ` are cumulative, not per-second rates.
+Summary places a full-width CPU panel with real utilization history and per-core bars above Memory and compact Host/Load facts. At 80 × 24, Host and Load share one lower card; at 120 × 40, they use separate tight cards beside Memory. Default Host facts are hostname, OS/architecture, kernel, and uptime. Swap occupies one compact row. Enter exposes technical identity, source, delivery, sequence, observation time, and coverage rather than ordinary chrome.
 
 Some wire scalars do not distinguish unreported zero from measured zero. Read the interpretation and limitation text rather than treating every zero as a measurement. Native clock skew can also affect displayed age.
 
-Summary presents native host, CPU, memory, and load facts. The main workspace does not keep an explanatory glossary above every table; longer interpretation stays in on-demand technical detail.
+CPU and memory charts each retain at most **120 real samples**, using actual broker observation timestamps and lazily allocated Overview-only storage. They add no polling, RPC, or subscription. The initial CPU delta is undefined, not zero. Gaps, invalid native values, and source/session/subscription changes reset affected history. No history is prefilled, and nothing is extrapolated before the first observation or after the latest.
+
+CPU percentages need consecutive valid counters; load averages are not percentages. Mount observations grant no file-browsing authority. Disk counters marked `Σ` are cumulative, not per-second rates.
 
 ### 2 · Processes
 
