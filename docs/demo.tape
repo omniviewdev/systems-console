@@ -19,7 +19,7 @@ Enter
 Wait+Screen@15s /SYSTEMS/
 Show
 Wait+Screen@15s /Memory/
-Wait+Screen@10s /Logical CPUs/
+Wait+Screen@10s /Logical +[0-9]+/
 Wait+Screen@10s /Busy +[0-9]+(\.[0-9]+)?%/
 Wait+Screen@10s /CPU · ([3-9]|[1-9][0-9]+) samples/
 Wait+Screen@10s /Memory · ([2-9]|[1-9][0-9]+) samples/
@@ -75,8 +75,10 @@ Enter
 Wait+Screen@5s /console-demo.service/
 Sleep 2s
 Enter
-Wait+Screen@10s /VERIFIED +active . running/
-Wait+Screen@5s /Load +loaded +PID +[0-9]+/
+Wait+Screen@10s /State +active . VERIFIED/
+Wait+Screen@5s /Native +systemd . loaded/
+Wait+Screen@5s /PID +[0-9]+/
+Wait+Screen@5s /Substate +running/
 Sleep 4s
 Screenshot .test/demo/compact/current/07-systemd-unit.png
 Sleep 150ms
@@ -92,9 +94,9 @@ Sleep 150ms
 Type "/dpkg:arm64"
 Enter
 Enter
-Wait+Screen@5s /Name: dpkg/
-Wait+Screen@5s /Architecture: arm64/
-Wait+Screen@5s /State: installed/
+Wait+Screen@5s /Recorded metadata/
+Wait+Screen@5s /Arch +arm64/
+Wait+Screen@5s /State +installed/
 Sleep 3s
 Screenshot .test/demo/compact/current/09-package-details.png
 Sleep 150ms
@@ -122,7 +124,7 @@ Screenshot .test/demo/compact/current/12-palette.png
 Sleep 150ms
 Enter
 Wait+Screen@10s /Memory/
-Wait+Screen@10s /Logical CPUs/
+Wait+Screen@10s /Logical +[0-9]+/
 Sleep 2s
 Ctrl+c
 Wait+Line@10s /> ?$/
