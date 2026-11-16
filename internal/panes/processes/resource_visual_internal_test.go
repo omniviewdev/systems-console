@@ -278,11 +278,16 @@ func TestSelectedResourceInspectorKeepsTechnicalAndSensitiveTextBehindDiagnostic
 		"Source: detail-native-source",
 	}
 	content := strings.Join(model.detailView(), "\n")
-	for _, want := range []string{"visual-worker", "PID 42", "Running", "Threads 7", "CPU", "275.0%", "RSS", "8.0 MiB", "0–300%", "100%=1 logical core", "selected peak", "Detail ready"} {
+	for _, want := range []string{"visual-worker", "Running", "CPU", "275.0%", "RSS", "8.0 MiB", "0–300%", "100%=1 logical core", "selected peak", "Detail ready"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("visual inspector lost %q:\n%s", want, content)
 		}
 	}
+	process := model.selectedRow().Record.GetProcess()
+	assertProcessDescriptionFields(t, content, map[string]string{
+		"PID":     strconv.FormatUint(uint64(process.GetRef().GetPid()), 10),
+		"Threads": threadText(process),
+	})
 	for _, hidden := range []string{"fixture-host", "fixture-boot", "fixture-namespace", "fixture-uid", "fixture-gid", "secret-argument", "/fixture/private", "native-source", "Virtual=", "Signals", "Enumeration:"} {
 		if strings.Contains(content, hidden) {
 			t.Fatalf("default visual inspector exposed %q:\n%s", hidden, content)

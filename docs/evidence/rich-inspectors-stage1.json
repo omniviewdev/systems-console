@@ -1,0 +1,17 @@
+{
+  "milestone": "shared description fields and process/service inspector hierarchy",
+  "sdk_dependency": "v0.1.1-0.20261115233206-f3aac136536b",
+  "source_scope": ["internal/ui/description.go", "internal/panes/files/view.go", "internal/panes/processes presentation", "internal/panes/services presentation"],
+  "behavior": ["one shared terminal-safe aligned description renderer", "native process CPU/RSS meters and history retained", "known service states styled without inferring launchd state from exit status", "technical provenance remains opt-in", "signal and service approval/authority contracts unchanged"],
+  "checks": ["scoped Files/Processes/Services/UI/App race checks passed", "whole-module golden lint reported zero issues before package workspace integration", "golden formatter diff clean", "standalone Console build passed against immutable published SDK"],
+  "native_visual_proof": {
+    "platform": "darwin/arm64",
+    "application": "actual native Console and Broker; no mocked views",
+    "terminal_sizes": ["120x40", "80x24"],
+    "services": "read-only launchd selected inspection and later global navigation passed at both sizes",
+    "processes": "owned CPU/touched-memory workload appears through native process watch; 120x40 capture selects exact lifetime and displays measured CPU/RSS cards",
+    "compact_process_limit": "80x24 default process layout shows full-width list, not automatic inspector; attempted sidebar assertion was a harness error, not accepted compact-inspector proof",
+    "private_raw_evidence_retained": true
+  },
+  "limits": ["Package catalog/update/owner implementation is separate ongoing work, not delivered by this checkpoint", "No host package changes, service actions or process control ran", "CPU/RSS sample values are observations, not universal performance benchmarks", "Broader observation-panel diagnostic separation continues in the next checkpoint"]
+}

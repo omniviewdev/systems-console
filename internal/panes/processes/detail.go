@@ -21,8 +21,6 @@ const (
 	maxArgumentBytes  = 256
 	maxCgroupLines    = 4
 	maxLimitations    = 8
-	basicDetailLines  = 8
-	maxInspectorNotes = 13
 	argumentNoteLines = 2
 )
 

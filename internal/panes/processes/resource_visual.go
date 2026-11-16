@@ -125,11 +125,14 @@ func (model *Model) selectedResourceLines(row *TreeRow) []string {
 	width := max(0, model.detailWidth-panelBorderCells)
 	height := max(0, model.detailHeight)
 	process := row.Record.GetProcess()
+	pid := ui.Description(model.theme, "PID", strconv.FormatUint(uint64(process.GetRef().GetPid()), 10))
+	threads := ui.Description(model.theme, "Threads", threadText(process))
 	state := model.theme.Accent.Render(processState(process.GetState()))
-	identity := "Verified lifetime"
-	identityStyle := model.theme.Success
+	state = ui.Clip(state, max(0, width-lipgloss.Width(pid)-statusColumnGap))
+	identity := "verified"
+	identityLine := ui.DescriptionSuccess
 	if !row.Qualified {
-		identity, identityStyle = "Unverified lifetime", model.theme.Warning
+		identity, identityLine = "unverified", ui.DescriptionWarning
 	}
 	switch {
 	case row.Cycle:
@@ -142,12 +145,15 @@ func (model *Model) selectedResourceLines(row *TreeRow) []string {
 	parent := ""
 	if row.ParentKey != "" {
 		parent = "Parent " + strconv.FormatUint(uint64(process.GetParent().GetPid()), 10)
+		if lipgloss.Width(threads)+statusColumnGap+len(parent) > width {
+			parent = ""
+		}
 	}
 	lines := []string{
 		ui.Clip(model.theme.Heading.Render(knownText(process.GetName())), width),
-		joinLine("PID "+strconv.FormatUint(uint64(process.GetRef().GetPid()), 10), state, width),
-		joinLine("Threads "+threadText(process), parent, width),
-		ui.Clip(identityStyle.Render(identity), width),
+		joinLine(pid, state, width),
+		joinLine(threads, parent, width),
+		ui.Clip(identityLine(model.theme, "Lifetime", identity), width),
 	}
 	if height <= len(lines) {
 		return lines[:height]

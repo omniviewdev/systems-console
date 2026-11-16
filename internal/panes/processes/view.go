@@ -19,6 +19,7 @@ const (
 	helpGroupSorting    = "Sorting"
 	helpGroupInspector  = "Inspector"
 	helpGroupMetrics    = "Metrics"
+	diagnosticBaseLines = 25
 )
 
 // View formats only visible rows and one bounded selected-process inspector.
@@ -202,16 +203,16 @@ func (model *Model) searchLine() string {
 		return model.search.View()
 	}
 	if model.actionStatus != "" {
-		return model.theme.Warning.Render(model.actionStatus)
+		return model.theme.Warning.Render(ui.Safe(model.actionStatus))
 	}
 	if model.search.Value() != "" {
 		return model.theme.Accent.Render("/ " + ui.Safe(model.search.Value()))
 	}
 	if model.notice != "" {
-		return model.theme.Warning.Render(model.notice)
+		return model.theme.Warning.Render(ui.Safe(model.notice))
 	}
 	if model.watchStatus != "" {
-		return model.theme.Dim.Render(model.watchStatus)
+		return model.theme.Dim.Render(ui.Safe(model.watchStatus))
 	}
 	return model.theme.Dim.Render("c CPU · m RSS · T tree · d info · Enter detail · ? help")
 }
@@ -317,11 +318,15 @@ func (model *Model) orderBadge() string {
 
 func (model *Model) diagnosticLines(row *TreeRow) []string {
 	process := row.Record.GetProcess()
-	lines := make([]string, 0, basicDetailLines+len(model.detailLines)+maxInspectorNotes)
+	lines := make([]string, 0, diagnosticBaseLines+len(model.detailLines))
 	lines = append(
 		lines,
 		model.theme.Heading.Render(knownText(process.GetName())+rowFlags(row)),
-		"PID "+strconv.FormatUint(uint64(process.GetRef().GetPid()), 10)+" · "+knownText(process.GetState()),
+		ui.Description(
+			model.theme,
+			"PID",
+			strconv.FormatUint(uint64(process.GetRef().GetPid()), 10)+" · "+knownText(process.GetState()),
+		),
 		"Virtual="+optionalBytes(
 			process.GetVirtualBytes(),
 			process.VirtualBytes != nil,
@@ -330,25 +335,36 @@ func (model *Model) diagnosticLines(row *TreeRow) []string {
 		),
 	)
 	if model.detailsOpen {
-		lines = append(lines, model.theme.Accent.Render(knownText(model.detailStatus)))
+		lines = append(lines, ui.Description(model.theme, "Detail", knownText(model.detailStatus)))
 		lines = append(lines, model.detailLines...)
 	} else {
-		lines = append(lines, model.theme.Dim.Render("Enter loads executable and arguments explicitly."))
+		lines = append(lines, ui.Description(model.theme, "Detail", "Enter loads executable and arguments explicitly."))
 	}
-	lines = append(lines,
-		"CPU% "+cpuText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
-		"User "+knownText(process.GetUserId())+" · group "+knownText(process.GetGroupId()),
-		"Parent "+parentText(process),
-		"Started "+processStarted(process),
-		"CPU user "+cpuDuration(process.CpuUserNs)+" · system "+cpuDuration(process.CpuSystemNs),
-		"Lifetime "+processTarget(process.GetRef()),
-		"Host "+knownText(process.GetRef().GetHostId()),
-		"Boot "+knownText(process.GetRef().GetBootId()),
-		"Namespace "+knownText(process.GetRef().GetNamespace()),
-		model.continuityText(),
-		model.coverageText(),
-		model.limitationsText(),
-		model.controlsText(),
+	lines = append(
+		lines,
+		model.theme.Heading.Render("Native facts"),
+		ui.Description(
+			model.theme,
+			"CPU%",
+			cpuText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
+		),
+		ui.Description(model.theme, "User", knownText(process.GetUserId())+" · group "+knownText(process.GetGroupId())),
+		ui.Description(model.theme, "Parent", parentText(process)),
+		ui.Description(model.theme, "Started", processStarted(process)),
+		ui.Description(
+			model.theme,
+			"CPU time",
+			"user "+cpuDuration(process.CpuUserNs)+" · system "+cpuDuration(process.CpuSystemNs),
+		),
+		ui.Description(model.theme, "Lifetime", processTarget(process.GetRef())),
+		ui.Description(model.theme, "Host", knownText(process.GetRef().GetHostId())),
+		ui.Description(model.theme, "Boot", knownText(process.GetRef().GetBootId())),
+		ui.Description(model.theme, "Namespace", knownText(process.GetRef().GetNamespace())),
+		model.theme.Heading.Render("Watch and authority"),
+		ui.Description(model.theme, "Watch", model.continuityText()),
+		ui.Description(model.theme, "Coverage", model.coverageText()),
+		ui.DescriptionWarning(model.theme, "Limits", model.limitationsText()),
+		ui.Description(model.theme, "Authority", model.controlsText()),
 		"[O] orphan · [C] cycle · [?] identity unavailable · [A] filter ancestor",
 		"Parent edges use complete lifetimes, including zero start tokens; never PID alone.",
 		"Filter reveals verified ancestors without changing saved folds.",
@@ -416,7 +432,7 @@ func (model *Model) confirmationView() []string {
 		model.confirmInput.View(),
 	}
 	if model.actionStatus != "" {
-		lines = append(lines, model.theme.Warning.Render(model.actionStatus))
+		lines = append(lines, model.theme.Warning.Render(ui.Safe(model.actionStatus)))
 	}
 	for index := range lines {
 		lines[index] = ui.Clip(lines[index], max(0, model.width-panelBorderCells))

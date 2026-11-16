@@ -18,8 +18,6 @@ import (
 
 const (
 	endOfDataLabel         = "EOF"
-	inspectorLabelWidth    = 10
-	inspectorLabelPadding  = "            "
 	inspectorMetadataLines = 5
 	inspectorUnknown       = "—"
 )
@@ -206,22 +204,22 @@ func (model *Model) rootDetails(layout paneLayout) string {
 	root := model.roots.roots[index]
 	lines := []string{
 		model.detailHeading(rootLabel(root, index)),
-		model.detailField("Access", "read-only"),
-		model.detailField("Preview", contentPolicy(root)),
-		model.detailField("Observe", observationPolicy(root)),
+		ui.Description(model.theme, "Access", "read-only"),
+		ui.Description(model.theme, "Preview", contentPolicy(root)),
+		ui.Description(model.theme, "Observe", observationPolicy(root)),
 	}
 	if (!root.GetContentReadAllowed() || !root.GetContentReadSupported()) && root.GetContentReadReason() != "" {
-		lines = append(lines, model.detailWarning("Reason", root.GetContentReadReason()))
+		lines = append(lines, ui.DescriptionWarning(model.theme, "Reason", root.GetContentReadReason()))
 	}
 	if model.showDetails {
 		lines = model.detailSection(lines, "Root evidence")
 		lines = append(lines,
-			model.detailField("Backend", root.GetSource()),
-			model.detailField("ID", root.GetReference().GetId()),
-			model.detailField("Generation", root.GetReference().GetGeneration()),
-			model.detailField("Encoding", root.GetNameEncoding().String()),
-			model.detailField("Page limit", strconv.FormatUint(uint64(model.pageLimit), 10)),
-			model.detailField("Read limit", ui.Bytes(uint64(model.readBound))),
+			ui.Description(model.theme, "Backend", root.GetSource()),
+			ui.Description(model.theme, "ID", root.GetReference().GetId()),
+			ui.Description(model.theme, "Generation", root.GetReference().GetGeneration()),
+			ui.Description(model.theme, "Encoding", root.GetNameEncoding().String()),
+			ui.Description(model.theme, "Page limit", strconv.FormatUint(uint64(model.pageLimit), 10)),
+			ui.Description(model.theme, "Read limit", ui.Bytes(uint64(model.readBound))),
 		)
 	}
 	height := max(0, layout.detailHeight-paneBorderLines)
@@ -255,34 +253,35 @@ func (model *Model) inspectionLines(lines []string) []string {
 	lines = model.detailSection(lines, "Directory evidence")
 	if model.target != nil {
 		lines = append(lines,
-			model.detailField("Root ID", model.target.root.GetReference().GetId()),
-			model.detailField("Generation", model.target.root.GetReference().GetGeneration()),
+			ui.Description(model.theme, "Root ID", model.target.root.GetReference().GetId()),
+			ui.Description(model.theme, "Generation", model.target.root.GetReference().GetGeneration()),
 		)
 	}
 	switch {
 	case model.live:
 		lines = append(
 			lines,
-			model.detailField(
+			ui.Description(
+				model.theme,
 				"Listing",
 				fmt.Sprintf("Live epoch %d · %s", model.liveEpoch, model.reconciliationCounts()),
 			),
-			model.detailField("Scope", "Names/types · Enter inspects"),
+			ui.Description(model.theme, "Scope", "Names/types · Enter inspects"),
 		)
 	case model.cachedDirectory:
-		lines = append(lines, model.detailField("Listing", "Cached "+model.orderName()+" names · r refresh"))
+		lines = append(lines, ui.Description(model.theme, "Listing", "Cached "+model.orderName()+" names · r refresh"))
 	default:
 		lines = append(
 			lines,
-			model.detailField("Listing", fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed)),
+			ui.Description(model.theme, "Listing", fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed)),
 		)
 	}
 	if state := model.observationStatus(); state != "" {
 		var line string
 		if model.knownChanged || model.observationStopped {
-			line = model.detailWarning("Observe", state)
+			line = ui.DescriptionWarning(model.theme, "Observe", state)
 		} else {
-			line = model.detailField("Observe", state)
+			line = ui.Description(model.theme, "Observe", state)
 		}
 		lines = append(lines, line)
 	}
@@ -291,8 +290,14 @@ func (model *Model) inspectionLines(lines []string) []string {
 		if indexBytes := model.indexBytes; indexBytes >= 0 {
 			charged = ui.Bytes(uint64(indexBytes))
 		}
-		lines = append(lines, model.detailField("Name index",
-			fmt.Sprintf("%d observations · %s charged", model.indexTotal, charged)))
+		lines = append(
+			lines,
+			ui.Description(
+				model.theme,
+				"Name index",
+				fmt.Sprintf("%d observations · %s charged", model.indexTotal, charged),
+			),
+		)
 	}
 	return lines
 }
@@ -300,10 +305,10 @@ func (model *Model) inspectionLines(lines []string) []string {
 func (model *Model) metadataEvidenceLines(lines []string, metadata *v1.FilesystemMetadata) []string {
 	lines = model.detailSection(lines, "Native evidence")
 	return append(lines,
-		model.detailField("Native ID", shortEvidence(metadata.GetIdentity())),
-		model.detailField("Weak rev", shortEvidence(metadata.GetRevision())),
-		model.detailField("Changed", timestamp(metadata.GetChanged())),
-		model.detailField("Created", timestamp(metadata.GetCreated())),
+		ui.Description(model.theme, "Native ID", shortEvidence(metadata.GetIdentity())),
+		ui.Description(model.theme, "Weak rev", shortEvidence(metadata.GetRevision())),
+		ui.Description(model.theme, "Changed", timestamp(metadata.GetChanged())),
+		ui.Description(model.theme, "Created", timestamp(metadata.GetCreated())),
 	)
 }
 
@@ -314,9 +319,9 @@ func (model *Model) readEvidenceLines(lines []string) []string {
 		!bytes.Equal(result.GetBefore().GetIdentity(), result.GetAfter().GetIdentity())
 	var source string
 	if changed {
-		source = model.detailWarning("Source", "CHANGED")
+		source = ui.DescriptionWarning(model.theme, "Source", "CHANGED")
 	} else {
-		source = model.detailField("Source", "no change detected")
+		source = ui.Description(model.theme, "Source", "no change detected")
 	}
 	coverage := "full range"
 	if len(result.GetData()) < int(result.GetRequestedLength()) {
@@ -325,10 +330,10 @@ func (model *Model) readEvidenceLines(lines []string) []string {
 	lines = model.detailSection(lines, "Read evidence")
 	return append(lines,
 		source,
-		model.detailField("Coverage", coverage),
-		model.detailField("Snapshot", "not immutable"),
-		model.detailField("Before rev", shortEvidence(result.GetBefore().GetRevision())),
-		model.detailField("After rev", shortEvidence(result.GetAfter().GetRevision())),
+		ui.Description(model.theme, "Coverage", coverage),
+		ui.Description(model.theme, "Snapshot", "not immutable"),
+		ui.Description(model.theme, "Before rev", shortEvidence(result.GetBefore().GetRevision())),
+		ui.Description(model.theme, "After rev", shortEvidence(result.GetAfter().GetRevision())),
 	)
 }
 
@@ -347,9 +352,9 @@ func (model *Model) previewDetailLines(lines []string, width, height int) []stri
 	case previewHeight == 0:
 		return lines
 	case model.previewBusy:
-		return append(lines, model.detailField("Content", "Reading…"))
+		return append(lines, ui.Description(model.theme, "Content", "Reading…"))
 	case model.previewErr != nil:
-		return append(lines, model.detailWarning("Content", describeError(model.previewErr)))
+		return append(lines, ui.DescriptionWarning(model.theme, "Content", describeError(model.previewErr)))
 	}
 	preview := model.previewLines(width, previewHeight)
 	headers := min(len(preview), previewHeaderHeight(previewHeight))
@@ -360,9 +365,9 @@ func (model *Model) previewDetailLines(lines []string, width, height int) []stri
 		}
 		var line string
 		if strings.Contains(preview[index], "STALE") || strings.Contains(preview[index], "CHANGED") {
-			line = model.detailWarning(label, preview[index])
+			line = ui.DescriptionWarning(model.theme, label, preview[index])
 		} else {
-			line = model.detailField(label, preview[index])
+			line = ui.Description(model.theme, label, preview[index])
 		}
 		lines = append(lines, line)
 	}
@@ -387,7 +392,7 @@ func (model *Model) contentDetailLines(lines []string, height int) []string {
 	} else {
 		lines = append(lines, "")
 	}
-	return append(lines, model.detailField("Content", model.contentReadState()))
+	return append(lines, ui.Description(model.theme, "Content", model.contentReadState()))
 }
 
 func (model *Model) contentReadState() string {
@@ -410,19 +415,6 @@ func (model *Model) detailLines(lines []string, width int) string {
 
 func (model *Model) detailHeading(value string) string {
 	return model.theme.Heading.Render(ui.Safe(value))
-}
-
-func (model *Model) detailLabel(label string) string {
-	padding := min(inspectorLabelWidth, ansi.StringWidth(label))
-	return model.theme.Dim.Render(label + inspectorLabelPadding[padding:])
-}
-
-func (model *Model) detailField(label, value string) string {
-	return model.detailLabel(label) + model.theme.Text.Render(ui.Safe(value))
-}
-
-func (model *Model) detailWarning(label, value string) string {
-	return model.detailLabel(label) + model.theme.Warning.Render(ui.Safe(value))
 }
 
 func (model *Model) detailSection(lines []string, title string) []string {
@@ -460,10 +452,10 @@ func (model *Model) metadataLines() []string {
 		mode = permissions(metadata)
 	}
 	lines = append(lines,
-		model.detailField("Kind", entryType(kind)),
-		model.detailField("Size", size),
-		model.detailField("Mode", mode),
-		model.detailField("Modified", timestamp(metadata.GetModified())),
+		ui.Description(model.theme, "Kind", entryType(kind)),
+		ui.Description(model.theme, "Size", size),
+		ui.Description(model.theme, "Mode", mode),
+		ui.Description(model.theme, "Modified", timestamp(metadata.GetModified())),
 	)
 	if metadata != nil && (metadata.Uid != nil || metadata.Gid != nil) {
 		uid, gid := inspectorUnknown, inspectorUnknown
@@ -473,10 +465,10 @@ func (model *Model) metadataLines() []string {
 		if metadata.Gid != nil {
 			gid = strconv.FormatUint(uint64(metadata.GetGid()), 10)
 		}
-		lines = append(lines, model.detailField("Owner", uid+":"+gid))
+		lines = append(lines, ui.Description(model.theme, "Owner", uid+":"+gid))
 	}
 	if metadata != nil && metadata.Links != nil {
-		lines = append(lines, model.detailField("Links", strconv.FormatUint(metadata.GetLinks(), 10)))
+		lines = append(lines, ui.Description(model.theme, "Links", strconv.FormatUint(metadata.GetLinks(), 10)))
 	}
 	return lines
 }
@@ -484,17 +476,17 @@ func (model *Model) metadataLines() []string {
 func (model *Model) metadataStateLine() string {
 	switch {
 	case model.metadataBusy:
-		return model.detailField("Metadata", "Inspecting…")
+		return ui.Description(model.theme, "Metadata", "Inspecting…")
 	case model.metadataErr != nil:
-		return model.detailWarning("Metadata", describeError(model.metadataErr))
+		return ui.DescriptionWarning(model.theme, "Metadata", describeError(model.metadataErr))
 	case model.metadata != nil:
 		return ""
 	case model.selectionStale:
-		return model.detailWarning("Metadata", model.staleSelectionLabel())
+		return ui.DescriptionWarning(model.theme, "Metadata", model.staleSelectionLabel())
 	case model.live:
-		return model.detailField("Metadata", "— · Enter inspects")
+		return ui.Description(model.theme, "Metadata", "— · Enter inspects")
 	default:
-		return model.detailField("Metadata", inspectorUnknown)
+		return ui.Description(model.theme, "Metadata", inspectorUnknown)
 	}
 }
 

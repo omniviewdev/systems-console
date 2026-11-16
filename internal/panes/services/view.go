@@ -25,7 +25,7 @@ const (
 	frameBorderSize           = 2
 	maxInspectorWidth         = 42
 	inspectorWidthDivisor     = 3
-	maxDrawerHeight           = 8
+	maxDrawerHeight           = 11
 	drawerHeightDivisor       = 2
 	toolbarBadgeCapacity      = 4
 	minToolbarLeftWidth       = 16
@@ -230,69 +230,122 @@ func (m *Model) inspectorView(width, height int) string {
 	for index := range available {
 		line := ""
 		if index < len(lines) {
-			line = ui.Clip(m.theme.Text.Render(ui.Safe(lines[index])), innerWidth)
+			line = ui.Clip(lines[index], innerWidth)
 		}
 		body = append(body, line)
 	}
 	for _, action := range actions {
 		body = append(body, m.theme.Accent.Render(action))
 	}
-	return ui.Frame(m.theme, ui.Safe(title), strings.Join(body, "\n"), width, height)
+	return ui.Frame(m.theme, title, strings.Join(body, "\n"), width, height)
 }
 
 func (m *Model) inspectorSummary() []string {
 	row := m.selected()
 	if row == nil {
-		return []string{"No selected service"}
+		return []string{m.theme.Dim.Render("No selected service")}
 	}
 	native := row.native
-	if native.GetManager() == managerLaunchd {
-		lines := []string{
-			"SAMPLED  " + knownLabel(native.GetActiveState()) + "   PID " + observedPID(native.GetMainPid()),
-			"Scope  " + knownLabel(row.scope),
-			"Load  " + knownLabel(native.GetLoadState()),
-		}
-		if native.GetSubState() != "" {
-			lines = append(lines, "Native  "+native.GetSubState())
-		}
-		return append(lines, "Manager  launchd")
-	}
-	lines := m.inspectionLines()
-	if len(lines) == 0 {
-		lines = append(lines,
-			"SAMPLED  "+knownLabel(native.GetActiveState())+" / "+knownLabel(native.GetSubState()),
-			"Load  "+knownLabel(native.GetLoadState())+"   PID "+observedPID(native.GetMainPid()),
+	state, substate, load := native.GetActiveState(), native.GetSubState(), native.GetLoadState()
+	pid, evidence := observedPID(native.GetMainPid()), "sampled"
+	if inspection := m.inspection; inspection != nil && native.GetManager() != managerLaunchd {
+		state, substate, load = optionalText(
+			inspection.ActiveState,
+		), optionalText(
+			inspection.SubState,
+		), optionalText(
+			inspection.LoadState,
 		)
+		pid, evidence = optionalPID(inspection.MainPid), "VERIFIED"
 	}
-	lines = append(lines,
-		"Manager  "+knownLabel(native.GetManager())+"/"+knownLabel(row.scope),
-		"Requires  "+strconv.Itoa(len(native.GetRequires()))+"   Wants "+strconv.Itoa(len(native.GetWants())),
-	)
+	lines := make([]string, 0, detailLineCapacity)
+	lines = append(lines, m.stateDescription(state, evidence))
+	if row.scope == "" {
+		lines = append(lines, ui.DescriptionWarning(m.theme, "Scope", labelUnknown))
+	} else {
+		lines = append(lines, ui.Description(m.theme, "Scope", row.scope))
+	}
+	if pid == labelUnknown || native.GetMainPid() == 0 && evidence == "sampled" {
+		lines = append(lines, ui.DescriptionWarning(m.theme, "PID", pid))
+	} else {
+		lines = append(lines, ui.Description(m.theme, "PID", pid))
+	}
+	substateLabel := "Substate"
+	if native.GetManager() == managerLaunchd {
+		substateLabel = "Last exit"
+	}
+	if substate == "" || substate == labelUnknown {
+		lines = append(lines, ui.DescriptionWarning(m.theme, substateLabel, labelUnknown))
+	} else {
+		lines = append(lines, ui.Description(m.theme, substateLabel, substate))
+	}
+	nativeValue := knownLabel(native.GetManager()) + " · " + knownLabel(load)
+	switch load {
+	case "error", "not-found", "bad-setting":
+		lines = append(lines, ui.DescriptionDanger(m.theme, "Native", nativeValue))
+	case "", labelUnknown:
+		lines = append(lines, ui.DescriptionWarning(m.theme, "Native", nativeValue))
+	default:
+		lines = append(lines, ui.Description(m.theme, "Native", nativeValue))
+	}
+	if dependencies := reportedDependencyCounts(native); dependencies != "" {
+		lines = append(lines, ui.Description(m.theme, "Links", dependencies))
+	}
 	if description := native.GetDescription(); description != "" {
-		layout := m.layout()
-		lines = appendWordLines(lines, description, max(1, layout.inspectorWidth-frameBorderSize), maxDetailLines)
+		width := max(1, m.layout().inspectorWidth-frameBorderSize)
+		lines = m.appendDescriptionLines(lines, "About", description, width)
 	}
 	return lines
 }
 
-func (m *Model) inspectorActions(width int) []string {
-	navigation := "↑/↓ select · Tab details"
-	if m.details {
-		navigation = "↑/↓ scroll · Esc/Tab list"
+func reportedDependencyCounts(native *v1.Service) string {
+	if native.GetManager() == managerLaunchd {
+		return ""
 	}
-	lines := appendWordLines(nil, navigation, width, maxActionLines)
+	requires, wants := len(native.GetRequires()), len(native.GetWants())
+	switch {
+	case requires > 0 && wants > 0:
+		return strconv.Itoa(requires) + " requires · " + strconv.Itoa(wants) + " wants"
+	case requires > 0:
+		return strconv.Itoa(requires) + " requires"
+	case wants > 0:
+		return strconv.Itoa(wants) + " wants"
+	default:
+		return ""
+	}
+}
+
+func (m *Model) stateDescription(state, evidence string) string {
+	value := knownLabel(state) + " · " + evidence
+	switch state {
+	case "active", "running":
+		return ui.DescriptionSuccess(m.theme, "State", value)
+	case "failed":
+		return ui.DescriptionDanger(m.theme, "State", value)
+	case "", labelUnknown, "activating", "deactivating", "reloading", "maintenance", "refreshing":
+		return ui.DescriptionWarning(m.theme, "State", value)
+	default:
+		return ui.Description(m.theme, "State", value)
+	}
+}
+
+func (m *Model) inspectorActions(width int) []string {
+	navigation := "↑/↓ select · Tab details · d evidence"
+	if m.details {
+		navigation = "↑/↓ scroll · Esc/Tab list · d evidence"
+	}
+	lines := appendActionLines(nil, navigation, width)
 	if m.executing {
-		return appendWordLines(lines, "Pending · outcome unknown", width, maxActionLines)
+		return appendActionLines(lines, "Pending · outcome unknown", width)
 	}
 	if m.inspectPending {
-		return appendWordLines(lines, "Inspecting…", width, maxActionLines)
+		return appendActionLines(lines, "Inspecting…", width)
 	}
 	if !m.active {
-		return appendWordLines(lines, "Offline", width, maxActionLines)
+		return appendActionLines(lines, "Offline", width)
 	}
 	if row := m.selected(); row != nil && row.native.GetManager() == managerLaunchd {
-		lines = appendWordLines(lines, "↵ Observe · read-only", width, maxActionLines)
-		return appendWordLines(lines, "launchd control not implemented", width, maxActionLines)
+		return appendActionLines(lines, "↵ Observe · read-only · launchd control not implemented", width)
 	}
 	var actions strings.Builder
 	actions.Grow(inspectorActionCapacity)
@@ -315,7 +368,7 @@ func (m *Model) inspectorActions(width int) []string {
 			}
 		}
 	}
-	return appendWordLines(lines, actions.String(), width, maxActionLines)
+	return appendActionLines(lines, actions.String(), width)
 }
 
 func (m *Model) detailHeight() int {
@@ -385,33 +438,29 @@ func observationAge(observed int64, now time.Time) string {
 }
 
 func (m *Model) detailLines() []string {
-	layout := m.layout()
+	width := max(1, m.layout().inspectorWidth-frameBorderSize)
 	lines := make([]string, 0, detailLineCapacity)
 	if row := m.selected(); row != nil {
 		label := "Service"
 		if row.native.GetManager() == managerLaunchd {
 			label = "Label"
 		}
-		lines = appendWordLines(
-			lines,
-			label+"  "+row.native.GetName(),
-			max(1, layout.inspectorWidth-frameBorderSize),
-			maxDetailLines,
-		)
+		lines = m.appendDescriptionLines(lines, label, row.native.GetName(), width)
 	}
 	lines = append(lines, m.inspectorSummary()...)
 	return lines[:min(len(lines), maxDetailLines)]
 }
 
-func (m *Model) inspectionLines() []string {
-	if m.inspection == nil {
-		return nil
+func (m *Model) appendDescriptionLines(lines []string, label, value string, width int) []string {
+	valueWidth := max(1, width-ansi.StringWidth(ui.Description(m.theme, label, "")))
+	for line := range strings.SplitSeq(ansi.Wrap(ui.Safe(value), valueWidth, ""), "\n") {
+		if len(lines) == maxDetailLines {
+			break
+		}
+		lines = append(lines, ui.Description(m.theme, label, line))
+		label = ""
 	}
-	inspection := m.inspection
-	return []string{
-		"VERIFIED  " + optionalText(inspection.ActiveState) + " / " + optionalText(inspection.SubState),
-		"Load  " + optionalText(inspection.LoadState) + "   PID " + optionalPID(inspection.MainPid),
-	}
+	return lines
 }
 
 func (m *Model) diagnosticView() string {
@@ -726,12 +775,12 @@ func outcomeName(outcome v1.ServiceControlOutcome) string {
 	return strings.ToLower(strings.TrimPrefix(outcome.String(), "SERVICE_CONTROL_OUTCOME_"))
 }
 
-func appendWordLines(lines []string, value string, width, limit int) []string {
-	if len(lines) >= limit {
+func appendActionLines(lines []string, value string, width int) []string {
+	if len(lines) >= maxActionLines {
 		return lines
 	}
 	for line := range strings.SplitSeq(ansi.Wrap(ui.Safe(value), max(1, width), ""), "\n") {
-		if len(lines) == limit {
+		if len(lines) == maxActionLines {
 			break
 		}
 		lines = append(lines, line)
