@@ -2,6 +2,7 @@ package packages
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -122,7 +123,7 @@ func (rows updateRows) Cells(index int, cells []string) {
 	if versions := entry.GetInstalledVersions(); len(versions) != 0 {
 		installed = versions[0]
 		if len(versions) > 1 {
-			installed += " (more; Enter)"
+			installed = strconv.Itoa(len(versions)) + " installed"
 		}
 	}
 	cells[1] = installed + " → " + entry.GetCurrentVersion()
