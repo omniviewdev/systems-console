@@ -115,6 +115,9 @@ func (rows updateRows) Key(index int) string { return updateRefKey(rows[index].G
 func (rows updateRows) Cells(index int, cells []string) {
 	entry := rows[index]
 	cells[0] = entry.GetRef().GetCanonicalName()
+	if separator := strings.LastIndexByte(cells[0], '/'); separator >= 0 {
+		cells[0] = cells[0][separator+1:]
+	}
 	installed := valueNotObserved
 	if versions := entry.GetInstalledVersions(); len(versions) != 0 {
 		installed = versions[0]
