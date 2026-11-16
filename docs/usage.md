@@ -140,6 +140,8 @@ Files starts at the broker's **granted roots**, not an unrestricted file picker 
 
 At 80 × 24, the directory sits beside selected metadata or an explicitly opened preview. At 120 × 40, a Locations sidebar joins them. Root names use the operator's root ID, with `home` shown as Home and `working-directory` as Working directory. Below 68 pane columns, detail stacks when height permits or collapses in smaller space. Breadcrumbs and loaded counts retain MORE/EOF and stale/gap status. Root generations and weak revisions are available through `i`, not permanent chrome.
 
+The directory uses **Name** and **Size** columns. Compact glyphs distinguish directories, regular files, links, reparse points and special objects without requiring a Nerd Font. Glyphs never alter the native name, filter or selection identity. Inspectors separate muted left-hand labels from aligned values; expanded identity/coverage evidence stays behind `i`. Cached metadata and content retain explicit STALE warnings.
+
 | Key | Action |
 | --- | --- |
 | Enter / Right / `l` | Select a root, open a native directory, or explicitly preview a regular file. |

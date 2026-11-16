@@ -256,7 +256,6 @@ func rootTable() *ui.Table {
 
 func fileTable() *ui.Table {
 	return ui.NewTable(ui.Column{Title: "Name"},
-		ui.Column{Title: "Type", Width: entryTypeColumnWidth},
 		ui.Column{Title: "Size", Width: entrySizeColumnWidth})
 }
 

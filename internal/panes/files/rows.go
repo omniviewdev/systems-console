@@ -57,24 +57,24 @@ func (rows *directoryRows) Key(index int) string { return rows.at(index).key }
 
 func (rows *directoryRows) Cells(index int, cells []string) {
 	row := rows.at(index)
-	cells[0] = row.display
+	prefix := ""
 	if rows.source != "" {
 		switch row.change {
 		case client.FilesystemDirectoryAdded:
-			cells[0] = "+ " + row.display
+			prefix = "+ "
 		case client.FilesystemDirectoryUpdated:
-			cells[0] = "~ " + row.display
+			prefix = "~ "
 		case client.FilesystemDirectoryUnchanged:
-			cells[0] = "  " + row.display
+			prefix = "  "
 		}
 	}
-	cells[1] = entryType(row.kind)
-	cells[2] = "—"
+	cells[0] = prefix + entryGlyph(row.kind) + " " + row.display
+	cells[1] = "—"
 	if row.hasSize {
-		cells[2] = ui.Bytes(row.size)
+		cells[1] = ui.Bytes(row.size)
 	}
 	if !row.accessible {
-		cells[2] = "denied"
+		cells[1] = "denied"
 	}
 }
 
@@ -239,6 +239,25 @@ func rootLabel(root *v1.FilesystemRoot, index int) string {
 }
 
 const unknownValue = "unknown"
+
+func entryGlyph(kind v1.FilesystemEntryType) string {
+	switch kind {
+	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE:
+		return "▤"
+	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_DIRECTORY:
+		return "▸"
+	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_SYMLINK:
+		return "↗"
+	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REPARSE_POINT:
+		return "↪"
+	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_OTHER:
+		return "◇"
+	case v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_UNSPECIFIED:
+		return "?"
+	default:
+		return "?"
+	}
+}
 
 func entryType(kind v1.FilesystemEntryType) string {
 	switch kind {

@@ -1,0 +1,54 @@
+{
+  "milestone": "filesystem glyph listing and aligned inspectors",
+  "broker_version": "v0.1.1-0.20261115233206-f3aac136536b",
+  "architecture": "Console presentation only; Broker/SDK authority, ownership and protocols unchanged",
+  "native_platform": "darwin/arm64",
+  "toolchain": "go1.27.4",
+  "terminal_geometries": ["120x40", "80x24"],
+  "filesystem_captures": 16,
+  "startup_captures": "two private setup captures, excluded from filesystem acceptance",
+  "recorder": "repository-pinned VHS v0.10.0 attached to actual native tmux sessions with fixed application geometry",
+  "mocked": false,
+  "fixture": "owned local directories, regular files, symlink and explicitly granted read/observe access; no filesystem mutations outside owned fixture",
+  "surfaces": ["granted roots", "glyph Name/Size listing", "file selection", "bounded preview", "expanded evidence sections", "Live addition with retained STALE preview", "help modal", "Escape dismissal"],
+  "verified": [
+    "Type column removed; portable entry-kind glyphs decorate presentation only",
+    "Raw names, filtering, natural ordering and selection identity remain unchanged",
+    "Muted left labels align with distinct right values in root, selection and expanded inspectors",
+    "Preview remains readable at both terminal sizes; page-scroll steps share its allocation",
+    "Live commit preserves exact selected filename and retained content with visible STALE warnings",
+    "Native metadata presence, including zero/partial owner values, remains explicit",
+    "Remote text is escaped before trusted local ANSI styling",
+    "Technical identity and coverage evidence remains behind expanded Details"
+  ],
+  "checks": [
+    "go test -mod=readonly -race -count=1 ./internal/panes/files: passed",
+    "go test -mod=readonly -race -count=1 ./internal/app: passed with same production source",
+    "repository-pinned golden golangci-lint run --timeout=10m ./...: zero issues",
+    "repository-pinned golden golangci-lint fmt --diff ./...: clean",
+    "make build with complete Go 1.27.4 toolchain and GOWORK=off: passed"
+  ],
+  "initial_failures": [
+    {
+      "phase": "new regression fixture",
+      "observation": "SDK rejected changed revision without SourceChanged",
+      "fix": "used valid same-width revision evidence and set SourceChanged; SDK validation unchanged"
+    },
+    {
+      "phase": "golden lint",
+      "observation": "new test complexity exceeded threshold; Split allocated a slice",
+      "fix": "extracted focused assertions/fixture setup and used SplitSeq; no rule exceptions"
+    },
+    {
+      "phase": "capture setup",
+      "observation": "recorder attachment resized application from 120x40 to 122x42",
+      "fix": "fixed tmux window geometry before recording"
+    },
+    {
+      "phase": "capture setup",
+      "observation": "navigation sent before initial session was ready remained on Host",
+      "fix": "completed private startup attachment before navigating and asserted Files root surface"
+    }
+  ],
+  "limits": ["Native visual proof is macOS only, not Windows/Linux terminal acceptance", "Long inspector values clip to allocated width", "Very short panes prioritize preview over lower metadata rows", "Glyph appearance depends on terminal font; no Nerd Font is required", "Private raw commands, failed captures and images remain outside public assets"]
+}

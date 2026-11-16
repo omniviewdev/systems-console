@@ -297,10 +297,7 @@ func (model *Model) previewHeight() int {
 	}
 	layout := model.dimensions()
 	height := max(0, layout.detailHeight-paneBorderLines)
-	if height < expandedSelectionHeight {
-		return max(0, height-1)
-	}
-	return max(0, height-metadataSummaryLines-1)
+	return model.previewViewportHeight(height)
 }
 
 func (model *Model) scrollPreview(key string) {

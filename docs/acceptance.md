@@ -157,3 +157,11 @@ The same interaction exposed a separate idle-cursor defect: `S` then `r` after a
 [Native Broker/SDK evidence](https://github.com/omniviewdev/systems-broker/blob/main/docs/evidence/filesystem-reconciliation-native.json) covers thirteen Darwin and eleven non-root Linux scenarios, with 256/512-name Darwin profiles through real framed transport. CPU/heap samples include fixture and harness overhead. Linux filesystem races also passed without network or capabilities. These are not native Windows, SSH-specific reconciliation, atomic-snapshot, persistent-absence, content-freshness or throughput guarantees. Private raw images, commands, prior failures and profiles remain separate from README assets.
 
 Final [standalone build evidence](evidence/filesystem-reconciliation-build.json) records the published Broker pin, scoped race checks, zero-issue golden lint, clean formatter/protobuf gates and release artifact build. Native terminal captures exercised the same reconciliation behavior before the final concurrent-close claim hardening; deterministic native-close race tests cover that final change.
+
+## Filesystem visual hierarchy
+
+The directory replaces its Type column with compact entry glyphs and retains Name/Size columns. Decoration happens only while formatting visible cells; native names, filters, natural ordering, selection keys and Live change markers retain their existing ownership.
+
+Root, selection and expanded inspectors use aligned description-list fields: muted labels, distinct values and warning-colored stale/error evidence. Technical identity and coverage sections remain opt-in. Preview rendering and page-scroll steps share one responsive height budget; remote values are escaped before trusted local styles.
+
+[Native visual evidence](evidence/filesystem-hierarchy-ui.json) records sixteen actual Files captures at 120×40 and 80×24: roots, glyph listing, file selection, previews, expanded evidence, Live/stale content and help/Escape. Files and app race checks passed; whole-module golden lint reported zero issues and formatter diff was clean. The standalone Console build uses the published immutable Broker module without a workspace or replacement. Initial invalid test evidence, test-complexity failures and terminal setup corrections remain recorded; no SDK validation or lint rule was weakened.

@@ -1,6 +1,7 @@
 package files
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strconv"
@@ -15,7 +16,13 @@ import (
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
-const endOfDataLabel = "EOF"
+const (
+	endOfDataLabel         = "EOF"
+	inspectorLabelWidth    = 10
+	inspectorLabelPadding  = "            "
+	inspectorMetadataLines = 5
+	inspectorUnknown       = "—"
+)
 
 // View renders only the current table window and visible preview lines.
 // Native names and file bytes never become terminal controls.
@@ -198,22 +205,23 @@ func (model *Model) rootDetails(layout paneLayout) string {
 	index := model.table.Index()
 	root := model.roots.roots[index]
 	lines := []string{
-		rootLabel(root, index),
-		"Access   read-only",
-		"Preview  " + contentPolicy(root),
-		"Observe  " + observationPolicy(root),
+		model.detailHeading(rootLabel(root, index)),
+		model.detailField("Access", "read-only"),
+		model.detailField("Preview", contentPolicy(root)),
+		model.detailField("Observe", observationPolicy(root)),
 	}
 	if (!root.GetContentReadAllowed() || !root.GetContentReadSupported()) && root.GetContentReadReason() != "" {
-		lines = append(lines, root.GetContentReadReason())
+		lines = append(lines, model.detailWarning("Reason", root.GetContentReadReason()))
 	}
 	if model.showDetails {
+		lines = model.detailSection(lines, "Root evidence")
 		lines = append(lines,
-			"Backend  "+root.GetSource(),
-			"ID  "+root.GetReference().GetId(),
-			"Generation  "+root.GetReference().GetGeneration(),
-			"Encoding  "+root.GetNameEncoding().String(),
-			fmt.Sprintf("Page limit  %d", model.pageLimit),
-			"Read limit  "+ui.Bytes(uint64(model.readBound)),
+			model.detailField("Backend", root.GetSource()),
+			model.detailField("ID", root.GetReference().GetId()),
+			model.detailField("Generation", root.GetReference().GetGeneration()),
+			model.detailField("Encoding", root.GetNameEncoding().String()),
+			model.detailField("Page limit", strconv.FormatUint(uint64(model.pageLimit), 10)),
+			model.detailField("Read limit", ui.Bytes(uint64(model.readBound))),
 		)
 	}
 	height := max(0, layout.detailHeight-paneBorderLines)
@@ -238,58 +246,94 @@ func (model *Model) selectionDetails(layout paneLayout) string {
 }
 
 func (model *Model) inspectionLines(lines []string) []string {
-	if model.metadata != nil {
-		lines = metadataEvidenceLines(lines, model.metadata.GetMetadata())
+	if model.preview != nil {
+		lines = model.readEvidenceLines(lines)
 	}
+	if model.metadata != nil {
+		lines = model.metadataEvidenceLines(lines, model.metadata.GetMetadata())
+	}
+	lines = model.detailSection(lines, "Directory evidence")
 	if model.target != nil {
 		lines = append(lines,
-			"Root ID  "+model.target.root.GetReference().GetId(),
-			"Generation  "+model.target.root.GetReference().GetGeneration(),
+			model.detailField("Root ID", model.target.root.GetReference().GetId()),
+			model.detailField("Generation", model.target.root.GetReference().GetGeneration()),
 		)
 	}
 	switch {
 	case model.live:
-		lines = append(lines, fmt.Sprintf("Live epoch %d · %s", model.liveEpoch, model.reconciliationCounts()),
-			"Names/types · Enter inspects metadata")
+		lines = append(
+			lines,
+			model.detailField(
+				"Listing",
+				fmt.Sprintf("Live epoch %d · %s", model.liveEpoch, model.reconciliationCounts()),
+			),
+			model.detailField("Scope", "Names/types · Enter inspects"),
+		)
 	case model.cachedDirectory:
-		lines = append(lines, "Cached "+model.orderName()+" names · r refresh")
+		lines = append(lines, model.detailField("Listing", "Cached "+model.orderName()+" names · r refresh"))
 	default:
-		lines = append(lines, fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed))
+		lines = append(
+			lines,
+			model.detailField("Listing", fmt.Sprintf("Page %d · seen %d", model.pageNumber, model.observed)),
+		)
 	}
 	if state := model.observationStatus(); state != "" {
-		lines = append(lines, state)
+		var line string
+		if model.knownChanged || model.observationStopped {
+			line = model.detailWarning("Observe", state)
+		} else {
+			line = model.detailField("Observe", state)
+		}
+		lines = append(lines, line)
 	}
 	if !model.live && !model.cachedDirectory && !model.nativeOrder {
 		charged := unknownValue
 		if indexBytes := model.indexBytes; indexBytes >= 0 {
 			charged = ui.Bytes(uint64(indexBytes))
 		}
-		lines = append(lines, fmt.Sprintf("Name index  %d observations · %s charged",
-			model.indexTotal, charged))
-	}
-	if model.preview != nil {
-		lines = append(lines, previewEvidence(model.preview.Result()))
+		lines = append(lines, model.detailField("Name index",
+			fmt.Sprintf("%d observations · %s charged", model.indexTotal, charged)))
 	}
 	return lines
 }
 
-func metadataEvidenceLines(lines []string, metadata *v1.FilesystemMetadata) []string {
-	if metadata != nil && metadata.Uid != nil && metadata.Gid != nil {
-		lines = append(lines, fmt.Sprintf("Owner  %d:%d", metadata.GetUid(), metadata.GetGid()))
-	}
-	if metadata != nil && metadata.Links != nil {
-		lines = append(lines, fmt.Sprintf("Links  %d", metadata.GetLinks()))
-	}
+func (model *Model) metadataEvidenceLines(lines []string, metadata *v1.FilesystemMetadata) []string {
+	lines = model.detailSection(lines, "Native evidence")
 	return append(lines,
-		"Native ID  "+shortEvidence(metadata.GetIdentity()),
-		"Weak rev   "+shortEvidence(metadata.GetRevision()),
-		"Changed  "+timestamp(metadata.GetChanged()),
-		"Created  "+timestamp(metadata.GetCreated()),
+		model.detailField("Native ID", shortEvidence(metadata.GetIdentity())),
+		model.detailField("Weak rev", shortEvidence(metadata.GetRevision())),
+		model.detailField("Changed", timestamp(metadata.GetChanged())),
+		model.detailField("Created", timestamp(metadata.GetCreated())),
+	)
+}
+
+func (model *Model) readEvidenceLines(lines []string) []string {
+	result := model.preview.Result()
+	changed := result.GetSourceChanged() ||
+		!bytes.Equal(result.GetBefore().GetRevision(), result.GetAfter().GetRevision()) ||
+		!bytes.Equal(result.GetBefore().GetIdentity(), result.GetAfter().GetIdentity())
+	var source string
+	if changed {
+		source = model.detailWarning("Source", "CHANGED")
+	} else {
+		source = model.detailField("Source", "no change detected")
+	}
+	coverage := "full range"
+	if len(result.GetData()) < int(result.GetRequestedLength()) {
+		coverage = "PARTIAL"
+	}
+	lines = model.detailSection(lines, "Read evidence")
+	return append(lines,
+		source,
+		model.detailField("Coverage", coverage),
+		model.detailField("Snapshot", "not immutable"),
+		model.detailField("Before rev", shortEvidence(result.GetBefore().GetRevision())),
+		model.detailField("After rev", shortEvidence(result.GetAfter().GetRevision())),
 	)
 }
 
 func (model *Model) previewDetailLines(lines []string, width, height int) []string {
-	previewHeight := model.previewHeight()
+	previewHeight := model.previewViewportHeight(height)
 	separation := 0
 	if height >= expandedSelectionHeight {
 		separation = 1
@@ -299,7 +343,38 @@ func (model *Model) previewDetailLines(lines []string, width, height int) []stri
 	if separation != 0 {
 		lines = append(lines, "")
 	}
-	return append(lines, model.previewLines(width, previewHeight)...)
+	switch {
+	case previewHeight == 0:
+		return lines
+	case model.previewBusy:
+		return append(lines, model.detailField("Content", "Reading…"))
+	case model.previewErr != nil:
+		return append(lines, model.detailWarning("Content", describeError(model.previewErr)))
+	}
+	preview := model.previewLines(width, previewHeight)
+	headers := min(len(preview), previewHeaderHeight(previewHeight))
+	for index := range headers {
+		label := "Content"
+		if index != 0 {
+			label = "Range"
+		}
+		var line string
+		if strings.Contains(preview[index], "STALE") || strings.Contains(preview[index], "CHANGED") {
+			line = model.detailWarning(label, preview[index])
+		} else {
+			line = model.detailField(label, preview[index])
+		}
+		lines = append(lines, line)
+	}
+	return append(lines, preview[headers:]...)
+}
+
+func (model *Model) previewViewportHeight(height int) int {
+	if height < expandedSelectionHeight {
+		return max(0, height-1)
+	}
+	summaryHeight := min(model.metadataSummaryHeight(), max(1, height-minimumExpandedPreviewHeight-1))
+	return max(0, height-summaryHeight-1)
 }
 
 func (model *Model) contentDetailLines(lines []string, height int) []string {
@@ -312,7 +387,7 @@ func (model *Model) contentDetailLines(lines []string, height int) []string {
 	} else {
 		lines = append(lines, "")
 	}
-	return append(lines, model.contentReadState())
+	return append(lines, model.detailField("Content", model.contentReadState()))
 }
 
 func (model *Model) contentReadState() string {
@@ -326,58 +401,124 @@ func (model *Model) contentReadState() string {
 }
 
 func (model *Model) detailLines(lines []string, width int) string {
+	// Each remote value is escaped before styling; preserve the local ANSI here.
 	for index := range lines {
-		lines[index] = ui.Clip(ui.Safe(lines[index]), width)
-		if index == 0 {
-			lines[index] = model.theme.Heading.Render(lines[index])
-		}
+		lines[index] = ui.Clip(lines[index], width)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (model *Model) detailHeading(value string) string {
+	return model.theme.Heading.Render(ui.Safe(value))
+}
+
+func (model *Model) detailLabel(label string) string {
+	padding := min(inspectorLabelWidth, ansi.StringWidth(label))
+	return model.theme.Dim.Render(label + inspectorLabelPadding[padding:])
+}
+
+func (model *Model) detailField(label, value string) string {
+	return model.detailLabel(label) + model.theme.Text.Render(ui.Safe(value))
+}
+
+func (model *Model) detailWarning(label, value string) string {
+	return model.detailLabel(label) + model.theme.Warning.Render(ui.Safe(value))
+}
+
+func (model *Model) detailSection(lines []string, title string) []string {
+	if len(lines) != 0 {
+		lines = append(lines, "")
+	}
+	return append(lines, model.theme.Accent.Render(ui.Safe(title)))
 }
 
 func (model *Model) metadataLines() []string {
 	row := model.selectedRow()
 	if row == nil {
-		return []string{"No item selected"}
+		return []string{model.detailHeading("No item selected")}
 	}
-	size := "—"
+	title := model.detailHeading(row.display)
+	if model.selectionStale {
+		title = model.theme.Warning.Render("STALE") + " " + title
+	}
+	lines := make([]string, 0, model.metadataSummaryHeight())
+	lines = append(lines, title)
+	if state := model.metadataStateLine(); state != "" {
+		lines = append(lines, state)
+	}
+	kind, size := row.kind, inspectorUnknown
+	var metadata *v1.FilesystemMetadata
 	if row.hasSize {
 		size = ui.Bytes(row.size)
 	}
-	lines := []string{row.display, entryType(row.kind) + " · " + size}
-	if model.selectionStale {
-		lines[1] += " · STALE"
+	if model.metadata != nil && !model.metadataBusy && model.metadataErr == nil {
+		metadata = model.metadata.GetMetadata()
+		kind, size = model.metadata.GetType(), metadataSize(metadata)
 	}
-	if model.metadataBusy {
-		return append(lines, "Inspecting…", "")
-	}
-	if model.metadataErr != nil {
-		return append(lines, describeError(model.metadataErr), "")
-	}
-	if model.metadata == nil {
-		if model.selectionStale {
-			return append(lines, model.staleSelectionLabel(), "")
-		}
-		if model.live {
-			return append(lines, "Metadata — · Enter inspects", "")
-		}
-		return append(lines, "Metadata —", "")
-	}
-	metadata := model.metadata.GetMetadata()
-	mode := "Permissions —"
+	mode := inspectorUnknown
 	if metadata != nil && metadata.UnixMode != nil {
 		mode = permissions(metadata)
 	}
-	lines[1] = entryType(model.metadata.GetType()) + " · " + metadataSize(metadata)
-	if model.selectionStale {
-		lines[1] += " · STALE"
+	lines = append(lines,
+		model.detailField("Kind", entryType(kind)),
+		model.detailField("Size", size),
+		model.detailField("Mode", mode),
+		model.detailField("Modified", timestamp(metadata.GetModified())),
+	)
+	if metadata != nil && (metadata.Uid != nil || metadata.Gid != nil) {
+		uid, gid := inspectorUnknown, inspectorUnknown
+		if metadata.Uid != nil {
+			uid = strconv.FormatUint(uint64(metadata.GetUid()), 10)
+		}
+		if metadata.Gid != nil {
+			gid = strconv.FormatUint(uint64(metadata.GetGid()), 10)
+		}
+		lines = append(lines, model.detailField("Owner", uid+":"+gid))
 	}
-	return append(lines, mode, "Modified "+timestamp(metadata.GetModified()))
+	if metadata != nil && metadata.Links != nil {
+		lines = append(lines, model.detailField("Links", strconv.FormatUint(metadata.GetLinks(), 10)))
+	}
+	return lines
+}
+
+func (model *Model) metadataStateLine() string {
+	switch {
+	case model.metadataBusy:
+		return model.detailField("Metadata", "Inspecting…")
+	case model.metadataErr != nil:
+		return model.detailWarning("Metadata", describeError(model.metadataErr))
+	case model.metadata != nil:
+		return ""
+	case model.selectionStale:
+		return model.detailWarning("Metadata", model.staleSelectionLabel())
+	case model.live:
+		return model.detailField("Metadata", "— · Enter inspects")
+	default:
+		return model.detailField("Metadata", inspectorUnknown)
+	}
+}
+
+func (model *Model) metadataSummaryHeight() int {
+	if model.selectedRow() == nil {
+		return 1
+	}
+	height := inspectorMetadataLines
+	if model.metadata == nil || model.metadataBusy || model.metadataErr != nil {
+		return height + 1
+	}
+	metadata := model.metadata.GetMetadata()
+	if metadata != nil && (metadata.Uid != nil || metadata.Gid != nil) {
+		height++
+	}
+	if metadata != nil && metadata.Links != nil {
+		height++
+	}
+	return height
 }
 
 func timestamp(value *v1.FilesystemTimestamp) string {
 	if value == nil {
-		return "—"
+		return inspectorUnknown
 	}
 	return time.Unix(value.GetSeconds(), int64(value.GetNanos())).UTC().Format("2006-01-02 15:04Z")
 }

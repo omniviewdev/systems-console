@@ -312,14 +312,53 @@ func TestLiveMaterializesShortSDKPagesWithoutSortingAndPreservesRawSelection(t *
 		fixture.lists != 0 || fixture.api.stats != 0 || fixture.api.reads != 0 {
 		t.Fatal("diff used enumeration ordinal identity or refreshed metadata/content")
 	}
-	cells := make([]string, 3)
+	cells := make([]string, 2)
 	model.rows.Cells(0, cells)
-	if cells[0] != "+ new" {
+	if !strings.HasPrefix(cells[0], "+ ") || !strings.HasSuffix(cells[0], " new") {
 		t.Fatal("added row lacks a compact change marker")
 	}
 	model.rows.Cells(2, cells)
-	if cells[0] != "~ z2" {
+	if !strings.HasPrefix(cells[0], "~ ") || !strings.HasSuffix(cells[0], " z2") {
 		t.Fatal("updated row lacks a compact change marker")
+	}
+}
+
+func TestDirectoryCellsDecorateNamesWithoutChangingIdentity(t *testing.T) {
+	t.Parallel()
+	kinds := []v1.FilesystemEntryType{
+		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REGULAR_FILE,
+		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_DIRECTORY,
+		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_SYMLINK,
+		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_REPARSE_POINT,
+		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_OTHER,
+		v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_UNSPECIFIED,
+	}
+	glyphs := make(map[string]v1.FilesystemEntryType, len(kinds))
+	for _, kind := range kinds {
+		row := fileRow{
+			native: "raw\xff", display: "raw\\xff", match: "raw\\xff", key: "source:raw\xff",
+			kind: kind, size: 1024, accessible: true, hasSize: true,
+		}
+		rows := directoryRows{
+			pages:   []directoryPage{{rows: []fileRow{row}}},
+			visible: []rowRef{{}},
+		}
+		cells := make([]string, 2)
+		rows.Cells(0, cells)
+		glyph, named := strings.CutSuffix(cells[0], " "+row.display)
+		if !named || glyph == "" || strings.ContainsAny(glyph, " \t\r\n") || ui.Safe(glyph) != glyph {
+			t.Fatalf("%s lacks a printable entry glyph before its unchanged name: %q", kind, cells[0])
+		}
+		if previous, duplicate := glyphs[glyph]; duplicate {
+			t.Fatalf("%s and %s share an entry glyph", previous, kind)
+		}
+		glyphs[glyph] = kind
+		if *rows.at(0) != row || rows.Key(0) != row.key || cells[1] != ui.Bytes(row.size) {
+			t.Fatal("cell decoration changed raw names, filtering, identity, or size")
+		}
+	}
+	if entryGlyph(v1.FilesystemEntryType(-1)) != entryGlyph(v1.FilesystemEntryType_FILESYSTEM_ENTRY_TYPE_UNSPECIFIED) {
+		t.Fatal("unrecognized entry type lacks the unknown glyph")
 	}
 }
 
