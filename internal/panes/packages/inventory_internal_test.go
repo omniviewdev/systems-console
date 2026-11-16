@@ -134,11 +134,12 @@ func TestHomebrewInventoryKeepsInstalledVersionsAndPackageKinds(t *testing.T) {
 	}
 	for index, kind := range []string{"formula", "formula", "cask"} {
 		model.table.SetIndex(index, &model.rows)
-		details := strings.Join(model.detailLines(), "\n")
-		if !strings.Contains(details, "Kind: "+kind) || !strings.Contains(details, "Prefix: /opt/homebrew") ||
-			strings.Contains(details, "Desired state:") || strings.Contains(details, "Error state:") {
-			t.Fatalf("Homebrew details invented dpkg states or lost native kind/scope: %s", details)
-		}
+		lines := model.detailLines()
+		assertPackagePresentationFields(t, lines, map[string]string{"Kind": kind})
+		assertPackagePresentationAbsent(t, lines, "Wanted", "Error", "Scope", "Native ID")
+		assertPackagePresentationFields(t, model.diagnosticsLines(), map[string]string{
+			"Scope": model.rows.entries[index].native.GetScope(),
+		})
 		if !matches(model.rows.entries[index].native, kind) {
 			t.Fatalf("native kind %q did not match the loaded filter", kind)
 		}
@@ -286,7 +287,7 @@ func TestMissingProviderNeverAppearsHealthyEmpty(t *testing.T) {
 	t.Parallel()
 	reader := &scriptedInventory{pages: []*v1.Batch{{}}}
 	result, err := readInventory(t.Context(), reader)
-	if err != nil || result.complete || !result.partial || !strings.Contains(result.providerLine(), "unknown") {
+	if err != nil || result.complete || !result.partial || result.providerLabel() != unknownValue {
 		t.Fatalf("missing provider looked healthy: complete=%v partial=%v err=%v", result.complete, result.partial, err)
 	}
 	if result.coverageKnown {
@@ -302,10 +303,9 @@ func TestDetailsEscapeRemoteControlsAndPreserveOptionalAbsence(t *testing.T) {
 	entry.native.Version = nil
 	model.inventory.entries = []packageEntry{entry}
 	model.filter()
-	details := strings.Join(model.detailLines(), "\n")
-	if strings.ContainsAny(details, "\x1b\a\u202e") || !strings.Contains(details, "Version: not observed") {
-		t.Fatal("remote controls reached details or absent version became an empty value")
-	}
+	lines := model.detailLines()
+	assertPackagePresentationSafe(t, lines, entry.native.GetName(), "second\x1b[31m\u202e")
+	assertPackagePresentationFields(t, lines, map[string]string{"Version": "not observed"})
 }
 
 func TestInventoryLayoutFitsAndKeepsSelectionVisible(t *testing.T) {
@@ -367,14 +367,15 @@ func TestInventoryUncertaintyRemainsAvailableWithoutRows(t *testing.T) {
 	}
 	model.err = "permission denied"
 	model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
-	if !model.CapturesInput() {
-		t.Fatal("inventory diagnostics cannot capture navigation")
+	if model.CapturesInput() {
+		t.Fatal("read-only inventory diagnostics trapped global navigation")
 	}
-	details := strings.Join(model.currentDetailLines(), "\n")
-	for _, value := range []string{"Provider: unknown", "Coverage: unknown", "permission denied", "native provider unsupported"} {
-		if !strings.Contains(details, value) {
-			t.Fatalf("inventory details lost %q", value)
-		}
+	lines := model.currentDetailLines()
+	assertPackagePresentationFields(t, lines, map[string]string{
+		"Provider": unknownValue, "Error": model.err, "Limit": model.inventory.limitations[0],
+	})
+	if !strings.Contains(packagePresentationValue(t, lines, "Coverage"), unknownValue) {
+		t.Fatal("unknown inventory coverage became known")
 	}
 	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if model.CapturesInput() {
@@ -411,8 +412,8 @@ func TestSelectedFactsKeepDiagnosticsExplicit(t *testing.T) {
 		t.Fatal("selected facts hid relevant native states")
 	}
 	model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
-	if !model.diagnostics || !model.CapturesInput() {
-		t.Fatal("diagnostics key did not open the explicit view")
+	if !model.diagnostics || model.CapturesInput() {
+		t.Fatal("diagnostics key did not open a passive explicit view")
 	}
 	diagnostics := model.View().Content
 	if !strings.Contains(diagnostics, entry.native.GetNativeId()) ||

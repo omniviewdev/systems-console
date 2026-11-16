@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 )
 
 const (
@@ -109,6 +110,9 @@ func validateServer(server *Server) error {
 	}
 	if err := validateServiceGrants(server.ServiceGrants); err != nil {
 		return err
+	}
+	if err := packagecontrol.ValidatePolicy(server.PackageManagement); err != nil {
+		return fmt.Errorf("package_management: %w", err)
 	}
 
 	return nil

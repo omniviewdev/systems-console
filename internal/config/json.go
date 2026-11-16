@@ -30,7 +30,7 @@ func validateJSONStructure(data []byte) error {
 	if first != json.Delim('{') {
 		return errors.New("config: configuration must be a JSON object")
 	}
-	if structureErr := scan.object(1); structureErr != nil {
+	if structureErr := scan.object(1, false); structureErr != nil {
 		return fmt.Errorf("config: inspect JSON structure: %w", structureErr)
 	}
 	for _, character := range data[scan.decoder.InputOffset():] {
@@ -53,7 +53,7 @@ func (s *jsonStructure) token() (json.Token, error) {
 	return s.decoder.Token()
 }
 
-func (s *jsonStructure) object(depth int) error {
+func (s *jsonStructure) object(depth int, packagePolicy bool) error {
 	if depth > maxJSONDepth {
 		return fmt.Errorf("JSON nesting exceeds %d levels", maxJSONDepth)
 	}
@@ -71,7 +71,7 @@ func (s *jsonStructure) object(depth int) error {
 			return errors.New("duplicate JSON object member is not allowed")
 		}
 		members[key] = struct{}{}
-		if valueErr := s.value(depth); valueErr != nil {
+		if valueErr := s.value(depth, key, packagePolicy); valueErr != nil {
 			return valueErr
 		}
 	}
@@ -84,7 +84,7 @@ func (s *jsonStructure) array(depth int) error {
 		return fmt.Errorf("JSON nesting exceeds %d levels", maxJSONDepth)
 	}
 	for s.decoder.More() {
-		if err := s.value(depth); err != nil {
+		if err := s.value(depth, "", false); err != nil {
 			return err
 		}
 	}
@@ -92,15 +92,24 @@ func (s *jsonStructure) array(depth int) error {
 	return s.closeContainer(']')
 }
 
-func (s *jsonStructure) value(depth int) error {
+func (s *jsonStructure) value(depth int, key string, packagePolicy bool) error {
 	token, err := s.token()
 	if err != nil {
 		return err
 	}
+	if packagePolicy {
+		return validatePackagePolicyField(key, token)
+	}
+	if key == "package_management" {
+		if token != json.Delim('{') {
+			return errors.New("package_management must be a JSON object")
+		}
+		return s.object(depth+1, true)
+	}
 	if delimiter, ok := token.(json.Delim); ok {
 		switch delimiter {
 		case '{':
-			return s.object(depth + 1)
+			return s.object(depth+1, false)
 		case '[':
 			return s.array(depth + 1)
 		default:
@@ -109,6 +118,23 @@ func (s *jsonStructure) value(depth int) error {
 	}
 
 	return nil
+}
+
+func validatePackagePolicyField(key string, token json.Token) error {
+	switch key {
+	case "owner_socket":
+		if _, ok := token.(string); ok {
+			return nil
+		}
+	case "allow_catalogue", "allow_queries", "allow_upgrades":
+		if _, ok := token.(bool); ok {
+			return nil
+		}
+	}
+	return errors.New(
+		"package_management requires owner_socket as a string " +
+			"and allow_catalogue, allow_queries, allow_upgrades as booleans with exact field names",
+	)
 }
 
 func (s *jsonStructure) closeContainer(expected json.Delim) error {

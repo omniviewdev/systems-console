@@ -53,45 +53,46 @@ type subview struct {
 // New's destination argument is deliberate: these five panes share lifecycle,
 // bounded typed tables, and read-only navigation, not a generic plugin registry.
 type Model struct {
-	theme          *ui.Theme
-	session        *session.Session
-	cancel         context.CancelFunc
-	stream         *client.Subscription
-	view           *boundedView
-	table          *ui.Table
-	owner          *messageOwner
-	metadata       *v1.Batch
-	previousHost   *v1.Host
-	cpuRates       map[uint32]float64
-	utilization    *utilizationSamples
-	status         string
-	query          string
-	schemaProbe    string
-	lossInstance   string
-	lossGeneration string
-	historyToken   client.ResumeToken
-	rows           observationRows
-	history        []*v1.Batch
-	views          []subview
-	epoch          uint64
-	sessionEpoch   uint64
-	lost           uint64
-	lossSequence   uint64
-	resyncs        uint64
-	width          int
-	height         int
-	active         int
-	detailOffset   int
-	historyBytes   int
-	destination    pane.ID
-	bound          bool
-	searching      bool
-	details        bool
-	loading        bool
-	resyncing      bool
-	stale          bool
-	limited        bool
-	gap            bool
+	theme             *ui.Theme
+	session           *session.Session
+	cancel            context.CancelFunc
+	stream            *client.Subscription
+	view              *boundedView
+	table             *ui.Table
+	owner             *messageOwner
+	metadata          *v1.Batch
+	previousHost      *v1.Host
+	cpuRates          map[uint32]float64
+	utilization       *utilizationSamples
+	status            string
+	query             string
+	schemaProbe       string
+	lossInstance      string
+	lossGeneration    string
+	historyToken      client.ResumeToken
+	rows              observationRows
+	history           []*v1.Batch
+	views             []subview
+	epoch             uint64
+	sessionEpoch      uint64
+	lost              uint64
+	lossSequence      uint64
+	resyncs           uint64
+	width             int
+	height            int
+	active            int
+	detailOffset      int
+	historyBytes      int
+	destination       pane.ID
+	bound             bool
+	searching         bool
+	details           bool
+	detailDiagnostics bool
+	loading           bool
+	resyncing         bool
+	stale             bool
+	limited           bool
+	gap               bool
 }
 
 // A nonzero-size, per-model token also distinguishes concurrent models of the
@@ -236,6 +237,8 @@ func (model *Model) clearView() {
 	model.table.Sync(&model.rows)
 	model.query = ""
 	model.searching = false
+	model.detailDiagnostics = false
+	model.detailOffset = 0
 	model.loading = false
 	model.resyncing = false
 	model.stale, model.limited = false, false
@@ -304,11 +307,25 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		}
 	case "enter":
 		model.details = !model.details
+		model.detailDiagnostics = false
+		model.detailOffset = 0
+		model.Resize(model.width, model.height)
+	case "d":
+		model.details = true
+		model.detailDiagnostics = !model.detailDiagnostics
 		model.detailOffset = 0
 		model.Resize(model.width, model.height)
 	case "esc":
-		model.query = ""
-		model.filter()
+		switch {
+		case model.detailDiagnostics:
+			model.detailDiagnostics = false
+		case model.details:
+			model.details = false
+		default:
+			model.query = ""
+			model.filter()
+		}
+		model.detailOffset = 0
 		model.Resize(model.width, model.height)
 	case "[":
 		model.detailOffset = max(0, model.detailOffset-1)

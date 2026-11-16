@@ -166,7 +166,7 @@ func columns(mode rowMode) []ui.Column {
 		}
 	case interfaceRows:
 		return []ui.Column{
-			{Title: "Interface", Width: interfaceNameWidth},
+			{Title: interfaceLabel, Width: interfaceNameWidth},
 			{Title: stateLabel, Width: linkStateWidth},
 			{Title: "Addresses", Width: 0},
 			{Title: "RX Σ", Width: byteCounterWidth},

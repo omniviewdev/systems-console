@@ -16,6 +16,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 
 	"github.com/omniviewdev/systems-console/internal/app"
 	"github.com/omniviewdev/systems-console/internal/config"
@@ -39,20 +40,21 @@ func (roots *rootFlags) Set(value string) error {
 }
 
 type arguments struct {
-	configPath      string
-	sshConfig       string
-	artifacts       string
-	manifest        string
-	broker          string
-	connect         string
-	roots           rootFlags
-	local           bool
-	noFilesystem    bool
-	readContent     bool
-	observeMetadata bool
-	process         bool
-	noMouse         bool
-	version         bool
+	configPath        string
+	sshConfig         string
+	artifacts         string
+	manifest          string
+	broker            string
+	connect           string
+	roots             rootFlags
+	packageManagement packagecontrol.Policy
+	local             bool
+	noFilesystem      bool
+	readContent       bool
+	observeMetadata   bool
+	process           bool
+	noMouse           bool
+	version           bool
 }
 
 func main() {
@@ -96,6 +98,7 @@ func parseArguments(args []string) (*arguments, error) {
 		"allow metadata observation within explicit --local roots",
 	)
 	flags.BoolVar(&options.process, "process-control", false, "allow lifetime-qualified --local process actions")
+	addPackageFlags(flags, &options.packageManagement)
 	flags.BoolVar(&options.noMouse, "no-mouse", false, "disable terminal mouse reporting")
 	flags.BoolVar(&options.version, "version", false, "print build information without starting a terminal")
 	if parseErr := flags.Parse(args); parseErr != nil {
@@ -104,21 +107,8 @@ func parseArguments(args []string) (*arguments, error) {
 	if flags.NArg() != 0 {
 		return nil, errors.New("unexpected positional arguments; use --connect or --local")
 	}
-	if !options.local &&
-		(len(options.roots) != 0 || options.readContent || options.observeMetadata ||
-			options.process || options.noFilesystem) {
-		return nil, errors.New(
-			"--root, --read-content, --observe-metadata, --process-control, and --no-filesystem require explicit --local",
-		)
-	}
-	if options.noFilesystem && (len(options.roots) != 0 || options.readContent || options.observeMetadata) {
-		return nil, errors.New("--no-filesystem cannot be combined with --root, --read-content, or --observe-metadata")
-	}
-	if options.observeMetadata && len(options.roots) == 0 {
-		return nil, errors.New("--observe-metadata requires explicit --root grants")
-	}
-	if options.local && options.connect != "" {
-		return nil, errors.New("choose --local or --connect, not both")
+	if authorityErr := validateLocalAuthority(options); authorityErr != nil {
+		return nil, authorityErr
 	}
 	return options, nil
 }
@@ -190,11 +180,12 @@ func localServer(options *arguments) (*config.Server, error) {
 		return nil, err
 	}
 	return &config.Server{
-		ID:              "command-line-local",
-		Name:            "Local host",
-		Local:           true,
-		Broker:          options.broker,
-		FilesystemRoots: roots,
-		ProcessControl:  options.process,
+		ID:                "command-line-local",
+		Name:              "Local host",
+		Local:             true,
+		Broker:            options.broker,
+		FilesystemRoots:   roots,
+		ProcessControl:    options.process,
+		PackageManagement: options.packageManagement,
 	}, nil
 }

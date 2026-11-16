@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 
 	"github.com/omniviewdev/systems-console/internal/config"
 )
@@ -29,8 +30,14 @@ const (
 	fieldUnit
 	fieldActions
 	fieldProcess
+	fieldPackageOwner
+	fieldPackageQueries
+	fieldPackageUpgrades
+	fieldPackageCatalogue
 	formFieldCount
 )
+
+const packageFormWarningLines = 3
 
 func formLabel(index int) string {
 	switch index {
@@ -58,6 +65,14 @@ func formLabel(index int) string {
 		return "Granted unit actions, comma-separated (start,stop,restart,reload)"
 	case fieldProcess:
 		return "Allow lifetime-qualified process actions: yes or no"
+	case fieldPackageOwner:
+		return "Package owner socket (absolute POSIX path)"
+	case fieldPackageQueries:
+		return "Allow native package queries: yes or no"
+	case fieldPackageUpgrades:
+		return "Allow formula upgrades: yes or no"
+	case fieldPackageCatalogue:
+		return "Allow public package catalogue: yes or no"
 	default:
 		return ""
 	}
@@ -77,6 +92,9 @@ func (model *Model) openForm() tea.Cmd {
 	model.form[fieldRead].SetValue("no")
 	model.form[fieldObserve].SetValue("no")
 	model.form[fieldProcess].SetValue("no")
+	model.form[fieldPackageQueries].SetValue("no")
+	model.form[fieldPackageUpgrades].SetValue("no")
+	model.form[fieldPackageCatalogue].SetValue("no")
 	if current, err := user.Current(); err == nil {
 		model.form[fieldUser].SetValue(current.Username)
 	}
@@ -155,6 +173,10 @@ func (model *Model) formServer() (*config.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	packagePolicy, err := model.formPackagePolicy()
+	if err != nil {
+		return nil, err
+	}
 	id, err := config.NewServerID()
 	if err != nil {
 		return nil, fmt.Errorf("create profile ID: %w", err)
@@ -162,6 +184,7 @@ func (model *Model) formServer() (*config.Server, error) {
 	server := &config.Server{
 		ID: id, Name: model.form[fieldName].Value(), Host: model.form[fieldHost].Value(),
 		User: model.form[fieldUser].Value(), Port: uint16(port), Local: connection == "local", ProcessControl: process,
+		PackageManagement: packagePolicy,
 	}
 	if identity := model.form[fieldIdentity].Value(); identity != "" {
 		server.IdentityFiles = []string{identity}
@@ -194,6 +217,27 @@ func (model *Model) formServer() (*config.Server, error) {
 		return nil, fmt.Errorf("target profile: %w", err)
 	}
 	return server, nil
+}
+
+func (model *Model) formPackagePolicy() (packagecontrol.Policy, error) {
+	policy := packagecontrol.Policy{OwnerSocket: model.form[fieldPackageOwner].Value()}
+	var err error
+	policy.AllowQueries, err = yesNo(model.form[fieldPackageQueries].Value(), "native package query")
+	if err != nil {
+		return policy, err
+	}
+	policy.AllowUpgrades, err = yesNo(model.form[fieldPackageUpgrades].Value(), "formula upgrade")
+	if err != nil {
+		return policy, err
+	}
+	policy.AllowCatalogue, err = yesNo(model.form[fieldPackageCatalogue].Value(), "public package catalogue")
+	if err != nil {
+		return policy, err
+	}
+	if err = packagecontrol.ValidatePolicy(policy); err != nil {
+		return policy, fmt.Errorf("package management: %w", err)
+	}
+	return policy, nil
 }
 
 func yesNo(value, label string) (bool, error) {

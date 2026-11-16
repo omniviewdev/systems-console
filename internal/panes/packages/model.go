@@ -1,5 +1,5 @@
-// Package packages presents a bounded, read-only native package inventory.
-// Compact rows retain native state; v explicitly reads provider and field evidence.
+// Package packages presents native inventory and explicitly entered management views.
+// Management authority comes only from qualified SDK evidence and exact approval.
 package packages
 
 import (
@@ -30,6 +30,18 @@ const (
 	requestTimeout          = 15 * time.Second
 	keyEnter                = "enter"
 	keyEscape               = "esc"
+	keyUp                   = "up"
+	keyDown                 = "down"
+	keyPageUp               = "pgup"
+	keyPageDown             = "pgdown"
+	keyHome                 = "home"
+	keyEnd                  = "end"
+	keyControlU             = "ctrl+u"
+	keyControlD             = "ctrl+d"
+	keyBackspace            = "backspace"
+	valueNotObserved        = "not observed"
+	valueNotEstablished     = "not established"
+	packageHeaderLines      = 2
 	versionColumnWidth      = 18
 	architectureColumnWidth = 8
 	stateColumnWidth        = 16
@@ -51,7 +63,7 @@ type packageClient interface {
 	packageProviderClient
 }
 
-// Model owns explicitly refreshed inventory and native provider evidence.
+// Model owns native inventory, provider evidence and bounded management views.
 type Model struct {
 	theme           *ui.Theme
 	table           *ui.Table
@@ -65,6 +77,7 @@ type Model struct {
 	rows            packageRows
 	inspection      packageInspection
 	providers       providerBrowser
+	management      managementWorkspace
 	inventory       inventory
 	sessionEpoch    uint64
 	viewEpoch       viewEpoch
@@ -78,6 +91,7 @@ type Model struct {
 	details         bool
 	diagnostics     bool
 	providerView    bool
+	subtab          packageSubtab
 }
 
 var _ pane.Pane = (*Model)(nil)
@@ -88,8 +102,9 @@ func New(theme *ui.Theme) *Model {
 		theme = ui.NewTheme(false, true)
 	}
 	return &Model{
-		theme:     theme,
-		providers: newProviderBrowser(),
+		theme:      theme,
+		providers:  newProviderBrowser(),
+		management: newManagementWorkspace(),
 		table: ui.NewTable(
 			ui.Column{Title: "Package"},
 			ui.Column{Title: "Version", Width: versionColumnWidth},
@@ -104,13 +119,21 @@ func (model *Model) Init() tea.Cmd { return nil }
 
 // Resize bounds terminal-derived allocations before rendering.
 func (model *Model) Resize(width, height int) {
+	if model.width != min(max(0, width), maxViewWidth) {
+		model.management.reviewSeen = 0
+	}
 	model.width = min(max(0, width), maxViewWidth)
 	model.height = min(max(0, height), maxViewHeight)
+	if model.management.approving && !model.approvalFits() {
+		model.management.approving, model.management.approval = false, ""
+		model.management.err = "Approval closed: resize to show the full required phrase and caret, then review and type approval again"
+	}
 	model.resizeTable()
 }
 
 // Bind resets all host facts before starting the active view request.
 func (model *Model) Bind(connection *session.Session) tea.Cmd {
+	previousEpoch := model.sessionEpoch
 	model.Close()
 	model.providers.clear()
 	model.inventory = inventory{}
@@ -119,15 +142,17 @@ func (model *Model) Bind(connection *session.Session) tea.Cmd {
 	model.errCode = v1.Code_OK
 	model.table.Sync(&model.rows)
 	if connection == nil {
+		model.management = newManagementWorkspace()
 		return nil
 	}
 	model.active = true
 	model.sdk, model.ctx = connection.Client(), connection.Context()
 	model.sessionEpoch = connection.Epoch()
+	model.bindManagement(previousEpoch)
 	return model.refresh()
 }
 
-// Close cancels immediately; inventory requests own no disposable native handles.
+// Close cancels display work only; durable-owner native writes continue independently.
 func (model *Model) Close() tea.Cmd {
 	if model.cancel != nil {
 		model.cancel()
@@ -135,6 +160,8 @@ func (model *Model) Close() tea.Cmd {
 	}
 	model.resetInspection()
 	model.providers.stop()
+	model.management.stop()
+	model.subtab = subtabInstalled
 	model.viewEpoch++
 	model.active, model.loading, model.searching, model.details = false, false, false, false
 	model.diagnostics = false
@@ -143,45 +170,47 @@ func (model *Model) Close() tea.Cmd {
 	return nil
 }
 
-// CapturesInput reserves typed searches and installation detail keys for the pane.
-// Read-only provider fields leave global navigation available.
+// CapturesInput reserves only typed search and approval input.
+// Read-only details leave global navigation and help available.
 func (model *Model) CapturesInput() bool {
-	return model.searching || (model.details && !model.providerView)
+	return model.searching || model.management.searching || model.management.approving
 }
 
 const (
-	helpGroupBrowse    = "Browse"
-	helpGroupDetails   = "Details"
-	helpGroupFilter    = "Filter"
-	helpGroupProviders = "Providers"
+	helpGroupBrowse     = "Browse"
+	helpGroupDetails    = "Details"
+	helpGroupFilter     = "Filter"
+	helpGroupProviders  = "Providers"
+	helpGroupManagement = "Management"
 )
 
 // Help supplies the root's on-demand key overlay.
 func (model *Model) Help() []pane.HelpBinding {
-	return []pane.HelpBinding{
-		{Keys: "↑/↓ · j/k", Action: "Select package", Group: helpGroupBrowse},
-		{Keys: "PgUp/PgDn", Action: "Page packages", Group: helpGroupBrowse},
-		{Keys: "/", Action: "Filter loaded packages", Group: helpGroupBrowse},
-		{Keys: "Enter", Action: "Inspect selected metadata", Group: helpGroupBrowse},
-		{Keys: "r", Action: "Refresh selected view only", Group: helpGroupBrowse},
+	return append([]pane.HelpBinding{
+		{Keys: "Tab / Shift+Tab", Action: "Installed · Available · Updates · Jobs · Providers", Group: helpGroupBrowse},
+		{Keys: "↑/↓ · j/k", Action: "Select package or provider", Group: helpGroupBrowse},
+		{Keys: "PgUp/PgDn", Action: "Page visible rows or details", Group: helpGroupBrowse},
+		{Keys: "/", Action: "Search current view; Enter applies", Group: helpGroupBrowse},
+		{Keys: "Enter", Action: "Read selected details; never directly applies updates", Group: helpGroupBrowse},
+		{Keys: "r", Action: "Explicitly refresh selected view only", Group: helpGroupBrowse},
 		{Keys: "d", Action: "Toggle inventory diagnostics", Group: helpGroupBrowse},
-		{Keys: "Esc", Action: "Clear filter", Group: helpGroupBrowse},
 		{Keys: "v", Action: "Read native provider evidence", Group: helpGroupBrowse},
-		{Keys: "↑/↓ · j/k · PgUp/PgDn", Action: "Select provider", Group: helpGroupProviders},
-		{Keys: "Enter", Action: "Open field capabilities, format and limits", Group: helpGroupProviders},
-		{Keys: "r", Action: "Refresh provider evidence only", Group: helpGroupProviders},
+		{Keys: "m", Action: "Explicitly enter package management", Group: helpGroupBrowse},
+		{Keys: "Enter", Action: "Open provider fields, format and limits", Group: helpGroupProviders},
 		{Keys: "d", Action: "Toggle provider provenance and selectors", Group: helpGroupProviders},
 		{Keys: "v · Esc", Action: "Return to unchanged inventory", Group: helpGroupProviders},
-		{Keys: "↑/↓ · j/k · PgUp/PgDn", Action: "Scroll or page details", Group: helpGroupDetails},
+		{Keys: "↑/↓ · j/k · PgUp/PgDn", Action: "Scroll details", Group: helpGroupDetails},
 		{Keys: "Home/End · g/G", Action: "First or last detail line", Group: helpGroupDetails},
-		{Keys: "Enter · q", Action: "Close details", Group: helpGroupDetails},
-		{Keys: "Esc", Action: "Close details or return to inventory", Group: helpGroupDetails},
-		{Keys: "Enter / Esc", Action: "Apply / cancel filter", Group: helpGroupFilter},
-		{Keys: "Ctrl+U", Action: "Clear filter text", Group: helpGroupFilter},
-	}
+		{Keys: "Enter · Esc", Action: "Close read-only details", Group: helpGroupDetails},
+		{Keys: "Enter / Esc", Action: "Apply / cancel search", Group: helpGroupFilter},
+		{Keys: "Ctrl+U", Action: "Clear typed text", Group: helpGroupFilter},
+	}, managementHelp()...)
 }
 
 func (model *Model) refresh() tea.Cmd {
+	if model.subtab.managed() {
+		return model.refreshManagement()
+	}
 	if model.providerView {
 		return model.refreshProviders()
 	}
@@ -210,6 +239,9 @@ func (model *Model) refresh() tea.Cmd {
 func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	defer model.resizeTable()
 	defer model.syncInspectionSelection()
+	if handled, command := model.updateManagementMessage(message); handled {
+		return model, command
+	}
 	if result, ok := message.(inventoryMsg); ok {
 		command := model.acceptInventory(&result)
 		return model, command
@@ -225,8 +257,22 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	if !model.active {
 		return model, nil
 	}
+	if !model.CapturesInput() {
+		if key, ok := message.(tea.KeyPressMsg); ok {
+			if handled, command := model.updateSubtabKey(key.String()); handled {
+				return model, command
+			}
+		}
+	}
+	if model.subtab.managed() {
+		command := model.updateManagement(message)
+		return model, command
+	}
 	if model.providerView {
 		command := model.updateProviders(message)
+		if !model.providerView {
+			model.subtab = subtabInstalled
+		}
 		return model, command
 	}
 	if model.searching {
@@ -244,7 +290,7 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (model *Model) acceptInventory(result *inventoryMsg) tea.Cmd {
-	if !model.active || model.providerView ||
+	if !model.active || model.providerView || model.subtab != subtabInstalled ||
 		result.sessionEpoch != model.sessionEpoch || result.viewEpoch != model.viewEpoch {
 		return nil
 	}
@@ -272,8 +318,7 @@ func (model *Model) acceptInventory(result *inventoryMsg) tea.Cmd {
 func (model *Model) updateKey(key tea.KeyPressMsg) tea.Cmd {
 	switch key.String() {
 	case "v":
-		model.toggleProviders()
-		return model.refreshProviders()
+		return model.selectSubtab(subtabProviders)
 	case "d":
 		model.diagnostics = !model.diagnostics
 		model.details = model.diagnostics
@@ -316,10 +361,10 @@ func (model *Model) updateSearch(message tea.Msg) {
 		case keyEscape:
 			model.cancelSearch()
 			return
-		case "backspace":
+		case keyBackspace:
 			_, size := utf8.DecodeLastRuneInString(model.query)
 			model.query = model.query[:len(model.query)-size]
-		case "ctrl+u":
+		case keyControlU:
 			model.query = ""
 		default:
 			model.appendQuery(event.Key().Text)
@@ -375,25 +420,25 @@ func (model *Model) updateDetails(key string) {
 		model.details = false
 		model.diagnostics = false
 		model.detailOffset = 0
-	case "up", "k":
+	case keyUp, "k":
 		model.detailOffset = max(0, model.detailOffset-1)
-	case "down", "j":
+	case keyDown, "j":
 		model.detailOffset++
-	case "pgup", "ctrl+u":
+	case keyPageUp, keyControlU:
 		model.detailOffset = max(0, model.detailOffset-model.detailHeight())
-	case "pgdown", "ctrl+d":
+	case keyPageDown, keyControlD:
 		model.detailOffset += model.detailHeight()
-	case "home", "g":
+	case keyHome, "g":
 		model.detailOffset = 0
-	case "end", "G":
+	case keyEnd, "G":
 		model.detailOffset = maxInspectionLines
 	}
 	model.detailOffset = min(model.detailOffset, max(0, len(model.currentDetailLines())-model.detailHeight()))
 }
 
-// bodyHeight reserves a single count strip and an optional filter strip.
+// bodyHeight reserves the subtab strip, count strip and optional filter strip.
 func (model *Model) bodyHeight() int {
-	height := model.height - 1
+	height := model.height - packageHeaderLines
 	if !model.providerView && (model.searching || model.query != "") {
 		height--
 	}
@@ -403,6 +448,10 @@ func (model *Model) bodyHeight() int {
 func (model *Model) detailHeight() int { return max(1, model.bodyHeight()-frameBorderCells) }
 
 func (model *Model) resizeTable() {
+	if model.subtab.managed() {
+		model.resizeManagement()
+		return
+	}
 	if model.providerView {
 		model.providers.resize(model.width, model.bodyHeight())
 		return
@@ -503,7 +552,10 @@ func (model *Model) View() tea.View {
 	if model.width <= 0 || model.height <= 0 {
 		return tea.NewView("")
 	}
-	lines := []string{ui.Clip(model.summary(), model.width)}
+	if model.subtab.managed() {
+		return tea.NewView(model.managementView())
+	}
+	lines := []string{model.subtabLine(), ui.Clip(model.summary(), model.width)}
 	if !model.providerView && (model.searching || model.query != "") {
 		lines = append(lines, model.filterLine())
 	}

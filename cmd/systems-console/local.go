@@ -1,13 +1,56 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 )
+
+func addPackageFlags(flags *flag.FlagSet, policy *packagecontrol.Policy) {
+	flags.BoolVar(&policy.AllowCatalogue, "package-catalogue", false, "allow --local public catalogue refresh")
+	flags.StringVar(&policy.OwnerSocket, "package-owner", "", "--local package owner socket (absolute POSIX path)")
+	flags.BoolVar(&policy.AllowQueries, "package-queries", false, "allow --local native package queries (runs code)")
+	flags.BoolVar(
+		&policy.AllowUpgrades,
+		"package-upgrades",
+		false,
+		"allow --local formula upgrades after explicit approval",
+	)
+}
+
+func validateLocalAuthority(options *arguments) error {
+	if !options.local &&
+		(len(options.roots) != 0 || options.readContent || options.observeMetadata ||
+			options.process || options.noFilesystem) {
+		return errors.New(
+			"--root, --read-content, --observe-metadata, --process-control, and --no-filesystem require explicit --local",
+		)
+	}
+	if !options.local && options.packageManagement != (packagecontrol.Policy{}) {
+		return errors.New(
+			"--package-catalogue, --package-owner, --package-queries, and --package-upgrades require explicit --local",
+		)
+	}
+	if options.noFilesystem && (len(options.roots) != 0 || options.readContent || options.observeMetadata) {
+		return errors.New("--no-filesystem cannot be combined with --root, --read-content, or --observe-metadata")
+	}
+	if options.observeMetadata && len(options.roots) == 0 {
+		return errors.New("--observe-metadata requires explicit --root grants")
+	}
+	if options.local && options.connect != "" {
+		return errors.New("choose --local or --connect, not both")
+	}
+	if err := packagecontrol.ValidatePolicy(options.packageManagement); err != nil {
+		return fmt.Errorf("invalid package management authority: %w", err)
+	}
+	return nil
+}
 
 func localRoots(options *arguments) (rootFlags, error) {
 	if options.noFilesystem {

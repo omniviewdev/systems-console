@@ -102,7 +102,10 @@ func (model *Model) primaryView(layout paneLayout) string {
 		!model.searching && layout.width >= dashboardMinimumWidth && layout.height >= dashboardMinimumHeight {
 		return model.dashboard(layout.width, layout.height)
 	}
-	content := model.theme.Dim.Render(ui.Safe(model.emptyReason()))
+	content := ui.DescriptionWarning(model.theme, "State", model.emptyReason())
+	if model.observationTone() == detailDanger {
+		content = ui.DescriptionDanger(model.theme, "State", model.emptyReason())
+	}
 	if model.rows.Len() > 0 {
 		content = model.table.View(model.theme, &model.rows)
 		if layout.summary > 0 {
@@ -168,24 +171,47 @@ func (model *Model) badges() string {
 }
 
 func (model *Model) appendCoverageBadges(badges []string) []string {
-	partial := model.limited
-	if batch := model.metadata; batch != nil {
-		metadata := batch.GetMetadata()
-		partial = partial || metadata.GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL
-		if model.enumeratedView() {
-			message := metadata.ProtoReflect()
-			field := message.Descriptor().Fields().ByName("enumeration_complete")
-			if !message.Has(field) {
-				badges = append(badges, "COV?")
-			} else if !metadata.GetEnumerationComplete() {
-				partial = true
-			}
-		}
+	coverage := model.coverageState()
+	if coverage.unknown {
+		badges = append(badges, "COV?")
 	}
-	if partial {
+	if coverage.partial {
 		badges = append(badges, "PARTIAL")
 	}
 	return badges
+}
+
+type coverageFlags struct {
+	partial bool
+	unknown bool
+}
+
+func (model *Model) coverageState() coverageFlags {
+	coverage := coverageFlags{partial: model.limited}
+	if batch := model.metadata; batch != nil {
+		metadata := batch.GetMetadata()
+		coverage.partial = coverage.partial || metadata.GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL
+		if model.enumeratedView() {
+			message := metadata.ProtoReflect()
+			field := message.Descriptor().Fields().ByName("enumeration_complete")
+			coverage.unknown = !message.Has(field)
+			coverage.partial = coverage.partial || (!coverage.unknown && !metadata.GetEnumerationComplete())
+		}
+	}
+	return coverage
+}
+
+func (model *Model) observationTone() detailTone {
+	if model.rows.Len() == 0 && !model.loading && strings.HasPrefix(model.status, "Unavailable") {
+		return detailDanger
+	}
+	coverage := model.coverageState()
+	sync := model.metadata.GetSyncState()
+	if model.metadata == nil || model.loading || model.stale || model.gap || model.lost > 0 ||
+		coverage.partial || coverage.unknown || sync == v1.SyncState_GAP_DETECTED || sync == v1.SyncState_SYNC_RESYNC_REQUIRED {
+		return detailWarning
+	}
+	return detailNormal
 }
 
 func (model *Model) appendContinuityBadge(badges []string) []string {
@@ -240,8 +266,10 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "PgUp/PgDn · Home/End", Action: "Page or jump to first / last row", Group: helpGroupBrowse},
 		{Keys: "/", Action: "Search loaded rows", Group: helpGroupBrowse},
 		{Keys: "r / Ctrl+R", Action: "Refresh active dataset", Group: helpGroupBrowse},
-		{Keys: "Enter", Action: "Toggle selected detail and coverage", Group: helpGroupInspect},
+		{Keys: "Enter", Action: "Toggle selected facts", Group: helpGroupInspect},
 		{Keys: "[ / ]", Action: "Scroll selected detail", Group: helpGroupInspect},
+		{Keys: "d", Action: "Toggle diagnostic context", Group: helpGroupInspect},
+		{Keys: "Esc", Action: "Back / close selected detail", Group: helpGroupInspect},
 		{Keys: "Enter", Action: "Finish search", Group: helpGroupSearch},
 		{Keys: "Esc", Action: "Cancel / clear search", Group: helpGroupSearch},
 		{Keys: "Backspace / Ctrl+H", Action: "Delete last search character", Group: helpGroupSearch},

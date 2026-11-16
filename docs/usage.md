@@ -1,6 +1,6 @@
 # Using Systems Console
 
-Systems Console inspects a local machine or an SSH target through a session-owned Systems Broker. The compact workspace puts tables and selected facts first; `?` opens the key reference instead of leaving a manual on every screen. Start with observation and grant additional authority only when needed.
+Systems Console inspects a local machine or an SSH target through a session-owned Systems Broker. The compact workspace puts tables and selected facts first; `?` opens the key reference instead of leaving a manual on every screen. Start with observation and grant additional authority only when needed. Optional package operations use a separately started durable owner; the console never installs or starts it.
 
 This guide describes the current controls and source contracts. It is not a claim that every platform or workflow has passed native acceptance. The [acceptance ledger](acceptance.md) records observed checks and runtime scenarios; [platforms and native providers](#platforms-and-native-providers) distinguishes those results from source availability.
 
@@ -10,6 +10,7 @@ This guide describes the current controls and source contracts. It is not a clai
 - [Navigation and focus](#navigation-and-focus)
 - [The nine views](#the-nine-views)
 - [Profiles and separate grants](#profiles-and-separate-grants)
+- [Package authority](#package-authority-opt-in-one-role-at-a-time)
 - [SSH authentication and trust](#ssh-authentication-and-trust)
 - [Platforms and native providers](#platforms-and-native-providers)
 - [Freshness, loss, and resource limits](#freshness-loss-and-resource-limits)
@@ -23,6 +24,9 @@ Keep the trusted bundle's `brokers/` directory beside the console. A local conne
 # Local observation with Home browsing and bounded read-only previews.
 ./systems-console --local
 
+# Also allow public Homebrew catalogue refresh; no native queries or upgrades.
+./systems-console --local --package-catalogue
+
 # Open the target picker.
 ./systems-console
 
@@ -34,9 +38,11 @@ Keep the trusted bundle's `brokers/` directory beside the console. A local conne
   --ssh-config /absolute/private/ssh_config
 ```
 
-Explicit `--local` grants **Home** for names, metadata, and bounded regular-file previews. If the working directory is outside Home, it also grants **Working directory**. These defaults do not authorize writes, process signals, service actions, or tracing. Use `--local --no-filesystem` to disable the default filesystem grants. Explicit `--root` grants replace them and are metadata-only unless combined with `--read-content`. SSH targets, saved profiles (including local profiles), and SDK authority defaults are unchanged; they do not acquire these CLI defaults.
+Explicit `--local` grants **Home** for names, metadata, and bounded regular-file previews. If the working directory is outside Home, it also grants **Working directory**. These defaults do not authorize writes, process signals, service actions, native package queries, package upgrades, or tracing. Use `--local --no-filesystem` to disable the default filesystem grants. Explicit `--root` grants replace them and are metadata-only unless combined with `--read-content`. SSH targets, saved profiles (including local profiles), and SDK authority defaults are unchanged; they do not acquire these CLI defaults.
 
 Directory observation is independent: `--local --root "workspace=$PWD" --observe-metadata` permits native metadata observation for explicit roots only. In Files, `w` starts cheap hints; `W` explicitly starts bounded Live names. Neither starts merely because a grant exists. The flag requires explicit roots, conflicts with `--no-filesystem` and does not grant content reads. Saved roots use `observe_metadata`; the add-target form defaults it to no.
+
+For public package browsing, start with `--local --package-catalogue`, press `5`, then `m` for Available. Choose `f` for formulae or `c` for casks and press `r` to refresh that source. Without `r`, this view only reads its current Broker cache. No Homebrew executable, package owner, native update query, or upgrade starts from this grant.
 
 Windows uses `systems-console.exe` and native paths. Use an interactive terminal. Three root chrome rows leave a **78 × 21** pane body at **80 × 24**, or **118 × 37** at **120 × 40**. Panes adapt their inspectors to that space. Below 60 × 18, the root shows a size warning instead of hiding necessary interaction context.
 
@@ -63,7 +69,7 @@ Focused searches, forms, authentication prompts, and confirmations keep their in
 
 Where a pane uses a table, Up/Down or `k`/`j` moves selection. Page Up/Page Down or `Ctrl+U`/`Ctrl+D` moves a page. Home/End or `g`/`G` moves to the first/last loaded row. Mouse wheel moves selection when enabled. A search or detail mode can give those keys a different local meaning.
 
-Selection follows native resource identity, not a changing row number, including resource sorting and live process updates. Search filters loaded facts; it does not query unseen remote records. Ordinary inspectors stay compact. Processes, Services, and Packages expose technical source, coverage, identity, and limitation text through explicit `d` diagnostics.
+Selection follows native resource identity, not a changing row number, including resource sorting and live process updates. Most searches filter loaded facts. Package Available/Updates searches read Broker-owned cached snapshots, including pages not loaded in the console; they never start a refresh. Ordinary inspectors use aligned description lists with distinct labels, values, and warnings. Overview, Network, Identity, Capabilities, Diagnostics, Processes, Services, and Packages keep technical source, coverage, identity, and limitation text behind explicit `d` diagnostics.
 
 Compact status does not mean complete coverage:
 
@@ -91,9 +97,9 @@ The form supports one native filesystem root and one exact systemd/system unit w
 
 ### 1 · Overview
 
-Use Tab/Shift+Tab to cycle **Summary**, **CPUs**, **Mounts**, and **Disks**. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles technical detail and coverage, and `[`/`]` scrolls that detail. Esc clears the loaded-row search; Enter finishes typing a search.
+Use Tab/Shift+Tab to cycle **Summary**, **CPUs**, **Mounts**, and **Disks**. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles selected facts, and `d` toggles diagnostic context. `[`/`]` scrolls detail. Esc leaves diagnostics first, then closes selected detail, then clears the loaded-row search. Enter finishes typing a search.
 
-Summary places a full-width CPU panel with real utilization history and per-core bars above Memory and compact Host/Load facts. At 80 × 24, Host and Load share one lower card; at 120 × 40, they use separate tight cards beside Memory. Default Host facts are hostname, OS/architecture, kernel, and uptime. Swap occupies one compact row. Enter exposes technical identity, source, delivery, sequence, observation time, and coverage rather than ordinary chrome.
+Summary places a full-width CPU panel with real utilization history and per-core bars above Memory and compact Host/Load facts. At 80 × 24, Host and Load share one lower card; at 120 × 40, they use separate tight cards beside Memory. Default Host facts are hostname, OS/architecture, kernel, and uptime. Swap occupies one compact row. `d` exposes technical identity, source, delivery, sequence, observation time, and coverage rather than ordinary chrome.
 
 Some wire scalars do not distinguish unreported zero from measured zero. Read the interpretation and limitation text rather than treating every zero as a measurement. Native clock skew can also affect displayed age.
 
@@ -105,7 +111,7 @@ CPU percentages need consecutive valid counters; load averages are not percentag
 
 The process view builds the whole committed caller-scoped forest, not just the current screen. Verified parent lifetime references form edges; missing or ambiguous parents remain roots. Cycles and incomplete identity are disclosed instead of inventing ancestry. A process's PID alone does not identify its lifetime.
 
-At 80 × 24, the default is one dense forest table; Enter opens a full-width resource inspector. Wider panes put the selected inspector beside the table and scale it with the available space. Columns prioritize PID and process name, then state, CPU%, and RSS; smaller widths drop lower-priority columns. Total is known only for complete committed caller-scoped enumeration; loaded and shown counts remain separate. Moving selection never requests sensitive enrichment.
+At 80 × 24, the default is one dense forest table; Enter opens a full-width resource inspector. Wider panes put the selected inspector beside the table and scale it with the available space. Aligned facts show PID, state, threads, and verified/unverified lifetime identity above the real CPU/RSS cards. Columns prioritize PID and process name, then state, CPU%, and RSS; smaller widths drop lower-priority columns. Total is known only for complete committed caller-scoped enumeration; loaded and shown counts remain separate. Moving selection never requests sensitive enrichment.
 
 | Key | Action |
 | --- | --- |
@@ -204,7 +210,7 @@ Launchd's public API is deprecated and its dictionaries are unstable. Readable s
 | `r` / `l` | Request restart / unit reload for supported, separately granted systemd units only. **Lowercase `r` is not refresh.** |
 | Esc | Return to the list and invalidate inspection, or cancel confirmation. |
 
-Arrows keep selecting units after Enter. Only explicitly focused detail uses navigation keys for scrolling; its exit cue stays visible while loading. Numeric view switching and global help remain available in passive inspection and diagnostics. Search and action confirmation still capture input. Ordinary detail contains compact native facts. Launchd shows sampled state, PID, label, and reported scope, without inventing systemd dependencies or control grants. Supported control inspection adds verified state, load/PID, manager/scope, dependency counts, description, and granted actions. `d` reveals supporting diagnostics without granting authority. A displayed main PID never authorizes process control.
+Arrows keep selecting units after Enter. Only explicitly focused detail uses navigation keys for scrolling; its exit cue stays visible while loading. Numeric view switching and global help remain available in passive inspection and diagnostics. Search and action confirmation still capture input. Ordinary detail uses aligned native facts and explicit sampled/verified state. Launchd shows sampled state, PID, label, and reported scope, without inventing systemd dependencies or control grants. Supported control inspection adds verified state, load/PID, manager/scope, dependency counts, description, and granted actions. `d` reveals supporting diagnostics without granting authority. A displayed main PID never authorizes process control.
 
 For supported systemd units, the action workflow is deliberate:
 
@@ -220,9 +226,23 @@ Broker policy and native systemd permission are both required. The result distin
 
 ### 5 · Packages
 
-Packages reads installed metadata offline: Linux dpkg status, APK root-layer installed text, or macOS Homebrew formula and cask records. It does not run `apt`, `dpkg`, `apk`, `brew`, Ruby, or another package-manager executable, query repositories, refresh indexes, elevate privileges, or perform transactions.
+Packages starts on **Installed**. Tab/Shift+Tab or `]`/`[` cycles **Installed**, **Available**, **Updates**, **Jobs**, and **Providers** when search or approval input does not own the keys. `m` jumps to Available; `v` opens Providers and returns to Installed when already there. Each tab owns its requests. Switching tabs stops obsolete display work, not a submitted native write.
 
-A count/status strip sits above the Package/Version/Arch/State table. Wide pane bodies (at least 110 columns) show a selected sidebar automatically; at 80 × 24, Enter opens a full-width detail drawer. Ordinary detail contains name, version, any reported architecture, and native state. Broker-reported native kind supplies formula/cask classification; the console never parses installation IDs for it. Dpkg adds relevant non-default desired/error state; no dpkg state is invented for Homebrew. READING/PARTIAL/STALE states stay visible.
+| Tab | Source and authority |
+| --- | --- |
+| **Installed** | Command-free installed evidence; no catalogue refresh or native query. |
+| **Available** | Official Homebrew formula/cask HTTPS metadata; explicit catalogue grant and refresh. |
+| **Updates** | Structured native outdated evidence from an explicitly enrolled Homebrew owner; separate query grant. |
+| **Jobs** | Retained receipts from the configured authenticated owner; socket access does not grant execution. |
+| **Providers** | Inventory support, native read status, field support, format, and engine evidence—not management permission. |
+
+Wide management tables show a compact selected fact card; at 80 × 24, Enter opens full-width facts. Name, native version, status and useful metadata come first, with word-wrapped, hanging-indent values. `d` opens technical policy, snapshot and identity evidence. Esc returns from technical evidence to facts, then closes facts, then clears a filter. Arrows, Page Up/Page Down, Home/End and their listed aliases scroll detail. Read-only detail keeps global navigation and help available. Enter never directly applies an update.
+
+#### Installed and Providers
+
+Installed reads metadata offline: Linux dpkg status, APK root-layer installed text, or macOS Homebrew formula and cask records. This tab does not run `apt`, `dpkg`, `apk`, `brew`, Ruby, or another package-manager executable, query repositories, refresh indexes, elevate privileges, or perform transactions.
+
+A count/status strip sits above the Package/Version/Arch/State table. Wide pane bodies (at least 110 columns) show a selected sidebar automatically; at 80 × 24, Enter opens a full-width detail drawer. Aligned detail shows name, version, any reported architecture, native state and kind, then explicitly requested metadata when available. Broker-reported native kind supplies formula/cask classification; the console never parses installation IDs for it. Dpkg adds relevant non-default desired/error state; no dpkg state is invented for Homebrew. READING/PARTIAL/STALE states stay visible.
 
 - `/` searches loaded name, version, architecture, installation state, provider, scope, native ID, selection/error state, and state class.
 - Enter explicitly inspects the selected installation with one SDK GET for bounded metadata and description, then opens or focuses its detail. Moving rows does not request enrichment. Esc, Enter, or `q` closes detail; Esc in the list clears the filter.
@@ -230,7 +250,7 @@ A count/status strip sits above the Package/Version/Arch/State table. Wide pane 
 - `d` toggles a separate full-width Diagnostics drawer at either size, exposing provider, native identity/revision, coverage, age, errors, and limitations without a new read. Esc, Enter, or `q` closes it.
 - Detail uses Up/Down or `j`/`k`, Page Up/Page Down or `Ctrl+U`/`Ctrl+D`, and Home/End.
 - Enter accepts search typing; Esc restores the previous query; `Ctrl+U` clears typing.
-- `v` opens the explicit provider browser without changing inventory, filter or selected installation. Enter shows compact field/support columns, installed format, native read status, engine evidence and bounds. `d` toggles technical provenance, selectors and coverage notes. `r` refreshes only the active view. `v` or Esc restores inventory. Read-only provider fields and diagnostics leave global view navigation and help available; arrows/page keys scroll locally. No selected-package enrichment or discovery runs just from moving inventory rows.
+- `v` opens Providers without changing the installed filter or selected installation. Enter shows compact field/support columns, installed format, native read status, and engine evidence. `d` adds provenance, selectors, bounds, and coverage notes. `r` refreshes Providers only. `v` or Esc restores Installed. Read-only fields and diagnostics leave global view navigation and help available; arrows/page keys scroll locally. Moving inventory rows never requests enrichment, provider discovery, a catalogue refresh, or a native update query.
 
 On Linux, provider is `dpkg`, scope is `system`, and the default database is `/var/lib/dpkg/status`. Versions such as `2:1.4.0-3ubuntu2` and multiarch rows remain separate. Residual `config-files`, broken states, held selections, and error flags are not all “installed.” The status file excludes pending update fragments, other databases, containers, unmanaged software, and payload contents.
 
@@ -240,23 +260,81 @@ On macOS, provider is `homebrew`, scope is `prefix:<absolute-prefix>`, and nativ
 
 The console follows bounded list continuations and retains at most **65,536 entries, 256 pages, and 8 MiB** of encoded inventory. Inventory never starts a package watch or requests enrichment. Selected inspection may show recorded homepage, source, maintainer/section, approximate dpkg size, Homebrew request/dependency flags, installation time, tap and recorded manager version when present. Missing evidence, explicit false and zero remain distinct; an absent cask receipt does not become fabricated metadata. Description and metadata use only bounded native installed evidence, not package-manager execution. Selection, filter removal, refresh, close and host changes cancel/invalidate old inspection so late replies cannot replace current detail. Diagnostics retain source/coverage/limitations separately. A provider or revision change while paging becomes an explicit partial read, not a silently coherent replacement.
 
-A missing readable installed database or Homebrew installation can report unsupported or incomplete coverage; inspect the provider browser and diagnostics. Provider support, read status and field support are separate facts. Per-prefix Homebrew provider scopes are opaque; exact `provider_instance_id` joins do not replace existing installation IDs or legacy scopes. There is no RPM or Windows package fallback. Profiles have **no package-write grant or package-database-path option**. Explicit offline files and provider selection remain broker embedding options, not Console flags. Updates, repository catalogs, dependency resolution and vulnerability analysis remain unimplemented. This inventory is not an SBOM, integrity check, upgrade advisor, or whole-host coverage proof. See [package inventory](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md).
+A missing readable installed database or Homebrew installation can report unsupported or incomplete coverage; inspect Providers and diagnostics. Provider support, read status and field support are separate facts. Per-prefix Homebrew provider scopes are opaque; exact `provider_instance_id` joins do not replace existing installation IDs or legacy scopes. There is no RPM or Windows package fallback. Profiles have no package-database-path option; explicit offline files and inventory provider selection remain Broker embedding options, not Console flags. Installed evidence is not an SBOM, integrity check, update candidate, or whole-host software census. Dependency solving and vulnerability analysis are not supplied by this inventory. See [package inventory](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md).
+
+#### Available: refresh explicitly, search the cache
+
+Available browses official Homebrew formula and cask catalogues, independently of installed inventory and native execution. Only `r` requests HTTPS data. Enter, row movement, search, paging, and switching sources do not refresh. The cache belongs to the transient Broker, not a persistent Console catalogue store; reconnecting does not promise a warm cache.
+
+| Key | Action |
+| --- | --- |
+| `f` / `c` | Select formula / cask source and read its cache. The sources have independent snapshots. |
+| `r` | Explicitly refresh the selected official source, if `allow_catalogue` permits it. |
+| `/` | Edit a literal cached-snapshot query. Enter applies; Esc discards typing; `Ctrl+U` clears it. |
+| `n` / `b` | Read the next cached page / return to the first cached page. `b` is not a previous-page command. |
+| Enter / `d` | Open selected facts / technical snapshot and policy evidence. No install action exists. |
+
+Search permits at most **256 UTF-8 bytes and eight terms**. Cached pages are snapshot-bound; replacing a generation invalidates old continuations rather than mixing results. Failed refreshes preserve any prior snapshot as stale evidence. Complete count, generation, retrieval/last-attempt time, error, and limits remain distinct from the selected row's metadata.
+
+Refresh uses only the official `https://formulae.brew.sh/api/formula.json` or `https://formulae.brew.sh/api/cask.json` source. Installed names, versions, and search terms are not uploaded. HTTPS authenticates the transport origin; the source digest is **not a signature**. A public version, name match, bottle flag, or catalogue entry proves neither installation, installability, provenance, nor upgrade authority.
+
+#### Updates: exact native selection, then full review
+
+Updates initially lists exact managed provider scopes and their query/formula policies. Enter selects a provider without running Homebrew. Press `r` separately to request one full-prefix structured native outdated query. Queries execute trusted provider code and can have disclosed cache/network effects; they are not command-free inventory reads. `p` returns to provider selection; Esc also returns from the target list. Native query grants and an already-running authenticated owner are required.
+
+After a complete snapshot exists, `/`, `n`, and `b` search/page that snapshot only. No process runs per row, keystroke, or version comparison. The console shows raw native installed/current versions, pin/HEAD evidence, eligibility, and unsupported reasons. It never substitutes SemVer, lexical ordering, or catalogue matching for native update authority. Incomplete native output does not establish a complete count or eligible selection.
+
+**Casks are information-only.** Catalogue browsing and native outdated facts do not permit cask execution. Installer/privilege/greedy policy is unsupported, including `latest` and `auto_updates` cases. Pins, HEAD, aliases/renames, and unknown selection proof do not authorize formula apply.
+
+Native execution requires the reviewed Homebrew core **`1cd7b3e1341b257955f5d31106637d7696019129`**, plus the owner's full code, effective configuration, definition, trust, and policy checks. A matching digest is not compatibility approval for another interface. Unknown or modified profiles remain inspection-only. Do not downgrade production Homebrew to match this core or point new execution grants at an unreviewed production installation. Public catalogue browsing and installed inventory need no native execution enrollment.
+
+For an eligible exact formula from the current complete native snapshot:
+
+1. Select the formula and press `u` to request a proposal. Enter only opens read-only evidence.
+2. Read the exact target, observed installed/candidate versions, provider/owner identity, expiry, and complete **native current-policy effect envelope**.
+3. Scroll through every line without skipping unread sections. Review all eight boundaries: code, network, cache, dependencies, scripts, cleanup, elevation, and external races.
+4. Press `a` after full review to open typed approval. Type the **exact phrase shown**, including case and spaces.
+5. Press Enter to submit that reviewed proposal once. Enter without the exact phrase never applies. Esc leaves typed approval; Esc from review closes the proposal.
+
+Approval covers disclosed native effects, **not a frozen solver/dependency/version changeset**, an atomic transaction, or a sandbox. Source builds, dependency/dependent repair, scripts, downloads, and external races can matter beyond the requested target. Fixed argv, non-root identity, no controlling terminal, provider environment controls, and supervision do not universally contain trusted native code. There is no arbitrary command, force/overwrite, provider self-update, cleanup, automatic retry, or rollback control.
+
+Expired, mismatched, incomplete, or changed proposals cannot submit. Close review and deliberately request fresh evidence/proposal rather than replaying approval. The authoritative [Broker package-management contract](https://github.com/omniviewdev/systems-broker/blob/main/docs/package-management.md) defines enrollment, effect boundaries, worker ownership, and protocol limits.
+
+#### Jobs: receipts, not progress theatre
+
+Jobs reads durable receipts from the configured authenticated owner. Compact cards keep submission certainty, native outcome, verification, active barrier, continuing-effect uncertainty and output loss visible. Enter expands facts; `d` opens technical context. `r` rereads retained jobs, `n` loads the next page, and `b` returns to the first. Only the selected active job polls, once per second while Jobs owns it. Leaving Jobs stops Console polling, not native work. No percentage or success animation substitutes for evidence.
+
+Read these facts separately:
+
+| Evidence | Meaning |
+| --- | --- |
+| **Phase** | `ADMITTED`, `PREPARING`, `APPLYING`, `VERIFYING`, `COMPLETED`, or `INDETERMINATE`; not an upgrade-success percentage. |
+| **Submission** | `NOT_SUBMITTED`, `SUBMITTED`, or `MAY_HAVE_SUBMITTED`; native effects may exist without an acknowledgement. |
+| **Native result** | Observed start/exit, outcome, and optional exit code/signal; successful exit is not target verification. |
+| **Verification** | Independent requested-target before/after versions, expected version, observation time, status, and reason; not application health. |
+| **Output and ownership** | Byte/truncation/drain evidence, cancellation support, active barrier, ambiguity/recovery reasons, and continuing-effect uncertainty. Raw provider output is not rendered as terminal text. |
+
+The typed worker owns native wait, output drainage, verification, and settlement independently of the Console, transient Broker, and owner listener. Closing the app, losing SSH, or stopping/restarting the listener does not cancel or recreate an applying update. Cancellation after native submission is unsupported or too late. Neither pipe EOF nor requested-target verification proves every script effect has ceased.
+
+**If acknowledgement is lost, treat the operation as possibly submitted. Do not submit again.** Open Jobs and press `l` for read-only lookup using the original attempt token and intent digest still held by this Console session, against the same authenticated owner/store. After reconnecting, use `r` to list that owner's retained receipts. `NOT_FOUND`, an expired lookup, missing owner, or missing receipt never proves safe replay. Do not switch owners or delete owner state to bypass uncertainty.
+
+Storage-quarantined receipts explicitly show unknown target/native/verification/code evidence and possible submission. A name, installation, or catalogue match cannot reconstruct that lost evidence or grant an action. Keep recovery read-only; no retry, replay, cancellation, or inferred settlement is offered.
 
 ### 6 · Network
 
-Tab/Shift+Tab cycles **Interfaces**, **Routes**, **Neighbors**, and **Sockets**. `/`, `r`/`Ctrl+R`, Enter, Esc, and `[`/`]` behave as in Overview. Framed tables keep optional technical detail below at 80 × 24 or beside the list at 120 × 40.
+Tab/Shift+Tab cycles **Interfaces**, **Routes**, **Neighbors**, and **Sockets**. `/`, `r`/`Ctrl+R`, Enter, `d`, Esc, and `[`/`]` behave as in Overview. Enter shows aligned selected native facts; `d` adds technical source/coverage context without a new probe. Framed tables keep optional detail below at 80 × 24 or beside the list at 120 × 40.
 
 Native sources include Linux netlink/SOCK_DIAG, Darwin routing/sysctl and accessible libproc socket data, and Windows IP Helper/socket tables. Actual capability and coverage govern what appears. Administrative interface state is not proof of connectivity. Cumulative counters are not rates; socket ownership and namespace visibility can be incomplete. Polling may miss short-lived sockets. This pane does not capture packets, change routes, run reachability probes, or claim that an empty socket table proves no connections exist.
 
 ### 7 · Identity
 
-Tab/Shift+Tab cycles **Users**, **Groups**, and **Context**. The shared observation keys and optional technical-detail splits apply.
+Tab/Shift+Tab cycles **Users**, **Groups**, and **Context**. Enter opens aligned account/credential facts; `d` adds source, membership detail, coverage, and collection context. The shared observation keys and optional detail splits apply.
 
 These are bounded local-account and effective-credential observations, not a directory-wide identity audit. Native providers use local Linux account sources, Darwin account/credential interfaces, and Windows SID/token and account APIs. Effective context describes the broker's current identity and accessible groups; it is not an elevation promise. No password hashes or authentication secrets belong in these rows.
 
 ### 8 · Capabilities
 
-Tab/Shift+Tab cycles **Probes**, **Fields**, and **Runtime**. Select a probe before moving to Fields to inspect its typed payload schema. Enter opens details, including supported operations, source, privilege/dependency reasons, and limitations. The shared observation keys apply.
+Tab/Shift+Tab cycles **Probes**, **Fields**, and **Runtime**. Select a probe before moving to Fields to inspect its typed payload schema. Enter opens compact status, reason, and selected facts. `d` adds source, supported operations, privilege/dependency reasons, limitations, and collection context. The shared observation keys apply.
 
 Compiled support is not runtime availability. A probe can be unavailable because of policy, OS support, missing native facilities, namespace restrictions, or native permission. Field presence also matters: an optional absent value differs from zero, while some ordinary scalars cannot express that distinction. Runtime metadata describes the negotiated source and coverage; it is not a synthetic all-green compatibility report.
 
@@ -413,7 +491,69 @@ Command-line filesystem/process grants are deliberately local-only:
 ./systems-console --local --process-control
 ```
 
-Repeat `--root ID=PATH` for additional roots, up to eight total. Any explicit root replaces the Home/Working directory defaults. Without explicit roots, `--local` already enables bounded previews for its default roots. With explicit roots, `--read-content` enables previews in **all** those roots; otherwise they are metadata-only. `--no-filesystem` conflicts with both `--root` and `--read-content`. `--root`, `--read-content`, `--no-filesystem`, and `--process-control` require explicit `--local`; they cannot grant a selected SSH or saved target authority. `--local` and `--connect` are mutually exclusive. Use a saved profile for service grants or remote grants. There is no package mutation grant.
+Repeat `--root ID=PATH` for additional roots, up to eight total. Any explicit root replaces the Home/Working directory defaults. Without explicit roots, `--local` already enables bounded previews for its default roots. With explicit roots, `--read-content` enables previews in **all** those roots; otherwise they are metadata-only. `--no-filesystem` conflicts with `--root`, `--read-content`, and `--observe-metadata`. Filesystem/process flags require explicit `--local`; they cannot grant a selected SSH or saved target authority. `--local` and `--connect` are mutually exclusive. Use a saved profile for service grants or remote grants. Package roles follow their own independent policy below.
+
+### Package authority: opt in one role at a time
+
+All package-management roles default to off, including for `--local`. Inventory, filesystem/content grants, SSH login, process control, service grants, and a confirmation prompt grant no package execution authority. Normal Broker startup remains transient and listener-free. Neither Console nor SSH deployment installs, starts, or restarts a package owner.
+
+| Explicit local flag | Saved `package_management` field | Authority |
+| --- | --- | --- |
+| `--package-catalogue` | `"allow_catalogue": true` | Permit explicit official public catalogue refresh. No owner, native query, or upgrade is required or granted. |
+| `--package-owner /absolute/socket` | `"owner_socket": "/absolute/socket"` | Connect to an already-running owner for discovery and retained receipts. A socket alone grants no native execution. |
+| `--package-queries` | `"allow_queries": true` | Permit native full-prefix queries; requires an explicit owner socket and the owner's matching grant. |
+| `--package-upgrades` | `"allow_upgrades": true` | Permit eligible exact formula proposals/submission after review; requires queries, an explicit owner socket, and the owner's formula-upgrade grant. No automatic apply. |
+
+These four CLI flags require **explicit `--local`**. They do not modify saved profiles, grant a `--connect` target authority, or create an owner. Catalogue permission is independent of query/upgrade permission. The transient Broker's grants intersect the owner's enrolled prefix and policy; neither can widen the other.
+
+For a saved browse-only target, use this complete schema-version-1 document. It adds no filesystem roots and no native execution:
+
+```json
+{
+  "version": 1,
+  "servers": [
+    {
+      "id": "local-catalogue",
+      "name": "Local public catalogue",
+      "local": true,
+      "filesystem_roots": [],
+      "service_grants": [],
+      "process_control": false,
+      "package_management": {
+        "owner_socket": "",
+        "allow_catalogue": true,
+        "allow_queries": false,
+        "allow_upgrades": false
+      }
+    }
+  ]
+}
+```
+
+Connect with `./systems-console --config /absolute/private/config.json --connect local-catalogue`. Omitting `package_management` preserves zero authority in existing profiles. When present, it must be a JSON object with only the four exact lowercase keys above: `owner_socket` is a string; the three grants are booleans. `null`, string/number booleans, duplicate/unknown/case-variant fields, nested objects, executable paths, arbitrary argv, and an inner `version` field are rejected. Do not paste Broker launch-policy encoding into this object.
+
+`owner_socket` must be an absolute POSIX Unix socket path, at most **103 UTF-8 bytes**, with no control characters. It is interpreted on the **Broker host**, including over SSH—not on the client, and not as a forwarded socket. Query permission without a socket is rejected. Upgrade permission without both a socket and query permission is rejected. Native access/private-path checks still apply when connecting. The add-target form does not configure package authority; use the private profile document.
+
+The following examples connect only to an owner the operator has **already started for an owned, reviewed disposable Homebrew prefix**. They do not start it or bypass native enrollment. Do not use an unreviewed production installation or downgrade production Homebrew to satisfy a fingerprint. The paths are operator examples, not automatically created directories.
+
+```sh
+# Owner discovery and retained receipts only; no native queries.
+./systems-console --local --no-filesystem \
+  --package-owner /private/operator-run/package-owner.sock
+
+# Separately permit trusted native update queries, not upgrades.
+./systems-console --local --no-filesystem \
+  --package-owner /private/operator-run/package-owner.sock --package-queries
+
+# Separately grant formula-upgrade authority for the reviewed disposable setup.
+# The UI still requires a fresh proposal, full effect review, and exact typed phrase.
+./systems-console --local --no-filesystem \
+  --package-owner /private/operator-run/package-owner.sock \
+  --package-queries --package-upgrades
+```
+
+Owner setup, private state/socket requirements, non-root execution, the exact reviewed Homebrew control profile, and durable recovery belong in [Broker package management](https://github.com/omniviewdev/systems-broker/blob/main/docs/package-management.md). A digest records content identity; it does not authenticate a publisher, establish compatibility, or prove native acceptance. Retained receipts must remain readable even if current enrollment no longer permits execution.
+
 
 ## SSH authentication and trust
 
@@ -457,9 +597,11 @@ The bundle target set is **Linux, Darwin/macOS, and Windows, each on amd64 and a
 | Identity | Local account files and effective credentials | Native account and credential interfaces | Local accounts, SIDs, and effective token |
 | Service observation | Loaded systemd system-bus `.service` units; typed `system` scope | Readable launchd jobs; reported typed `system` or `user/<uid>` scopes; deprecated public API | Readable local SCM services; typed `local` scope; drivers excluded |
 | Service control | Exact already-loaded systemd/system units, separate grants | Launchd control not implemented | Unsupported |
-| Packages | Offline dpkg status database | Offline Homebrew formula kegs and casks, prefix-scoped and version-qualified | Default unsupported |
+| Package inventory | Offline dpkg status; root-layer APK only when the dpkg database is absent | Offline Homebrew formula kegs and casks, prefix-scoped and version-qualified | Default unsupported |
 | Files | Held native roots and separately authorized regular-file ranges | Held native roots and compatible nonblocking regular-file checks | Experimental handle-relative implementation; native acceptance unavailable |
 | Active tracing in this console | No profile policy; not started | Not started | Not started |
+
+Public Homebrew catalogues are a separate HTTPS/cache surface, not another installed-inventory provider. Native update execution is Homebrew-only under its reviewed control profile and explicit owner/query/upgrade policy; dpkg/APK transactions, cask execution, and Windows package execution are unsupported.
 
 Current acceptance boundaries:
 
@@ -469,13 +611,14 @@ Current acceptance boundaries:
 - Current native Linux broker SDK proof covers 663 dpkg entries across three pages, one explicit filesystem root, a real systemd restart reported as `SUBMITTED` / `SUCCEEDED` / `done`, a native other-unit denial, an independent broker-policy denial, and remote SSH cleanup observed at 353 ms. These are backend SDK observations, not a terminal-UI visual or native frontend pass, and the cleanup timing is not a guarantee.
 - Native macOS broker observations returned 1,033 launchd jobs (465 `system`, 568 `user/501`, 574 positive PIDs) and 439 versioned Homebrew records (426 formula kegs, 13 casks) on one host. These are single-host observations, not complete-host coverage, performance benchmarks, or a terminal-UI acceptance claim.
 - Recorded console verification includes `make check`, native Darwin arm64 and Linux arm64 race suites with zero-issue golden lint, Windows arm64 cross-platform golden analysis, six built target archives, and a real extracted Darwin arm64 archive session that committed native host metrics, quit, and removed its staged broker. Other archive targets were built, not runtime-tested. See the [acceptance ledger](acceptance.md) for the exact scope.
+- Existing native process/service inspector visuals do not certify the new package workspace or durable-owner native update/recovery flow. Those newer native acceptance scenarios remain pending; neither the existing GIF nor source-level contracts stand in for them.
 - Hosted CI is configured, not claimed to have passed. It needs an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. These private development artifacts are not a claim of a public stable release.
 
 For current source-pinned broker evidence and native caveats, see [platform support](https://github.com/omniviewdev/systems-broker/blob/main/docs/platform-support.md). On a real target, inspect Capabilities and each pane's source/coverage text rather than assuming the source matrix guarantees availability.
 
 ## Freshness, loss, and resource limits
 
-Only the active pane owns its active observations. Switching views closes its streams/cursors and invalidates stale replies. Host changes use separate session generations, so a late response cannot become current data for a different session.
+Only the active pane owns its active observations. Switching views closes its streams/cursors and invalidates stale replies. Host changes use separate session generations, so a late response cannot become current data for a different session. Package Jobs polling follows this display ownership; submitted native work belongs to the separate durable owner and continues independently.
 
 Filesystem directory tokens now belong to the shared SDK `FilesystemDirectory`, not a second frontend cursor algorithm. Navigation abandons admission immediately, then joins cleanup under the pane's existing RPC gate using the live session context. The SDK retains no pages; the console's bounded loaded window and target-only history remain presentation state. This change does not grant watches, edits or content access.
 
@@ -483,9 +626,11 @@ Watches begin with a committed snapshot and then apply observed full-record chan
 
 The observation panes bound retained records to 8,192 and encoded data to 8 MiB, with additional per-record/field bounds. Packages, Files, Processes, and diagnostic history have their own ownership and limits; those limits are not a total process RSS guarantee. The process forest covers the committed input, while only visible rows are formatted. Expanding a tree or searching loaded data can still cost work proportional to the loaded dataset.
 
+Package management keeps only the active bounded page in the console, requesting 50 rows per page and enforcing a retained workspace ceiling of **512 rows / 1 MiB**. Catalogue/update search and continuation ownership live in the SDK/Broker. The transient catalogue cache and owner-retained job receipts are separate from diagnostic History; neither is a durable fleet telemetry store.
+
 The broker adds its own page, snapshot, worker, subscription, journal, response-byte, and native-resource bounds. Lower negotiated bounds win. Defaults and detailed tradeoffs belong in the broker's [runtime](https://github.com/omniviewdev/systems-broker/blob/main/docs/runtime.md), [performance](https://github.com/omniviewdev/systems-broker/blob/main/docs/performance.md), and [history](https://github.com/omniviewdev/systems-broker/blob/main/docs/history.md) references. Broker benchmarks are not console benchmarks. No console latency, CPU, memory, or fleet-scale guarantee is made here.
 
-Closing a session cancels owned work and closes the broker, authentication resources, and jump route. Remote deployment cleanup is best effort. Forced termination, host failure, or blocked native work can prevent prompt or complete cleanup. Cancellation does not undo already-submitted service jobs or process signals.
+Closing a session cancels display/collection work and closes the transient Broker, authentication resources, and jump route. Remote deployment cleanup is best effort. Forced termination, host failure, or blocked native work can prevent prompt or complete cleanup. Cancellation does not undo submitted service jobs or process signals, and it does not cancel a durable-owner package write. Reconnect to the same owner for read-only receipt lookup, not resubmission.
 
 ## Troubleshooting safely
 
@@ -501,7 +646,12 @@ Closing a session cancels owned work and closes the broker, authentication resou
 | MORE or restart-required file state | Use `n` for the next page or `r` for an explicit restart. Loaded filtering does not inspect unseen names. |
 | Service action unavailable | Launchd control is not implemented. For systemd, Enter to inspect the exact unit, then check separate action grants and native permission. Never substitute a main-PID signal. |
 | Service outcome unknown | Do not automatically retry. Inspect native state again; the first submission may already have had effects. |
-| Unsupported package inventory | Check Linux dpkg database access or macOS Homebrew prefix discovery and metadata access. Missing providers do not trigger package-manager execution or another package backend. |
+| Unsupported package inventory | Check dpkg/APK database access or Homebrew prefix discovery and metadata access. Only an absent default dpkg database selects APK; denial/malformed evidence does not. No package command or RPM/Windows fallback runs. |
+| No Available catalogue rows | Grant `--local --package-catalogue` or saved `allow_catalogue`, select `f`/`c`, then explicitly press `r`. Search and source selection never fetch data. |
+| Native update query unavailable | In Updates, select an exact provider with Enter, then check the already-running owner, separate query policy, and reviewed native profile. A socket or catalogue grant alone cannot run Homebrew. |
+| Formula upgrade unavailable | Read Enter evidence for the exact native selection and policy. Casks, pinned/HEAD targets, incomplete selection proof, unknown profiles, and missing upgrade grants do not authorize apply. |
+| Package submission possibly reached owner | Do not submit again. Jobs `l` reads the original in-session attempt key/digest; after reconnect, `r` lists retained receipts from the same owner/store. `NOT_FOUND` never proves safe replay. |
+| Package storage evidence lost | Keep recovery read-only. Unknown target/native/verification evidence cannot be rebuilt from catalogue or installed-name matches. Do not delete owner state or switch owners to bypass the barrier. |
 | History unavailable | Open Diagnostics Health first. Evicted source history still requires a new baseline, not reconstruction. |
 | Trace access but no events | Expected: this console has no active tracing policy. Availability alone never starts collection. |
 | Empty, partial, stale, or lost data | Inspect capabilities, source, age, limitations, and continuity. Refresh deliberately; do not infer healthy absence. |

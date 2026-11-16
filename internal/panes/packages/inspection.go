@@ -9,6 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
+
+	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
 const maxInspectionLines = 512
@@ -170,30 +172,32 @@ func (model *Model) appendInspectionStatus(lines []string) []string {
 	inspection := model.selectedInspection()
 	switch {
 	case inspection == nil:
-		return append(lines, "", "Enter: inspect installed metadata")
+		return append(lines, "", ui.Description(model.theme, "Enter", "Inspect installed metadata"))
 	case inspection.loading:
-		return append(lines, "", "Reading selected metadata…")
+		return append(lines, "", ui.Description(model.theme, "Read", "Reading selected metadata…"))
 	case inspection.err != "":
-		return append(lines, "", "Inspection failed: "+inspection.err, "Esc, then Enter to retry")
+		return append(lines, "", ui.DescriptionDanger(model.theme, "Inspection", inspection.err),
+			ui.Description(model.theme, "Retry", "Esc, then Enter"))
 	default:
 		if inspection.native.GetMetadata() == nil {
-			lines = append(lines, "", "Metadata: not observed")
+			lines = append(lines, "", ui.DescriptionWarning(model.theme, "Metadata", "not observed"))
 		}
 		if inspection.partial {
-			lines = append(lines, "Partial metadata · d: limits")
+			lines = append(lines, ui.DescriptionWarning(model.theme, "Metadata", "Partial · d: limits"))
 		}
 		return lines
 	}
 }
 
 func wrapInspectionLines(values []string, width int) []string {
-	lines := make([]string, 0, len(values))
+	width = max(1, width)
+	lines := make([]string, 0, min(len(values), maxInspectionLines))
 	for _, value := range values {
 		for line := range strings.SplitSeq(ansi.Hardwrap(value, width, true), "\n") {
 			if len(lines) == maxInspectionLines-1 {
-				return append(lines, "Additional detail text omitted")
+				return append(lines, ui.Clip("Additional detail text omitted", width))
 			}
-			lines = append(lines, line)
+			lines = append(lines, ui.Clip(line, width))
 		}
 	}
 	return lines

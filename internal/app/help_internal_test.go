@@ -154,6 +154,32 @@ func TestServiceInspectionModesDoNotTrapRootHelpOrPalette(t *testing.T) {
 	}
 }
 
+func TestPackageDiagnosticsKeepRootNavigation(t *testing.T) {
+	t.Parallel()
+	model := testRoot(t)
+	model.active, model.screen = pane.Packages, screenPane
+	model.connection = new(session.Session)
+	model.key(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	before := model.panes[pane.Packages].View().Content
+	model.key(tea.KeyPressMsg{Code: '?'})
+	if model.screen != screenHelp {
+		t.Fatal("package diagnostics trapped global help")
+	}
+	model.key(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if model.panes[pane.Packages].View().Content != before {
+		t.Fatal("closing help discarded package diagnostic evidence")
+	}
+	model.key(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+	if model.screen != screenPalette {
+		t.Fatal("package diagnostics trapped the command palette")
+	}
+	model.key(tea.KeyPressMsg{Code: tea.KeyEscape})
+	model.key(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
+	if model.screen != screenHosts {
+		t.Fatal("package diagnostics trapped global server navigation")
+	}
+}
+
 func TestHelpLeavesAuthenticationAndAuthorityInputAlone(t *testing.T) {
 	t.Parallel()
 	model := testRoot(t)

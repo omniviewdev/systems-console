@@ -15,9 +15,9 @@
 
 A keyboard-first systems explorer for local machines and SSH hosts. Dense tables, focused inspectors, and native facts—not a wall of instructions.
 
-[Systems Broker](https://github.com/omniviewdev/systems-broker) runs only for your connection. No permanent agent, extra listening service, or shell-table scraping is required. **MIT-licensed and free to use**; the console and broker repositories are currently private, so source builds require access to both.
+[Systems Broker](https://github.com/omniviewdev/systems-broker) runs only for your observation connection. No permanent agent, extra listening service, or shell-table scraping is required. Package changes are a separate, default-off path through an owner you deliberately start—not a service the console installs. **MIT-licensed and free to use**; both repositories are currently private, so source builds require access to both.
 
-[Demo](#see-it-work) · [Quick start](#quick-start) · [Workspace](#the-workspace) · [Architecture](#how-it-works) · [Safety](#trust-and-boundaries) · [Documentation](#go-deeper)
+[Demo](#see-it-work) · [Quick start](#quick-start) · [Workspace](#the-workspace) · [Packages](#packages-browse-first-approve-explicitly) · [Architecture](#how-it-works) · [Safety](#trust-and-boundaries) · [Documentation](#go-deeper)
 
 ## See it work
 
@@ -36,8 +36,9 @@ A real, non-root Ubuntu arm64 SSH session: live CPU/memory histories, caller-vis
 Extract a trusted bundle for your client platform. Keep the complete `brokers/` directory beside the executable, including `brokers/manifest.json`.
 
 ```sh
-./systems-console --local              # Home browsing and bounded read-only previews
-./systems-console                      # Choose an SSH alias or saved target
+./systems-console --local                       # Observe; browse Home read-only
+./systems-console --local --package-catalogue   # Also permit explicit public catalogue refresh
+./systems-console                              # Choose an SSH alias or saved target
 ```
 
 In the picker, Enter connects and `a` adds a target. `--connect lab` selects a saved profile ID/name or supported literal SSH alias. Windows uses `systems-console.exe` and native paths.
@@ -51,6 +52,8 @@ To replace those defaults with one local directory:
 ```
 
 Explicit `--root` grants replace the defaults and permit names and metadata only. Add `--read-content` deliberately for bounded file previews; it applies to **every explicit root on that invocation**. `--no-filesystem` conflicts with `--root` and `--read-content`. SSH and saved-profile defaults remain unchanged: no filesystem grants are inferred. Runtime never downloads or builds a missing broker. See [offline packaging](docs/packaging.md) and [safe profiles](docs/usage.md#profiles-and-separate-grants).
+
+For the catalogue starter, press **`5`**, then **`m`** for Available. Choose **`f`**ormula or **`c`**ask and press **`r`** to fetch that official Homebrew source. Search and paging read the cache; opening the tab does not refresh it. This grant does not run Homebrew, permit upgrades, or start an owner.
 
 ### From source
 
@@ -73,21 +76,48 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 | **Processes** | CPU/memory rankings or a lifetime-aware tree, with selected resource bars and real history. |
 | **Files** | Natural Name order, bounded text/hex previews, cheap native hints or explicitly bounded Live directory updates. |
 | **Services** | Native service state; macOS launchd labels and scopes; separately granted Linux systemd actions. |
-| **Packages** | Offline dpkg/APK or Homebrew inventory, selected metadata, and typed provider/field coverage. |
+| **Packages** | Installed, Available, Updates, Jobs, and Providers; offline inventory first, separate grants for management. |
 | **Network** | Interfaces, routes, neighbors, and sockets where available. |
 | **Identity** | Local users, groups, and effective credentials. |
 | **Capabilities** | Available providers, typed fields, and native limitations. |
 | **Diagnostics** | Broker health, retained diagnostic history, and informational trace access. |
 
-Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. In Processes, **`c`** ranks CPU, **`m`** ranks RSS, **`T`** toggles tree/global order, and **`p`** restores the PID tree. In Services, Enter inspects without taking list focus; Tab explicitly focuses details, and Esc returns. Partial, stale, denied, and gap states remain visible. The [usage guide](docs/usage.md) has exact controls and metric scales.
+Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. Aligned fact cards separate labels, values, and warnings; technical provenance stays behind **`d`**. Overview keeps its real CPU/memory meters, while Processes adds selected lifetime identity and resource history. **`c`** ranks CPU, **`m`** ranks RSS, **`T`** toggles tree/global order, and **`p`** restores the PID tree.
 
-On macOS, Services observes readable launchd jobs in reported `system` and `user/<uid>` scopes; **launchd control is not implemented**. Packages reads native dpkg, root-layer APK, or Homebrew installed evidence without running package tools or Ruby. Press **`v`** for provider/field coverage; Enter inspects an installation or provider explicitly. Missing engine versions remain unknown. Package updates, repository catalogs, and vulnerability analysis remain future work. The recording above remains the Linux SSH demo.
+In Services, Enter inspects without taking list focus; Tab explicitly focuses details, and Esc returns. macOS launchd labels and reported scopes stay read-only: **launchd control is not implemented**. Partial, stale, denied, unknown, and gap states remain visible rather than becoming healthy-looking zeroes. The [usage guide](docs/usage.md) has exact controls and metric scales. The recording above remains the Linux SSH demo.
 
 Built with **Bubble Tea v2.1.1**, **Bubbles v2.2.1**, and **Lip Gloss v2.1.0**. Large tables format visible rows rather than constructing every loaded row; [research](docs/research.md) covers the layout references and rendering tradeoffs.
 
+## Packages: browse first, approve explicitly
+
+Press **`5`** to open Packages. **Tab/Shift+Tab** cycles five distinct jobs:
+
+| Tab | What happens |
+| --- | --- |
+| **Installed** | Read dpkg/APK or Homebrew installed evidence without running package tools or Ruby. Enter requests selected metadata. |
+| **Available** | Browse official Homebrew formula/cask metadata. Only `r` downloads; `/` searches cached snapshots. |
+| **Updates** | Choose an exact native provider with Enter, then `r` explicitly runs its granted full-prefix query. Versions are native facts, not catalogue comparisons. |
+| **Jobs** | Read retained owner receipts: phase, submission certainty, native result, and independent requested-target verification. |
+| **Providers** | Inspect inventory support, field coverage, read status, and engine evidence. `v` opens it; `d` reveals provenance. |
+
+```mermaid
+flowchart LR
+    Native[Native installed files] --> Inventory[Installed / Providers]
+    Public[Official Homebrew HTTPS] -->|r: explicit refresh| Cache[Available cache]
+    Owner[Operator-started durable owner] -->|r: granted native query| Updates[Updates]
+    Updates -->|u: review, a: exact typed phrase| Apply[Granted formula upgrade]
+    Apply --> Jobs[Retained Jobs]
+```
+
+**Nothing here starts an owner or upgrades a package automatically.** Socket access, native queries, and formula upgrades are separate opt-ins. Native execution requires the reviewed Homebrew core `1cd7b3e1341b257955f5d31106637d7696019129` and the owner's remaining code/configuration/trust checks. A matching digest is not support for an unknown interface; do not downgrade production Homebrew to match.
+
+For an eligible exact formula, **`u`** opens the complete **native current-policy effect envelope**. Read every target and disclosure, then **`a`** opens the exact phrase prompt. Enter alone never applies. Approval is **not a frozen dependency/version plan** or a sandbox. **Casks remain read-only**, including `latest` and `auto_updates` cases.
+
+Native writes can outlive the console. A lost acknowledgement means possible submission, not a failed update: use Jobs' read-only lookup, **never resubmit**. Native exit, target verification, and continuing-effect uncertainty stay separate. See [package workflows and keys](docs/usage.md#5--packages), [explicit grants](docs/usage.md#package-authority-opt-in-one-role-at-a-time), and the authoritative [Broker package-management contract](https://github.com/omniviewdev/systems-broker/blob/main/docs/package-management.md).
+
 ## How it works
 
-SSH gets you onto a machine; native APIs provide structured facts. A session-owned broker avoids permanent-agent enrollment and command-output parsing. It is suited to interactive investigation—not unattended fleet collection, durable history, or alerts while disconnected.
+SSH gets you onto a machine; native APIs provide structured facts. A session-owned broker avoids permanent-agent enrollment and command-output parsing. Ordinary sessions suit interactive investigation—not unattended fleet collection, durable telemetry history, or alerts while disconnected. The optional package owner retains operation receipts, not a fleet-monitoring history.
 
 ```mermaid
 sequenceDiagram
@@ -110,16 +140,16 @@ sequenceDiagram
     Broker-->>SSH: Exit; best-effort deployment cleanup
 ```
 
-Local mode launches the same broker as a child process. SSH deployment can use reviewed platform scripts; system observations do not come from parsing their output. This is not an interactive shell or arbitrary command runner.
+Local mode launches the same transient broker as a child process. SSH deployment can use reviewed platform scripts; system observations do not come from parsing their output. Neither path installs or starts the optional package owner. This is not an interactive shell or arbitrary command runner.
 
 ## Trust and boundaries
 
-**Read-only is the starting point.** Explicit `--local` grants Home and, when needed, an external working directory for bounded read-only browsing. SSH access and saved profiles do not infer roots or content access. Names/metadata, file contents, lifetime-qualified process actions, and exact-unit service actions remain separate permissions. No mode implicitly grants mutations, process control, service control, or active tracing. Grants never elevate privileges; actions still need native authorization and explicit UI confirmation.
+**Read-only is the starting point.** Explicit `--local` grants Home and, when needed, an external working directory for bounded read-only browsing. SSH access and saved profiles do not infer roots or content access. Names/metadata, file contents, lifetime-qualified process actions, exact-unit service actions, and package roles remain separate permissions. No mode implicitly grants mutations, process control, service control, native package queries, or active tracing. Grants never elevate privileges; actions still need native authorization and explicit UI confirmation.
 
 - **SSH trust stays strict.** Unknown keys need independently verified, explicit enrollment. Changed/revoked keys stop. Each jump is verified. The config reader supports a constrained subset—not full OpenSSH, command proxies, forwarding, or a shell fallback.
 - **Files stay bounded.** Ordinary Name order builds one SDK index: at most 65,536 observations, 8 MiB charged storage and ten seconds. **`S`** chooses actual Native streaming. With separate observation consent, **`w`** stays cheap and **`W`** explicitly tracks at most 512 names / 512 KiB state. Live commits preserve selection, not cached content freshness; limits retain stale rows rather than hiding a partial scan. The presentation window stays within 512 rows / 1 MiB, previews within 32 KiB. No recursion, edit or external previewer. See [Files controls](docs/usage.md#3--files).
 - **Native limits stay honest.** Polling misses events between samples; directory EOF is not a snapshot; history is bounded and session-local. Rooted lookup is not an OS sandbox. Hard links, mounts, hostile native providers, access-time effects, macOS device-open races, and blocking native calls remain relevant. Cancellation does not undo a submitted action.
-- **Providers are specific.** Default package inventory is Linux dpkg or macOS Homebrew installed metadata; service mutation is Linux systemd/system scope only. Launchd scope is reported, never inferred as a GUI domain; an absent PID means unknown, not stopped. Windows console execution remains unverified, and Windows filesystem support is experimental and native-unverified.
+- **Providers are specific.** Linux inventory reads dpkg, or root-layer APK only when the dpkg database is absent; macOS reads Homebrew installed metadata. Public catalogues are not installation or upgrade authority. Native formula upgrades require an explicitly enrolled reviewed Homebrew and owner. Service mutation remains Linux systemd/system scope only. Launchd scope is reported, never inferred as a GUI domain; an absent PID means unknown, not stopped. Windows console execution remains unverified, and Windows filesystem support is experimental and native-unverified.
 - **Integrity is not identity.** Unsigned manifests/checksums do not authenticate a publisher. Keep bundles, profiles, credentials, and known-host state under trusted control. Cleanup is best effort; no console latency, memory, or fleet-scale guarantee is claimed.
 
 Detailed [usage and security boundaries](docs/usage.md) explain grants, provider coverage, native errors, and resource ownership.
@@ -128,6 +158,8 @@ Detailed [usage and security boundaries](docs/usage.md) explain grants, provider
 
 This is a private development integration, not a published stable release. The [acceptance ledger](docs/acceptance.md) records native and offline-bundle scenarios, checks, and their limits. Hosted CI is configured, not claimed to have passed; it requires an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private dependency. Cross-builds do not establish native acceptance.
 
+The new package workspace and durable-owner native update flow still await acceptance. Existing process/service visuals and the actual GIF above do not prove those newer workflows or represent unrecorded package screens.
+
 ## Go deeper
 
 - [Usage](docs/usage.md): keys, compact layouts, safe profiles, and separate grants.
@@ -135,8 +167,8 @@ This is a private development integration, not a published stable release. The [
 - [Research](docs/research.md): original implementation, visual references, and licensing boundaries.
 - [Process monitor references](docs/research/process-monitor-ux.md): btop/ktop collection, resource scales, native permission limits, and visual design.
 - [Acceptance](docs/acceptance.md): observed proof and remaining platform limits.
-- Broker: [architecture](https://github.com/omniviewdev/systems-broker/blob/main/docs/architecture.md), [protocol](https://github.com/omniviewdev/systems-broker/blob/main/docs/protocol.md), [filesystem](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem.md), [service control](https://github.com/omniviewdev/systems-broker/blob/main/docs/service-control.md), [packages](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md), [security](https://github.com/omniviewdev/systems-broker/blob/main/docs/security.md).
-- Management expansion: [Broker/SDK/frontend ownership](https://github.com/omniviewdev/systems-broker/blob/main/docs/server-management-architecture.md), [native roadmap and plans](https://github.com/omniviewdev/systems-broker/blob/main/docs/management-roadmap.md), and [sourced administration catalogue](https://github.com/omniviewdev/systems-broker/blob/main/docs/research/README.md). Bounded native observation/reconciliation is delivered; catalogues, transactions, edits and advisory workflows remain proposals.
-- Delivered management milestones: [implementation progress](https://github.com/omniviewdev/systems-broker/blob/main/docs/implementation-progress.md). Selected package metadata uses the shared SDK; directory cursor lifetime lives in SDK rather than a duplicate TUI algorithm.
+- Broker: [architecture](https://github.com/omniviewdev/systems-broker/blob/main/docs/architecture.md), [protocol](https://github.com/omniviewdev/systems-broker/blob/main/docs/protocol.md), [filesystem](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem.md), [service control](https://github.com/omniviewdev/systems-broker/blob/main/docs/service-control.md), [installed packages](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md), [package management](https://github.com/omniviewdev/systems-broker/blob/main/docs/package-management.md), [security](https://github.com/omniviewdev/systems-broker/blob/main/docs/security.md).
+- Management expansion: [Broker/SDK/frontend ownership](https://github.com/omniviewdev/systems-broker/blob/main/docs/server-management-architecture.md), [native roadmap and plans](https://github.com/omniviewdev/systems-broker/blob/main/docs/management-roadmap.md), and [sourced administration catalogue](https://github.com/omniviewdev/systems-broker/blob/main/docs/research/README.md). These distinguish implemented source contracts from remaining acceptance and proposed edits/advisory workflows.
+- Delivered management milestones: [implementation progress](https://github.com/omniviewdev/systems-broker/blob/main/docs/implementation-progress.md). Package inventory, catalogues, native update selection, proposals, and receipts use the shared SDK; native logic does not live in Tea models.
 
 [MIT](LICENSE). Logo artwork is original. Third-party libraries retain their own notices; packaging preserves dependency attribution.

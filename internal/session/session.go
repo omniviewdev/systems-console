@@ -16,6 +16,7 @@ import (
 
 	"github.com/omniviewdev/systems-broker/pkg/client"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 
 	"github.com/omniviewdev/systems-console/internal/config"
@@ -62,6 +63,9 @@ func Open(
 	snapshot := snapshotServer(server)
 	if err := filesystem.ValidateGrants(snapshot.FilesystemRoots); err != nil {
 		return nil, fmt.Errorf("session: invalid filesystem authority: %w", err)
+	}
+	if err := packagecontrol.ValidatePolicy(snapshot.PackageManagement); err != nil {
+		return nil, fmt.Errorf("session: invalid package management authority: %w", err)
 	}
 	grants, err := serviceGrants(snapshot.ServiceGrants)
 	if err != nil {
@@ -141,9 +145,10 @@ func (s *Session) openLocal(settings *launchSettings, grants []servicecontrol.Gr
 		return err
 	}
 	s.localDir = executable.cleanupDir
-	s.broker, err = client.Local(s.ctx, executable.path, client.LocalOptions{
+	s.broker, err = client.Local(s.ctx, executable.path, &client.LocalOptions{
 		FilesystemRoots:     s.server.FilesystemRoots,
 		ServiceGrants:       grants,
+		PackageManagement:   s.server.PackageManagement,
 		AllowProcessControl: s.server.ProcessControl,
 	})
 	if err != nil {

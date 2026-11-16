@@ -23,6 +23,7 @@ const (
 	sequenceLabel       = "Sequence"
 	stateLabel          = "State"
 	namespaceLabel      = "Namespace"
+	interfaceLabel      = "Interface"
 	deliveryLabel       = "Delivery"
 	swapTotalLabel      = "Swap total"
 	swapFreeLabel       = "Swap free"
@@ -31,6 +32,8 @@ const (
 	unknownText         = "unknown"
 	unreportedText      = "not reported"
 	zeroUnknownText     = "0 / unknown"
+	samplingText        = "sampling ?"
+	absentText          = "unavailable (absent)"
 )
 
 type metricValue struct {
@@ -198,14 +201,14 @@ func cpuRate(rates map[uint32]float64, index uint32) string {
 	if value, exists := rates[index]; exists {
 		return strconv.FormatFloat(value, 'f', 1, 64) + "%"
 	}
-	return "sampling ?"
+	return samplingText
 }
 
 func optionalLoad(host *v1.Host, name protoreflect.Name) string {
 	message := host.ProtoReflect()
 	field := message.Descriptor().Fields().ByName(name)
 	if !message.Has(field) {
-		return "unavailable (absent)"
+		return absentText
 	}
 	value := message.Get(field).Float()
 	if math.IsNaN(value) || math.IsInf(value, 0) {
@@ -308,7 +311,7 @@ func optionalDiagnostic(diagnostics *v1.Diagnostics, name protoreflect.Name, byt
 	message := diagnostics.ProtoReflect()
 	field := message.Descriptor().Fields().ByName(name)
 	if !message.Has(field) {
-		return "unavailable (absent)"
+		return absentText
 	}
 	value := message.Get(field).Uint()
 	if bytesValue {

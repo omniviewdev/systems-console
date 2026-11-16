@@ -108,11 +108,11 @@ func (model *Model) metricLine(metric, label, value string, width int) string {
 	if selected != nil && selected.metric == metric {
 		prefix = "› "
 	}
-	line := ui.Clip(prefix+label+"  "+ui.Safe(value), width)
+	line := ui.Clip(prefix+ui.Description(model.theme, label, value), width)
 	if prefix == "› " {
 		return model.theme.Selected.Render(line)
 	}
-	return model.theme.Text.Render(line)
+	return line
 }
 
 func (model *Model) cpuDashboard(host *v1.Host, cpu cpuSummary, width, height int) string {
@@ -121,7 +121,7 @@ func (model *Model) cpuDashboard(host *v1.Host, cpu cpuSummary, width, height in
 	lines = append(lines,
 		model.metricLine("CPU busy", "Busy", cpu.value, width),
 		meter.Render(cpu.fraction, width),
-		model.metricLine("Logical CPUs", "Logical CPUs", reportedNumber(uint64(host.GetLogicalCpus())), width))
+		model.metricLine("Logical CPUs", "Logical", reportedNumber(uint64(host.GetLogicalCpus())), width))
 	if cpu.fraction < 0 && (cpu.aggregate != nil || cpu.cores > 0) {
 		lines = append(lines, model.theme.Dim.Render(ui.Clip("Δ needs 2 valid samples", width)))
 	}
@@ -152,7 +152,7 @@ func (model *Model) summarizeCPU(host *v1.Host) cpuSummary {
 		summary.fraction = rate / percentScale
 		summary.value = cpuRate(model.cpuRates, aggregateCPU)
 	} else if summary.aggregate != nil {
-		summary.value = "sampling ?"
+		summary.value = samplingText
 	}
 	return summary
 }
@@ -297,10 +297,14 @@ func (model *Model) mountSummary(width int) string {
 	}
 	mount := row.record.GetFilesystem()
 	usage := nativeUsage(mount.GetTotalBytes(), mount.GetFreeBytes())
-	value := "Used unknown · Free " + reportedBytes(mount.GetFreeBytes())
+	value := unknownText + " / " + reportedBytes(mount.GetTotalBytes())
 	if usage.valid {
-		value = "Used " + ui.Bytes(usage.used) + " / " + ui.Bytes(mount.GetTotalBytes()) + " · " +
+		value = ui.Bytes(usage.used) + " / " + ui.Bytes(mount.GetTotalBytes()) + " · " +
 			strconv.FormatFloat(usage.fraction*percentScale, 'f', 1, 64) + "%"
 	}
-	return model.theme.Text.Render(ui.Clip(value, width)) + "\n" + ui.Gauge(model.theme, usage.fraction, width)
+	line := ui.DescriptionWarning(model.theme, "Used", value)
+	if usage.valid {
+		line = ui.Description(model.theme, "Used", value)
+	}
+	return ui.Clip(line, width) + "\n" + ui.Gauge(model.theme, usage.fraction, width)
 }

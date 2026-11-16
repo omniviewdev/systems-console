@@ -1,0 +1,22 @@
+{
+  "stage": "wave6 rich observation surfaces",
+  "platform": {"os":"darwin","arch":"arm64","go":"1.27.4"},
+  "application": "Actual local Console and explicitly supplied owned Broker binary; no owner/native package execution grant",
+  "viewports": ["120x40","80x24"],
+  "recorder_pty_matches_application": true,
+  "supplemental_captures_per_viewport": 7,
+  "supplemental_views": ["Host summary","CPUs","Mounts","Disks","Capability facts","Diagnostic facts","Selected launchd service facts"],
+  "observed": [
+    "After five-second sampling wait, native host CPU busy and per-core bars show measurements, not first-sample placeholders",
+    "CPU and memory histories render measured samples with explicit partial coverage",
+    "Compact capability detail keeps availability/probe/reason/summary separate from technical tails",
+    "Compact diagnostic detail aligns metric/value without transport prose",
+    "Native network and identity cards separately verified in package-browsing-stage1.json",
+    "Keyboard help overlays existing view with aligned key/action columns and Escape dismissal"
+  ],
+  "visual_review": "Inspected native 120x40 host summary and 80x24 capability, diagnostic, network, identity and help screenshots. Earlier process/service inspectors have separate accepted stage-one evidence.",
+  "mocked": false,
+  "native_package_or_service_actions": false,
+  "private_evidence": ".test/package-management-wave6/remaining-panels/results.json, capture-commands.jsonl and images/{120x40,80x24}/",
+  "limits": "Native source coverage and unknown facts remain visible. Host CPU is aggregate host load, not Console CPU usage; these captures are not a renderer benchmark. Raw local data is private and not a public README asset."
+}

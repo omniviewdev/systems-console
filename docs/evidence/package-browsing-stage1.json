@@ -1,0 +1,24 @@
+{
+  "stage": "wave6 public package browsing and compact observation facts",
+  "application": "Actual local Console built against private two-module integration workspace; explicit owned Broker binary",
+  "platform": {"os":"darwin","arch":"arm64","go":"1.27.4"},
+  "viewports": ["120x40","80x24"],
+  "recorder": "Pinned VHS 0.10.0 and isolated tmux. Calibrated recorder PTY exactly matches application PTY: 1260x1050 pixels ->120x40 cells, 860x650 ->80x24. No unused tmux fill area around screenshots.",
+  "observed": [
+    "Installed package view with real local evidence",
+    "Explicit real HTTPS formula refresh and cached openssl search",
+    "Selected formula metadata and cask/editor search",
+    "Updates and Jobs show unavailable authority without starting an owner",
+    "Provider inventory view",
+    "Compact network facts; explicit d technical diagnostics",
+    "Context help modal and Escape restoration",
+    "Compact selected identity facts"
+  ],
+  "captures_per_viewport": 11,
+  "mocked": false,
+  "owner_started": false,
+  "native_package_queries_or_updates": false,
+  "visual_review": "Network fact card has aligned label/value rows and keeps technical tails explicit. Native catalogue data displays correctly, but its initial selected inspector over-emphasized long policy and hash evidence. Compact scan-first management cards are being refined; this record does not accept that initial visual hierarchy as final.",
+  "private_evidence": ".test/package-management-wave6/capture-results.json, capture-commands.jsonl and images/{120x40,80x24}/",
+  "limits": "No native update execution or owner-recovery claim. Current immutable standalone dependency and final management cards require their own acceptance. Raw local data remains private; no README asset published from these captures."
+}

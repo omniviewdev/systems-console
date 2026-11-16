@@ -35,8 +35,9 @@ func TestSelectedMetadataRequestsOnlyExplicitRecord(t *testing.T) {
 		t.Fatal("inventory invented unloaded enrichment")
 	}
 	openInspection(t, model, api)
+	assertPackagePresentationFields(t, model.detailLines(), map[string]string{"Homepage": "https://selected.example"})
 	if api.calls != 1 || model.table.Selected() != selected ||
-		!strings.Contains(model.View().Content, "Homepage: https://selected.example") {
+		!strings.Contains(model.View().Content, "https://selected.example") {
 		t.Fatal("explicit inspection lost selection or selected metadata")
 	}
 	if model.inspectPackage(t.Context(), api) != nil || api.calls != 1 {
@@ -56,10 +57,10 @@ func TestSelectedMetadataVisibleValuesAndProvenance(t *testing.T) {
 	brew.native.Version = new("2026.11,123")
 	brew.key = qualifiedKey(brew.native.GetProvider(), brew.native.GetScope(), brew.native.GetNativeId())
 	for _, test := range []struct {
-		name     string
 		entry    packageEntry
 		metadata *v1.PackageMetadata
-		want     []string
+		want     map[string]string
+		name     string
 	}{
 		{
 			name: "dpkg", entry: testPackage("sample", "system", "arm64"),
@@ -68,10 +69,10 @@ func TestSelectedMetadataVisibleValuesAndProvenance(t *testing.T) {
 				SourceVersion: new("2:1.0-4"), Maintainer: new("Example Team <team@example.org>"),
 				Section: new("admin"), InstalledSizeBytes: new(uint64(2048)),
 			},
-			want: []string{
-				"Kind: deb", "Metadata: dpkg status fields", "Homepage: https://example.org/sample",
-				"Source: sample-source", "Source version: 2:1.0-4", "Maintainer: Example Team <team@example.org>",
-				"Section: admin", "Size estimate: 2.0 KiB", "dpkg Installed-Size; not disk usage",
+			want: map[string]string{
+				"Kind": "deb", "Homepage": "https://example.org/sample", "Source": "sample-source",
+				"Source ver": "2:1.0-4", "Maintainer": "Example Team <team@example.org>",
+				"Section": "admin", "Size est.": "2.0 KiB",
 			},
 		},
 		{
@@ -81,10 +82,10 @@ func TestSelectedMetadataVisibleValuesAndProvenance(t *testing.T) {
 				InstalledAsDependency: new(true), InstalledAtUnixSeconds: new(int64(1700000000)),
 				SourceTap: new("vendor/apps"), PackageManagerVersion: new("4.5.6"),
 			},
-			want: []string{
-				"Kind: cask", "Version: 2026.11,123", "Metadata: installed Homebrew files",
-				"Homepage: https://example.org/app", "On request: no", "As dependency: yes",
-				"Installed: 2023-11-14T22:13:20Z", "Tap: vendor/apps", "Recorded Homebrew: 4.5.6",
+			want: map[string]string{
+				"Kind": "cask", "Version": "2026.11,123", "Homepage": "https://example.org/app",
+				"Requested": "no", "Dependency": "yes", "Installed": "2023-11-14T22:13:20Z",
+				"Tap": "vendor/apps", "Brew": "4.5.6",
 			},
 		},
 	} {
@@ -97,11 +98,14 @@ func TestSelectedMetadataVisibleValuesAndProvenance(t *testing.T) {
 				return batch, nil
 			}}
 			openInspection(t, model, api)
-			visible := model.View().Content
-			for _, value := range append(test.want, "Installed package description") {
-				if !strings.Contains(visible, value) {
-					t.Errorf("inspector lost visible value %q: %s", value, visible)
-				}
+			lines := model.detailLines()
+			assertPackagePresentationFields(t, lines, test.want)
+			if !strings.Contains(strings.ToLower(packagePresentationValue(t, lines, "From")),
+				test.entry.native.GetProvider()) {
+				t.Fatal("recorded metadata lost native provenance")
+			}
+			if !strings.Contains(model.View().Content, "Installed package description") {
+				t.Fatal("selected description is not visible")
 			}
 		})
 	}
@@ -112,32 +116,32 @@ func TestSelectedMetadataPreservesAbsentEmptyFalseAndZero(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		metadata *v1.PackageMetadata
-		want     []string
+		want     map[string]string
 		absent   []string
 	}{
 		{
-			name: "absent", want: []string{"Metadata: not observed"},
-			absent: []string{"Homepage:", "Size estimate:", "On request:", "As dependency:", "Installed:"},
+			name: "absent", want: map[string]string{"Metadata": valueNotObserved},
+			absent: []string{"Homepage", "Size est.", "Requested", "Dependency", "Installed"},
 		},
 		{
 			name: "empty object", metadata: &v1.PackageMetadata{},
-			want:   []string{"Optional fields: not observed"},
-			absent: []string{"Homepage:", "Size estimate:", "On request:", "As dependency:", "Installed:"},
+			want:   map[string]string{"Fields": valueNotObserved},
+			absent: []string{"Homepage", "Size est.", "Requested", "Dependency", "Installed"},
 		},
 		{
 			name: "recorded empty and zero", metadata: &v1.PackageMetadata{
 				Homepage: new(""), SourceName: new("source-only"), InstalledSizeBytes: new(uint64(0)),
 				InstalledOnRequest: new(false), InstalledAsDependency: new(false), InstalledAtUnixSeconds: new(int64(0)),
 			},
-			want: []string{
-				"Homepage: (empty)", "Source: source-only", "Size estimate: 0 B", "On request: no",
-				"As dependency: no", "Installed: 1970-01-01T00:00:00Z",
+			want: map[string]string{
+				"Homepage": "(empty)", "Source": "source-only", "Size est.": "0 B", "Requested": "no",
+				"Dependency": "no", "Installed": "1970-01-01T00:00:00Z",
 			},
-			absent: []string{"Source version:", "Optional fields: not observed"},
+			absent: []string{"Source ver", "Fields"},
 		},
 		{
 			name: "wide timestamp", metadata: &v1.PackageMetadata{InstalledAtUnixSeconds: new(int64(math.MaxInt64))},
-			want: []string{"Installed: 9223372036854775807 Unix seconds"},
+			want: map[string]string{"Installed": "9223372036854775807 Unix seconds"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -148,17 +152,9 @@ func TestSelectedMetadataPreservesAbsentEmptyFalseAndZero(t *testing.T) {
 				return inspectionBatch(entry, test.metadata), nil
 			}}
 			openInspection(t, model, api)
-			visible := model.View().Content
-			for _, value := range test.want {
-				if !strings.Contains(visible, value) {
-					t.Errorf("recorded optional value %q missing", value)
-				}
-			}
-			for _, value := range test.absent {
-				if strings.Contains(visible, value) {
-					t.Errorf("unobserved optional value %q invented", value)
-				}
-			}
+			lines := model.detailLines()
+			assertPackagePresentationFields(t, lines, test.want)
+			assertPackagePresentationAbsent(t, lines, test.absent...)
 		})
 	}
 }
@@ -172,13 +168,11 @@ func TestNativeKindNeverComesFromOpaqueIdentity(t *testing.T) {
 			entry.native.Provider, entry.native.NativeId, entry.native.NativeKind = "homebrew", "formula/misleading", kind
 			model := inspectionModel(entry)
 			model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-			visible := model.View().Content
-			if strings.Contains(visible, "Kind: formula") || strings.Contains(visible, "Kind: cask") {
-				t.Fatal("inspector inferred native kind from opaque ID")
+			want := kind
+			if want == "" {
+				want = unknownValue
 			}
-			if kind != "" && !strings.Contains(visible, "Kind: "+kind) {
-				t.Fatal("inspector discarded unknown backend native kind")
-			}
+			assertPackagePresentationFields(t, model.detailLines(), map[string]string{"Kind": want})
 		})
 	}
 }
@@ -360,12 +354,9 @@ func TestSelectedMetadataEscapesRemoteControls(t *testing.T) {
 		return batch, nil
 	}}
 	openInspection(t, model, api)
-	for _, lines := range [][]string{model.detailLines(), model.diagnosticsLines()} {
-		text := strings.Join(lines, "\n")
-		if strings.ContainsAny(text, "\x1b\a\u202e") || !strings.Contains(text, "\\x1b") {
-			t.Fatal("native metadata controls were not visibly escaped")
-		}
-	}
+	assertPackagePresentationSafe(t, model.detailLines(),
+		"https://example.org/\x1b]52;c;secret\a", "team\u202e\nremote", "tap\x1b[31m")
+	assertPackagePresentationSafe(t, model.diagnosticsLines(), "unsafe\x1b]52;c;secret\a")
 }
 
 func TestSelectedMetadataWrapsWithinSmallInspector(t *testing.T) {

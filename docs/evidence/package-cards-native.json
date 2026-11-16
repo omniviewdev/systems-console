@@ -1,0 +1,29 @@
+{
+  "stage": "wave6 scan-first package browsing checkpoint",
+  "sdk": {
+    "module":"github.com/omniviewdev/systems-broker",
+    "version":"v0.1.1-0.20261116045718-b921d4c6b182",
+    "commit":"b921d4c6b18202f7822fc4c6aa23cb81b6e8d8df",
+    "sum":"h1:/i958fksgisPr7zbS/1ZZuj9s+I6T2lolWcIRW1Gr/U=",
+    "workspace_or_replace":false
+  },
+  "platform":{"os":"darwin","arch":"arm64","go":"1.27.4"},
+  "checks": {
+    "races":"packages, app, session, config and cmd/systems-console passed against immutable module with GOWORK=off",
+    "golden_lint":"whole Console, golangci-lint2.15.0, uncapped findings: 0 issues",
+    "build":"standalone native Console binary built successfully"
+  },
+  "native_ui": {
+    "viewports":["120x40","80x24"],
+    "recording_pty_matches_application":true,
+    "captures_per_viewport":7,
+    "scenarios":["installed selected metadata","real HTTPS formula refresh and openssl search","compact formula facts","explicit technical evidence and Escape restoration","real HTTPS cask search","unconfigured Updates","unconfigured Jobs"],
+    "mocked":false,
+    "owner_started":false,
+    "native_package_queries_or_writes":false
+  },
+  "visual_review":"Inspected wide formula table/card, compact formula facts and actual installed metadata. Name/version/status lead; About wraps words with hanging indentation; long policy/hashes require d; constant formula/cask Kind column removed from source-scoped catalogues.",
+  "safety_regressions":"Full approval/destination/disclosure gate, exact phrase, hidden resize exposure, duplicate requests, original-owner ambiguous recovery, optional native boolean presence, independent job/quarantine/output uncertainty, passive navigation and technical-to-facts Escape remain covered by consumer regression tests.",
+  "limits":"This accepts public browsing and visual hierarchy, not actual native update execution or owner continuity. Real native setup exposed generated core.fsmonitor=false compatibility; that fix and managed SDK/Console update acceptance remain in progress. No matching code digest overrides an unknown control profile.",
+  "private_raw_evidence":".test/package-management-wave6/compact-cards/results.json, capture-commands.jsonl and images/{120x40,80x24}/"
+}

@@ -14,9 +14,10 @@ const (
 	maximumDisplayUnixSeconds = 253402300799
 )
 
-func appendPackageMetadata(lines []string, native *v1.InstalledPackage) []string {
+func (model *Model) appendPackageMetadata(lines []string, native *v1.InstalledPackage) []string {
 	metadata := native.GetMetadata()
-	lines = append(lines, "", metadataProvenance(native.GetProvider()))
+	lines = append(lines, "", model.theme.Heading.Render("Recorded metadata"),
+		ui.Description(model.theme, "From", metadataProvenance(native.GetProvider())))
 	before := len(lines)
 	for _, field := range [...]struct {
 		value *string
@@ -24,52 +25,60 @@ func appendPackageMetadata(lines []string, native *v1.InstalledPackage) []string
 	}{
 		{label: "Homepage", value: metadata.Homepage},
 		{label: providerSourceLabel(native.GetProvider()), value: metadata.SourceName},
-		{label: "Source version", value: metadata.SourceVersion},
+		{label: "Source ver", value: metadata.SourceVersion},
 		{label: "Maintainer", value: metadata.Maintainer},
 		{label: "Section", value: metadata.Section},
 		{label: "Tap", value: metadata.SourceTap},
 		{label: providerVersionLabel(native.GetProvider()), value: metadata.PackageManagerVersion},
 		{label: "License", value: metadata.License},
-		{label: "Commit", value: metadata.SourceCommit},
 	} {
 		if field.value != nil {
-			lines = append(lines, field.label+": "+optionalText(field.value))
+			lines = append(lines, ui.Description(model.theme, field.label, optionalText(field.value)))
 		}
 	}
 	if metadata.InstalledSizeBytes != nil {
-		lines = append(lines, "Size estimate: "+ui.Bytes(metadata.GetInstalledSizeBytes()))
-		if native.GetProvider() == providerDpkg {
-			lines = append(lines, "dpkg Installed-Size; not disk usage")
-		} else {
-			lines = append(lines, "Recorded estimate; not disk usage")
-		}
+		lines = append(lines, ui.Description(model.theme, "Size est.", ui.Bytes(metadata.GetInstalledSizeBytes())))
 	}
 	if metadata.InstalledOnRequest != nil {
-		lines = append(lines, "On request: "+nativeBoolean(metadata.GetInstalledOnRequest()))
+		lines = append(lines, ui.Description(model.theme, "Requested", nativeBoolean(metadata.GetInstalledOnRequest())))
 	}
 	if metadata.InstalledAsDependency != nil {
-		lines = append(lines, "As dependency: "+nativeBoolean(metadata.GetInstalledAsDependency()))
+		lines = append(
+			lines,
+			ui.Description(model.theme, "Dependency", nativeBoolean(metadata.GetInstalledAsDependency())),
+		)
 	}
 	if metadata.InstalledAtUnixSeconds != nil {
-		lines = append(lines, "Installed: "+installedAtText(metadata.GetInstalledAtUnixSeconds()))
+		lines = append(
+			lines,
+			ui.Description(model.theme, "Installed", installedAtText(metadata.GetInstalledAtUnixSeconds())),
+		)
 	}
 	if metadata.BuildAtUnixSeconds != nil {
-		lines = append(lines, "Build time: "+installedAtText(metadata.GetBuildAtUnixSeconds()))
+		lines = append(lines, ui.Description(model.theme, "Built", installedAtText(metadata.GetBuildAtUnixSeconds())))
 	}
 	for _, field := range [...]struct {
 		value *bool
 		label string
 	}{
-		{label: "Broken files (f)", value: metadata.BrokenFiles},
-		{label: "Broken scripts (s)", value: metadata.BrokenScripts},
-		{label: "Broken xattrs (x)", value: metadata.BrokenXattrs},
+		{label: "Bad files", value: metadata.BrokenFiles},
+		{label: "Bad script", value: metadata.BrokenScripts},
+		{label: "Bad xattrs", value: metadata.BrokenXattrs},
 	} {
 		if field.value != nil {
-			lines = append(lines, field.label+": "+nativeBoolean(*field.value))
+			render := ui.Description
+			if *field.value {
+				render = ui.DescriptionDanger
+			}
+			lines = append(lines, render(model.theme, field.label, nativeBoolean(*field.value)))
 		}
 	}
 	if len(lines) == before {
-		lines = append(lines, "Optional fields: not observed")
+		value := valueNotObserved
+		if metadata.SourceCommit != nil {
+			value = "Identity only · d"
+		}
+		lines = append(lines, ui.DescriptionWarning(model.theme, "Fields", value))
 	}
 	return lines
 }
@@ -77,13 +86,13 @@ func appendPackageMetadata(lines []string, native *v1.InstalledPackage) []string
 func metadataProvenance(provider string) string {
 	switch provider {
 	case providerDpkg:
-		return "Metadata: dpkg status fields"
+		return "dpkg status fields"
 	case providerHomebrew:
-		return "Metadata: installed Homebrew files"
+		return "installed Homebrew files"
 	case providerAPK:
-		return "Metadata: APK installed database"
+		return "APK installed database"
 	default:
-		return "Metadata: native provider fields"
+		return "native provider fields"
 	}
 }
 
@@ -96,9 +105,9 @@ func providerSourceLabel(provider string) string {
 
 func providerVersionLabel(provider string) string {
 	if provider == providerHomebrew {
-		return "Recorded Homebrew"
+		return "Brew"
 	}
-	return "Manager version"
+	return "Manager"
 }
 
 func nativeBoolean(value bool) string {

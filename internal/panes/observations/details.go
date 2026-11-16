@@ -11,58 +11,237 @@ import (
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
-const maxSelectedDetailLines = 256
+const (
+	maxSelectedDetailLines = 256
+	detailValueColumn      = 12
+	diagnosticsTitle       = "Diagnostics"
+)
+
+type detailTone uint8
+
+const (
+	detailNormal detailTone = iota
+	detailWarning
+	detailDanger
+	detailSuccess
+	detailHeading
+)
+
+type detailLine struct {
+	label, value string
+	tone         detailTone
+	compact      bool
+}
 
 type detailText struct {
-	lines   []string
-	width   int
-	clipped bool
+	lines           []detailLine
+	width           int
+	clipped         bool
+	showDiagnostics bool
 }
 
 func (text *detailText) add(label, value string) {
+	tone := detailNormal
+	if value == "" {
+		tone = detailWarning
+	}
+	text.addTone(label, value, tone)
+}
+
+func (text *detailText) measurement(label, value string) {
+	tone := detailNormal
+	switch value {
+	case unknownText, zeroUnknownText, unreportedText, samplingText, absentText,
+		"invalid native value", "unknown (absent)", "incomplete (explicit)":
+		tone = detailWarning
+	}
+	text.addTone(label, value, tone)
+}
+
+func (text *detailText) addTone(label, value string, tone detailTone) {
 	if len(text.lines) >= maxSelectedDetailLines {
 		text.clipped = true
 		return
 	}
-	wrapped := ansi.Hardwrap(ui.Safe(label)+": "+known(value), max(1, text.width), false)
-	for line := range strings.SplitSeq(wrapped, "\n") {
-		if len(text.lines) >= maxSelectedDetailLines {
-			text.clipped = true
+	label, value = ui.Safe(label), known(value)
+	compact := text.width <= detailValueColumn
+	wrapWidth := max(1, text.width-detailValueColumn)
+	if compact {
+		value = label + ": " + value
+		label = ""
+		wrapWidth = max(1, text.width)
+	}
+	for line := range strings.SplitSeq(ansi.Hardwrap(value, wrapWidth, false), "\n") {
+		if !text.appendLine(detailLine{label: label, value: line, tone: tone, compact: compact}) {
 			return
 		}
-		text.lines = append(text.lines, line)
+		label = ""
 	}
+}
+
+func (text *detailText) diagnostics() bool {
+	if !text.showDiagnostics {
+		return false
+	}
+	return text.appendLine(detailLine{value: diagnosticsTitle, tone: detailHeading, compact: true})
+}
+
+func (text *detailText) appendLine(line detailLine) bool {
+	if len(text.lines) >= maxSelectedDetailLines {
+		text.clipped = true
+		return false
+	}
+	text.lines = append(text.lines, line)
+	return true
+}
+
+func (line *detailLine) render(theme *ui.Theme, width int) string {
+	if line.compact {
+		style := theme.Text
+		switch line.tone {
+		case detailWarning:
+			style = theme.Warning
+		case detailDanger:
+			style = theme.Danger
+		case detailSuccess:
+			style = theme.Success
+		case detailHeading:
+			style = theme.Heading
+		case detailNormal:
+		}
+		return ui.Clip(style.Render(line.value), width)
+	}
+	var rendered string
+	switch line.tone {
+	case detailWarning:
+		rendered = ui.DescriptionWarning(theme, line.label, line.value)
+	case detailDanger:
+		rendered = ui.DescriptionDanger(theme, line.label, line.value)
+	case detailSuccess:
+		rendered = ui.DescriptionSuccess(theme, line.label, line.value)
+	case detailNormal, detailHeading:
+		rendered = ui.Description(theme, line.label, line.value)
+	}
+	return ui.Clip(rendered, width)
 }
 
 func (model *Model) detailView(width, height int) string {
 	row := model.selected()
-	text := detailText{width: max(1, width-panelBorderSize), lines: make([]string, 0, maxSelectedDetailLines)}
+	text := detailText{
+		width: max(1, width-panelBorderSize), lines: make([]detailLine, 0, maxSelectedDetailLines),
+		showDiagnostics: model.detailDiagnostics,
+	}
 	if row == nil {
-		text.add("Observation", model.emptyReason())
+		text.addTone("State", model.emptyReason(), model.observationTone())
 	} else {
-		text.add("Native ID", row.key.resource)
+		state := model.badges()
+		if state == "" {
+			state = "Observed"
+		}
+		text.addTone("State", state, model.observationTone())
 		model.rowDetails(&text, row)
 	}
-	text.add("Status", model.status)
-	text.add("Known loss / resyncs", number(model.lost)+" / "+number(model.resyncs))
-	contextDetails(&text, model.metadata)
+	model.detailProvenance(&text, row)
 	if text.clipped {
-		text.lines[len(text.lines)-1] = "Detail limit: 256 lines"
+		text.lines[len(text.lines)-1] = detailLine{
+			value: "Detail limit: 256 lines", tone: detailWarning, compact: true,
+		}
 	}
 	visible := max(0, height-panelBorderSize)
-	offset := min(model.detailOffset, max(0, len(text.lines)-visible))
+	offset := min(max(0, model.detailOffset), max(0, len(text.lines)-visible))
 	end := min(len(text.lines), offset+visible)
-	title := "Details " + strconv.Itoa(min(offset+1, end)) + "–" +
+	title := "Details"
+	if model.detailDiagnostics {
+		title = diagnosticsTitle
+	}
+	title += " " + strconv.Itoa(min(offset+1, end)) + "–" +
 		strconv.Itoa(end) + "/" + strconv.Itoa(len(text.lines))
-	return ui.Frame(model.theme, title, strings.Join(text.lines[offset:end], "\n"), width, height)
+	if row != nil {
+		title += " · " + detailTitle(row)
+	}
+	var content strings.Builder
+	content.Grow(text.width * (end - offset))
+	for index := offset; index < end; index++ {
+		if index > offset {
+			content.WriteByte('\n')
+		}
+		content.WriteString(text.lines[index].render(model.theme, text.width))
+	}
+	return ui.Frame(model.theme, title, content.String(), width, height)
+}
+
+func (model *Model) detailProvenance(text *detailText, row *observationRow) {
+	if !model.detailDiagnostics {
+		return
+	}
+	if row == nil {
+		text.diagnostics()
+	} else {
+		text.add("Native ID", row.key.resource)
+	}
+	text.add("Transport", model.status)
+	lossTone := detailNormal
+	if model.lost > 0 || model.gap {
+		lossTone = detailWarning
+	}
+	text.addTone("Known loss", number(model.lost), lossTone)
+	text.add("Resyncs", number(model.resyncs))
+	batch := model.metadata
+	if row != nil && row.mode == historyRows {
+		batch = row.batch
+	}
+	contextDetails(text, batch)
+}
+
+func detailTitle(row *observationRow) string {
+	switch row.mode {
+	case hostRows:
+		return "Host · " + row.metric
+	case cpuRows:
+		if row.cpu.GetIndex() == aggregateCPU {
+			return "All CPUs"
+		}
+		return "CPU " + number(uint64(row.cpu.GetIndex()))
+	case mountRows:
+		return "Mount"
+	case diskRows:
+		return "Disk"
+	case interfaceRows:
+		return interfaceLabel
+	case routeRows:
+		return "Route"
+	case neighborRows:
+		return "Neighbor"
+	case socketRows:
+		return "Socket"
+	case identityRows:
+		if row.record.GetIdentity().GetCurrent() {
+			return "Broker credentials"
+		}
+		if row.record.GetIdentity().GetGroup() {
+			return "Group"
+		}
+		return "User"
+	case capabilityRows:
+		return "Probe"
+	case traceAccessRows:
+		return "Trace availability"
+	case schemaRows:
+		return "Typed field"
+	case metadataRows:
+		return "Runtime · " + row.metric
+	case diagnosticRows:
+		return "Health · " + row.metric
+	case historyRows:
+		return "Diagnostic history"
+	}
+	return "Observation"
 }
 
 func (model *Model) rowDetails(text *detailText, row *observationRow) {
 	switch row.mode {
 	case hostRows:
-		value := hostMetric(row.metric, row.record.GetHost(), model.cpuRates)
-		text.add(row.metric, value.text)
-		text.add("Interpretation", value.interpretation)
+		metricDetails(text, row.metric, hostMetric(row.metric, row.record.GetHost(), model.cpuRates))
 	case cpuRows:
 		cpuDetails(text, row.cpu, row.record.GetHost().GetOs(), model.cpuRates)
 	case mountRows:
@@ -82,133 +261,162 @@ func (model *Model) rowDetails(text *detailText, row *observationRow) {
 	case capabilityRows, traceAccessRows:
 		capabilityDetails(text, row.record.GetCapability())
 	case schemaRows:
+		capabilityStatus(text, row.record.GetCapability())
 		text.add("Field", row.path)
-		text.add("Typed message", string(row.field.ContainingMessage().FullName()))
-		text.add("Native wire type", fieldType(row.field))
-		text.add("Cardinality", row.field.Cardinality().String())
-		text.add("Has explicit presence", strconv.FormatBool(row.field.HasPresence()))
+		text.add("Wire type", fieldType(row.field))
+		text.add("Cardinal", row.field.Cardinality().String())
+		text.add("Presence", strconv.FormatBool(row.field.HasPresence()))
+		if !text.diagnostics() {
+			return
+		}
+		text.add("Message", string(row.field.ContainingMessage().FullName()))
 		text.add(
 			"Meaning",
 			"Wire schema is not a promise of native field availability. Read capability reasons and collection limitations.",
 		)
 		text.add(
-			"Nested schema",
+			"Expansion",
 			"Expanded to two nested levels; deeper message type names remain visible, not claimed unsupported.",
 		)
-		capabilityDetails(text, row.record.GetCapability())
+		capabilityDiagnostics(text, row.record.GetCapability())
 	case metadataRows:
-		value := metadataMetric(row.metric, model.metadata)
-		text.add(row.metric, value.text)
-		text.add("Interpretation", value.interpretation)
+		metricDetails(text, row.metric, metadataMetric(row.metric, model.metadata))
 	case diagnosticRows:
-		value := diagnosticMetric(row.metric, row.record.GetDiagnostics())
-		text.add(row.metric, value.text)
-		text.add("Interpretation", value.interpretation)
+		metricDetails(text, row.metric, diagnosticMetric(row.metric, row.record.GetDiagnostics()))
 	case historyRows:
 		historyDetails(text, row.batch)
 	}
 }
 
-func cpuDetails(text *detailText, cpu *v1.CPU, platform string, rates map[uint32]float64) {
-	text.add("Native logical index", number(uint64(cpu.GetIndex())))
-	if cpu.GetIndex() == aggregateCPU {
-		text.add("Index meaning", "Aggregate of visible CPUs; not logical CPU 4294967295")
+func metricDetails(text *detailText, metric string, value metricValue) {
+	text.add("Metric", metric)
+	text.measurement("Value", value.text)
+	if !text.diagnostics() {
+		return
 	}
-	text.add("Busy fraction since prior sample", cpuRate(rates, cpu.GetIndex()))
-	text.add(
-		"User / system / idle cumulative",
-		seconds(cpu.GetUserNs())+" / "+seconds(cpu.GetSystemNs())+" / "+seconds(cpu.GetIdleNs()),
-	)
-	if platform == "linux" {
-		text.add("Nice / I/O wait cumulative", seconds(cpu.GetNiceNs())+" / "+seconds(cpu.GetIowaitNs()))
-		text.add(
-			"IRQ / soft IRQ / steal cumulative",
-			seconds(cpu.GetIrqNs())+" / "+seconds(cpu.GetSoftirqNs())+" / "+seconds(cpu.GetStealNs()),
-		)
-	} else {
-		text.add(
-			"Other CPU counters",
-			"Not uniformly available on "+platform+"; absent scalar presence cannot prove zero. Read native limitations.",
-		)
+	text.add("Meaning", value.interpretation)
+}
+
+func cpuDetails(text *detailText, cpu *v1.CPU, platform string, rates map[uint32]float64) {
+	logical := number(uint64(cpu.GetIndex()))
+	if cpu.GetIndex() == aggregateCPU {
+		logical = "All visible CPUs"
+	}
+	text.add("CPU", logical)
+	text.measurement("Busy", cpuRate(rates, cpu.GetIndex()))
+	if !text.diagnostics() {
+		return
+	}
+	text.add("Index", number(uint64(cpu.GetIndex())))
+	if cpu.GetIndex() == aggregateCPU {
+		text.add("Meaning", "Aggregate of visible CPUs; not logical CPU 4294967295")
 	}
 	text.add(
 		"Coverage",
 		"Logical indices only; not physical package/core topology. Reset or wrapped counters invalidate the rate.",
 	)
+	text.add("Counters", "Cumulative native time, not rates. Scalar zero may be unavailable.")
+	text.measurement("User", reportedSeconds(cpu.GetUserNs()))
+	text.measurement("System", reportedSeconds(cpu.GetSystemNs()))
+	text.measurement("Idle", reportedSeconds(cpu.GetIdleNs()))
+	if platform == "linux" {
+		text.measurement("Nice", reportedSeconds(cpu.GetNiceNs()))
+		text.measurement("I/O wait", reportedSeconds(cpu.GetIowaitNs()))
+		text.measurement("IRQ", reportedSeconds(cpu.GetIrqNs()))
+		text.measurement("Soft IRQ", reportedSeconds(cpu.GetSoftirqNs()))
+		text.measurement("Steal", reportedSeconds(cpu.GetStealNs()))
+	} else {
+		text.addTone(
+			"Other time",
+			"Not uniformly available on "+known(
+				platform,
+			)+"; absent scalar presence cannot prove zero. Read native limitations.",
+			detailWarning,
+		)
+	}
 }
 
 func mountDetails(text *detailText, filesystem *v1.Filesystem) {
 	text.add("Mount", filesystem.GetMount())
-	text.add("Backing device", filesystem.GetDevice())
-	text.add("Filesystem type", filesystem.GetType())
-	text.add(
-		"Total / free / available",
-		reportedBytes(
-			filesystem.GetTotalBytes(),
-		)+" / "+reportedBytes(
-			filesystem.GetFreeBytes(),
-		)+" / "+reportedBytes(
-			filesystem.GetAvailableBytes(),
-		),
-	)
-	text.add(
-		"Total / free inodes",
-		reportedNumber(filesystem.GetTotalInodes())+" / "+reportedNumber(filesystem.GetFreeInodes()),
-	)
+	text.add("Device", filesystem.GetDevice())
+	text.add("Type", filesystem.GetType())
+	text.measurement("Total", reportedBytes(filesystem.GetTotalBytes()))
+	text.measurement("Free", reportedBytes(filesystem.GetFreeBytes()))
+	text.measurement("Available", reportedBytes(filesystem.GetAvailableBytes()))
 	text.add("Read-only", strconv.FormatBool(filesystem.GetReadOnly()))
+	if !text.diagnostics() {
+		return
+	}
+	text.measurement("Inodes", reportedNumber(filesystem.GetTotalInodes()))
+	text.measurement("Inode free", reportedNumber(filesystem.GetFreeInodes()))
 	text.add(
-		"Capacity meaning",
+		"Meaning",
 		"Free includes reserved space; available is unprivileged capacity. Zero/unavailable is not distinguished by scalar fields.",
 	)
 }
 
 func diskDetails(text *detailText, disk *v1.Disk) {
 	text.add("Device", disk.GetName())
-	text.add("Read / written cumulative", reportedBytes(disk.GetReadBytes())+" / "+reportedBytes(disk.GetWriteBytes()))
+	text.measurement("Read sum", reportedBytes(disk.GetReadBytes()))
+	text.measurement("Write sum", reportedBytes(disk.GetWriteBytes()))
+	text.measurement("Read ops", reportedNumber(disk.GetReads()))
+	text.measurement("Write ops", reportedNumber(disk.GetWrites()))
+	if !text.diagnostics() {
+		return
+	}
 	text.add(
-		"Read / write operations cumulative",
-		reportedNumber(disk.GetReads())+" / "+reportedNumber(disk.GetWrites()),
-	)
-	text.add("Native I/O time cumulative", reportedNumber(disk.GetIoTimeMs())+" ms")
-	text.add(
-		"Interpretation",
+		"Meaning",
 		"Cumulative native device counters, not rates or per-mount traffic. I/O-time semantics vary by platform.",
 	)
+	text.measurement("I/O ms", reportedNumber(disk.GetIoTimeMs()))
 }
 
 func interfaceDetails(text *detailText, network *v1.Interface) {
-	text.add("Interface", network.GetName())
-	text.add("Native index / namespace", number(uint64(network.GetIndex()))+" / "+known(network.GetNamespace()))
-	text.add("Link address", network.GetHardwareAddress())
-	text.add("MTU", reportedNumber(uint64(network.GetMtu()))+" B")
-	text.add("Administrative up", strconv.FormatBool(network.GetUp()))
-	for _, address := range network.GetAddresses() {
-		text.add("Native address", address)
+	text.add(interfaceLabel, network.GetName())
+	if network.GetUp() {
+		text.addTone("Admin", "up (not connectivity)", detailSuccess)
+	} else {
+		text.addTone("Admin", "down / not reported", detailWarning)
 	}
-	text.add("RX / TX bytes cumulative", reportedBytes(network.GetRxBytes())+" / "+reportedBytes(network.GetTxBytes()))
+	text.measurement("RX total", reportedBytes(network.GetRxBytes()))
+	text.measurement("TX total", reportedBytes(network.GetTxBytes()))
+	if len(network.GetAddresses()) == 0 {
+		text.addTone("Addresses", "None reported", detailWarning)
+	}
+	for _, address := range network.GetAddresses() {
+		text.add("Address", address)
+		if text.clipped {
+			break
+		}
+	}
+	if !text.diagnostics() {
+		return
+	}
 	text.add(
-		"RX / TX packets cumulative",
-		reportedNumber(network.GetRxPackets())+" / "+reportedNumber(network.GetTxPackets()),
+		"Meaning",
+		"Administrative up is not proof of connectivity. Counters are cumulative, never rates; native coverage may be partial.",
 	)
-	text.add(
-		"RX / TX errors cumulative",
-		reportedNumber(network.GetRxErrors())+" / "+reportedNumber(network.GetTxErrors()),
-	)
-	text.add(
-		"Interpretation",
-		"Administrative up is not proof of connectivity. Counters are cumulative and native coverage may be partial.",
-	)
+	text.add("Index", number(uint64(network.GetIndex())))
+	text.add(namespaceLabel, network.GetNamespace())
+	text.add("Link addr", network.GetHardwareAddress())
+	text.measurement("MTU bytes", reportedNumber(uint64(network.GetMtu())))
+	text.measurement("RX packets", reportedNumber(network.GetRxPackets()))
+	text.measurement("TX packets", reportedNumber(network.GetTxPackets()))
+	text.measurement("RX errors", reportedNumber(network.GetRxErrors()))
+	text.measurement("TX errors", reportedNumber(network.GetTxErrors()))
 }
 
 func routeDetails(text *detailText, route *v1.Route) {
-	text.add("Destination", route.GetDestination())
+	text.add("To", route.GetDestination())
 	text.add("Gateway", route.GetGateway())
-	text.add("Family / namespace", known(route.GetFamily())+" / "+known(route.GetNamespace()))
-	text.add("Interface index", reportedNumber(uint64(route.GetInterfaceIndex())))
-	text.add(
-		"Native table / priority",
-		reportedNumber(uint64(route.GetTable()))+" / "+reportedNumber(uint64(route.GetPriority())),
-	)
+	text.add("Family", route.GetFamily())
+	text.measurement(interfaceLabel, reportedNumber(uint64(route.GetInterfaceIndex())))
+	if !text.diagnostics() {
+		return
+	}
+	text.add(namespaceLabel, route.GetNamespace())
+	text.measurement("Table", reportedNumber(uint64(route.GetTable())))
+	text.measurement("Priority", reportedNumber(uint64(route.GetPriority())))
 	text.add(
 		"Coverage",
 		"Collector-visible namespace only. A missing gateway is not proof of no next hop; table/priority zero may be unreported.",
@@ -217,10 +425,13 @@ func routeDetails(text *detailText, route *v1.Route) {
 
 func neighborDetails(text *detailText, neighbor *v1.Neighbor) {
 	text.add("Address", neighbor.GetAddress())
-	text.add("Link address", neighbor.GetHardwareAddress())
-	text.add("Interface index", reportedNumber(uint64(neighbor.GetInterfaceIndex())))
+	text.add("Link addr", neighbor.GetHardwareAddress())
+	text.add("State", neighbor.GetState())
+	text.measurement(interfaceLabel, reportedNumber(uint64(neighbor.GetInterfaceIndex())))
+	if !text.diagnostics() {
+		return
+	}
 	text.add(namespaceLabel, neighbor.GetNamespace())
-	text.add("Native state", neighbor.GetState())
 	text.add(
 		"Coverage",
 		"Neighbor-cache observation, not active discovery, reachability testing, or all hosts on the network.",
@@ -228,158 +439,233 @@ func neighborDetails(text *detailText, neighbor *v1.Neighbor) {
 }
 
 func socketDetails(text *detailText, socket *v1.Socket) {
-	text.add("Protocol / family", known(socket.GetProtocol())+" / "+known(socket.GetFamily()))
+	text.add("Protocol", socket.GetProtocol())
+	text.add("Family", socket.GetFamily())
 	text.add("Local", endpoint(socket.GetLocalAddress(), socket.GetLocalPort()))
 	text.add("Peer", endpoint(socket.GetRemoteAddress(), socket.GetRemotePort()))
-	text.add("State / namespace", known(socket.GetState())+" / "+known(socket.GetNamespace()))
-	text.add("Inode / lifetime cookie", reportedNumber(socket.GetInode())+" / "+reportedNumber(socket.GetCookie()))
-	text.add("Ownership", ownership(socket))
+	text.add("State", socket.GetState())
+	ownerTone := detailNormal
+	if !socket.GetOwnershipComplete() {
+		ownerTone = detailWarning
+	}
+	text.addTone("Owners", ownership(socket), ownerTone)
+	if !text.diagnostics() {
+		return
+	}
 	text.add(
-		"Ownership scope",
+		"Scan scope",
 		"Complete means only the stated visible scan. No observed owners plus incomplete scan means unknown, never unowned.",
 	)
-	for _, owner := range socket.GetOwners() {
-		text.add(
-			"Observed owner",
-			"PID "+number(uint64(owner.GetPid()))+" · native start token "+number(owner.GetStartToken()),
-		)
-		text.add(
-			"Owner host / boot / namespace",
-			known(owner.GetHostId())+" / "+known(owner.GetBootId())+" / "+known(owner.GetNamespace()),
-		)
-	}
 	text.add(
 		"Lifetime",
 		"Endpoint tuples and PIDs alone do not prove socket or process lifetime continuity. No process control is inferred.",
 	)
+	text.add(namespaceLabel, socket.GetNamespace())
+	text.measurement("Inode", reportedNumber(socket.GetInode()))
+	text.measurement("Cookie", reportedNumber(socket.GetCookie()))
+	for _, owner := range socket.GetOwners() {
+		text.add("Owner PID", number(uint64(owner.GetPid())))
+		text.add("Start ID", number(owner.GetStartToken()))
+		text.add("Host ID", owner.GetHostId())
+		text.add("Boot ID", owner.GetBootId())
+		text.add(namespaceLabel, owner.GetNamespace())
+		if text.clipped {
+			break
+		}
+	}
 }
 
 func identityDetails(text *detailText, identity *v1.Identity) {
-	text.add("Account name", identity.GetName())
-	text.add("Display name", identity.GetDisplayName())
-	text.add("Native user ID", identity.GetUserId())
-	text.add("Native group ID", identity.GetGroupId())
-	text.add("Effective native user ID", identity.GetEffectiveUserId())
-	text.add("Home", identity.GetHome())
-	text.add("Native source", identity.GetSource())
-	text.add(
-		"Current credentials / group record",
-		strconv.FormatBool(identity.GetCurrent())+" / "+strconv.FormatBool(identity.GetGroup()),
-	)
-	membership := "Observed supplementary/group IDs"
+	kind := "Local user"
 	if identity.GetGroup() {
-		membership = "Observed direct member ID"
+		kind = "Local group"
 	}
-	for _, member := range identity.GetMemberIds() {
-		text.add(membership, member)
+	if identity.GetCurrent() {
+		kind = "Broker credentials"
 	}
+	text.add("Account", identity.GetName())
+	text.add("Kind", kind)
+	text.add("Display", identity.GetDisplayName())
+	text.add("User ID", identity.GetUserId())
+	text.add("Group ID", identity.GetGroupId())
+	if identity.GetCurrent() || identity.GetEffectiveUserId() != "" {
+		text.add("Effective", identity.GetEffectiveUserId())
+	}
+	text.add("Home", identity.GetHome())
+	text.add("Membership", strconv.Itoa(len(identity.GetMemberIds()))+" observed")
+	if !text.diagnostics() {
+		return
+	}
+	text.add("Source", identity.GetSource())
 	text.add(
 		"Coverage",
 		"Only native local accounts and direct local membership are enumerated. NSS, LDAP, and Active Directory are not queried.",
 	)
 	if identity.GetCurrent() {
 		text.add(
-			"Credential context",
+			"Context",
 			"Real/effective broker credentials, not the SSH client's identity. Numeric IDs are authoritative; names may use cached local enrichment.",
 		)
+	}
+	membership := "Group ID"
+	if identity.GetGroup() {
+		membership = "Member ID"
+	}
+	for _, member := range identity.GetMemberIds() {
+		text.add(membership, member)
+		if text.clipped {
+			break
+		}
 	}
 }
 
 func capabilityDetails(text *detailText, capability *v1.Capability) {
-	descriptor := capability.GetDescriptor_()
-	text.add("Probe / contract version", known(descriptor.GetId())+" / "+known(descriptor.GetVersion()))
-	text.add("Current availability", capability.GetStatus().String())
+	capabilityStatus(text, capability)
+	text.add("Probe", capability.GetDescriptor_().GetId())
 	text.add("Reason", capability.GetReason())
-	text.add("Description", descriptor.GetDescription())
-	text.add("Native source", capability.GetSource())
-	text.add("Domain / delivery mode", known(descriptor.GetDomain())+" / "+known(descriptor.GetMode()))
-	text.add("Compiled platforms", strings.Join(descriptor.GetPlatforms(), ", "))
+	text.add("Summary", capability.GetDescriptor_().GetDescription())
+	if !text.diagnostics() {
+		return
+	}
+	capabilityDiagnostics(text, capability)
+}
+
+func capabilityStatus(text *detailText, capability *v1.Capability) {
+	if capability == nil {
+		text.addTone("Status", unreportedText, detailWarning)
+		return
+	}
+	tone := detailWarning
+	switch capability.GetStatus() {
+	case v1.CapabilityStatus_AVAILABLE:
+		tone = detailSuccess
+	case v1.CapabilityStatus_CAP_PERMISSION_DENIED, v1.CapabilityStatus_CAP_POLICY_DENIED,
+		v1.CapabilityStatus_FAILED:
+		tone = detailDanger
+	case v1.CapabilityStatus_UNSUPPORTED_OS, v1.CapabilityStatus_UNSUPPORTED_KERNEL,
+		v1.CapabilityStatus_DISABLED, v1.CapabilityStatus_RESOURCE_LIMIT, v1.CapabilityStatus_DEGRADED:
+	}
+	text.addTone("Status", capability.GetStatus().String(), tone)
+}
+
+func capabilityDiagnostics(text *detailText, capability *v1.Capability) {
+	descriptor := capability.GetDescriptor_()
+	text.add("Probe", descriptor.GetId())
+	text.add("Version", descriptor.GetVersion())
+	text.add("Source", capability.GetSource())
+	text.add("Domain", descriptor.GetDomain())
+	text.add("Delivery", descriptor.GetMode())
+	text.add(
+		"Coverage",
+		"Probe availability does not prove every native field or resource is visible. Fields tab shows actual typed schema, not per-field discovery.",
+	)
+	text.add("Platforms", strings.Join(descriptor.GetPlatforms(), ", "))
 	operations := make([]string, 0, len(descriptor.GetOperations()))
 	for _, operation := range descriptor.GetOperations() {
 		operations = append(operations, operation.String())
 	}
-	text.add("Typed operations", strings.Join(operations, ", "))
-	text.add("Default enabled", strconv.FormatBool(descriptor.GetDefaultEnabled()))
+	text.add("Operations", strings.Join(operations, ", "))
+	text.add("Default on", strconv.FormatBool(descriptor.GetDefaultEnabled()))
 	text.add("Facilities", strings.Join(descriptor.GetFacilities(), "; "))
 	text.add("Privileges", strings.Join(descriptor.GetPrivileges(), "; "))
-	text.add("Cost / stated limits", descriptor.GetCost())
-	text.add("Sensitivity", descriptor.GetSensitivity())
-	text.add("Dependencies", strings.Join(descriptor.GetDependencies(), "; "))
-	text.add("Native fallback", descriptor.GetFallback())
+	text.add("Cost", descriptor.GetCost())
+	text.add("Sensitive", descriptor.GetSensitivity())
+	text.add("Depends on", strings.Join(descriptor.GetDependencies(), "; "))
+	text.add("Fallback", descriptor.GetFallback())
+	text.add("Authority", "Remediation is not authorization; this inventory does not enable native facilities.")
+	text.add("Remedy", capability.GetRemediation())
 	for _, requirement := range capability.GetRequirements() {
-		text.add("Requirement", requirement)
+		text.add("Requires", requirement)
+		if text.clipped {
+			break
+		}
 	}
-	text.add("Remediation (not authorization)", capability.GetRemediation())
-	text.add(
-		"Availability scope",
-		"Probe availability does not prove every native field or resource is visible. Fields tab shows actual typed schema, not per-field discovery.",
-	)
 }
 
 func historyDetails(text *detailText, batch *v1.Batch) {
-	text.add("Native history batch", batch.GetKind().String())
+	text.add("Batch", batch.GetKind().String())
+	text.add("Sequence", number(batch.GetSequence()))
+	text.add("Sync", batch.GetSyncState().String())
+	lossTone := detailNormal
+	if batch.GetLost() > 0 {
+		lossTone = detailWarning
+	}
+	text.addTone("Batch loss", number(batch.GetLost()), lossTone)
+	if !text.diagnostics() {
+		return
+	}
 	text.add(
-		"Sequence / continuity / known loss",
-		number(batch.GetSequence())+" / "+batch.GetSyncState().String()+" / "+number(batch.GetLost()),
+		"Scope",
+		"Broker-retained diagnostic observations only, not a system audit log. A gap is not silently skipped or reconstructed.",
 	)
+	text.add("Records", strconv.Itoa(len(batch.GetRecords())))
 	encodedSize := unknownText
 	if size := proto.Size(batch); size >= 0 {
 		encodedSize = ui.Bytes(uint64(size))
 	}
-	text.add(
-		"Native record count / encoded size",
-		strconv.Itoa(len(batch.GetRecords()))+" / "+encodedSize,
-	)
+	text.measurement("Encoded", encodedSize)
 	for _, record := range batch.GetRecords() {
-		text.add("History record ID", record.GetId())
+		text.add("Record ID", record.GetId())
 		if record.GetDiagnostics() == nil {
 			continue
 		}
 		for _, metric := range diagnosticMetrics() {
 			value := diagnosticMetric(metric, record.GetDiagnostics())
-			text.add(metric, value.text)
+			text.add("Metric", metric)
+			text.measurement("Value", value.text)
+			if text.clipped {
+				break
+			}
+		}
+		if text.clipped {
+			break
 		}
 	}
-	text.add(
-		"History scope",
-		"Broker-retained diagnostic observations only, not a system audit log. A gap is not silently skipped or reconstructed.",
-	)
-	contextDetails(text, batch)
 }
 
 func contextDetails(text *detailText, batch *v1.Batch) {
 	if batch == nil {
-		text.add("Collection context", "Not observed")
+		text.addTone("Collection", "Not observed", detailWarning)
 		return
 	}
-	text.add("Instance / source generation", known(batch.GetInstanceId())+" / "+known(batch.GetSourceGeneration()))
-	text.add(
-		"Sequence / sync / batch loss",
-		number(batch.GetSequence())+" / "+batch.GetSyncState().String()+" / "+number(batch.GetLost()),
-	)
+	text.add("Instance", batch.GetInstanceId())
+	text.add("Generation", batch.GetSourceGeneration())
+	text.add("Sequence", number(batch.GetSequence()))
+	syncTone := detailWarning
+	switch batch.GetSyncState() {
+	case v1.SyncState_SYNCHRONIZED:
+		syncTone = detailNormal
+	case v1.SyncState_PARTIAL, v1.SyncState_GAP_DETECTED, v1.SyncState_SYNC_RESYNC_REQUIRED:
+	}
+	text.addTone("Sync", batch.GetSyncState().String(), syncTone)
+	lossTone := detailNormal
+	if batch.GetLost() > 0 {
+		lossTone = detailWarning
+	}
+	text.addTone("Batch loss", number(batch.GetLost()), lossTone)
 	metadata := batch.GetMetadata()
-	text.add("Native source / delivery", known(metadata.GetSource())+" / "+known(batch.GetSourceType()))
-	text.add(
-		"Host / boot / namespace",
-		known(metadata.GetHostId())+" / "+known(metadata.GetBootId())+" / "+known(metadata.GetNamespace()),
-	)
-	text.add(
-		"Observed / collection start / end",
-		wallTime(
-			metadata.GetObservedUnixNano(),
-		)+" / "+wallTime(
-			batch.GetCollectionStartUnixNano(),
-		)+" / "+wallTime(
-			batch.GetCollectionEndUnixNano(),
-		),
-	)
-	text.add("Native enumeration", enumeration(metadata))
-	text.add("Partial native visibility", strconv.FormatBool(metadata.GetPartial()))
+	text.add("Source", metadata.GetSource())
+	text.add("Delivery", batch.GetSourceType())
+	text.add("Host ID", metadata.GetHostId())
+	text.add("Boot ID", metadata.GetBootId())
+	text.add(namespaceLabel, metadata.GetNamespace())
+	text.add("Observed", wallTime(metadata.GetObservedUnixNano()))
+	text.add("Started", wallTime(batch.GetCollectionStartUnixNano()))
+	text.add("Ended", wallTime(batch.GetCollectionEndUnixNano()))
+	text.measurement("Enumerated", enumeration(metadata))
+	if metadata.GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL {
+		text.addTone("Visibility", "Partial", detailWarning)
+	} else {
+		text.add("Visibility", "No partial flag; not proof of complete visibility")
+	}
 	for _, limitation := range metadata.GetLimitations() {
-		text.add("Native limitation", limitation)
+		text.addTone("Limitation", limitation, detailWarning)
+		if text.clipped {
+			break
+		}
 	}
 	text.add(
-		"Scalar presence",
+		"Presence",
 		"Non-optional scalar zero cannot distinguish unavailable from zero. Optional load/RSS/CPU fields use explicit presence; zero is displayed only when present.",
 	)
 }

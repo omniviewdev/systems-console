@@ -60,6 +60,7 @@ func (s *Session) openRemote(
 		Address: serverAddress(s.server), SSHConfig: sshConfig,
 		Manifest: artifacts.manifest, ArtifactDir: artifacts.directory,
 		FilesystemRoots: s.server.FilesystemRoots, ServiceGrants: grants,
+		PackageManagement:   s.server.PackageManagement,
 		AllowProcessControl: s.server.ProcessControl,
 		BootstrapTimeout:    bootstrapTimeout, CleanupTimeout: cleanupTimeout,
 		DialContext: s.route.dialContext,

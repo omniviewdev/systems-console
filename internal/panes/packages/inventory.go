@@ -394,7 +394,7 @@ func boundedSafe(text string, limit int) string {
 
 func optionalText(value *string) string {
 	if value == nil {
-		return "not observed"
+		return valueNotObserved
 	}
 	if *value == "" {
 		return "(empty)"
@@ -402,15 +402,14 @@ func optionalText(value *string) string {
 	return boundedSafe(*value, maxPackageFieldBytes)
 }
 
-func (result *inventory) providerLine() string {
-	provider := result.source
-	if provider == "" {
-		provider = unknownValue
+func (result *inventory) providerLabel() string {
+	if result.source == "" {
+		return unknownValue
 	}
-	return "Provider: " + provider
+	return boundedSafe(result.source, maxMetadataBytes)
 }
 
-func (result *inventory) coverageLine() string {
+func (result *inventory) coverageText() string {
 	coverage := unknownValue
 	if result.coverageKnown {
 		coverage = "incomplete"
@@ -421,31 +420,31 @@ func (result *inventory) coverageLine() string {
 	if result.partial {
 		coverage += " · PARTIAL"
 	}
-	return "Coverage: " + coverage
+	return coverage
 }
 
-func (result *inventory) ageLine(now time.Time) string {
+func (result *inventory) ageText(now time.Time) string {
 	if result.observed <= 0 {
-		return "Observed: unknown"
+		return unknownValue
 	}
 	observed := time.Unix(0, result.observed)
 	if observed.After(now) {
-		return "Observed: " + observed.UTC().Format(time.RFC3339) + " · clock ahead"
+		return observed.UTC().Format(time.RFC3339) + " · clock ahead"
 	}
-	return "Age: " + now.Sub(observed).Truncate(time.Second).String() +
+	return now.Sub(observed).Truncate(time.Second).String() +
 		" · " + observed.UTC().Format(time.RFC3339)
 }
 
 func (model *Model) detailLines() []string {
 	entry := model.selectedEntry()
 	if entry == nil {
-		return strings.Split(model.emptyInventoryLabel(), "\n")
+		return []string{ui.DescriptionWarning(model.theme, "Inventory", model.emptyInventoryLabel())}
 	}
 	native := entry.native
 	if inspection := model.selectedInspection(); inspection != nil && inspection.native != nil {
 		native = inspection.native
 	}
-	lines := appendPackageDetails(make([]string, 0, detailLineCapacity), native)
+	lines := model.appendPackageDetails(make([]string, 0, detailLineCapacity), native)
 	if model.providers.snapshot.received {
 		lines = model.appendProviderJoin(lines, native)
 	}
@@ -454,83 +453,133 @@ func (model *Model) detailLines() []string {
 
 func (model *Model) diagnosticsLines() []string {
 	lines := make([]string, 0, detailLineCapacity)
-	lines = append(lines, model.inventory.providerLine(), model.inventory.coverageLine(),
-		model.inventory.ageLine(time.Now()))
+	lines = append(lines, model.theme.Heading.Render("Installed inventory"),
+		ui.Description(model.theme, "Provider", model.inventory.providerLabel()))
+	coverage := ui.Description
+	if !model.inventory.coverageKnown || !model.inventory.complete || model.inventory.partial {
+		coverage = ui.DescriptionWarning
+	}
+	lines = append(lines, coverage(model.theme, "Coverage", model.inventory.coverageText()),
+		ui.Description(model.theme, "Observed", model.inventory.ageText(time.Now())))
 	if model.loading {
-		lines = append(lines, "Reading native database…")
+		lines = append(lines, ui.Description(model.theme, "Read", "Reading native database…"))
 	}
 	if model.err != "" {
-		lines = append(lines, "Error: "+model.err)
+		lines = append(lines, ui.DescriptionDanger(model.theme, "Error", model.err))
 	}
-	if len(model.inventory.limitations) != 0 {
-		lines = append(lines, "", "Limitations:")
-		lines = append(lines, model.inventory.limitations...)
-	}
+	lines = model.appendDetailLimitations(lines, model.inventory.limitations)
 	if model.rows.Len() != 0 {
 		native := model.rows.entries[model.table.Index()].native
 		if inspection := model.selectedInspection(); inspection != nil && inspection.native != nil {
 			native = inspection.native
-			lines = append(lines, "", "Selected read is separate from the loaded inventory")
-			lines = append(lines, inspection.limitations...)
+			lines = append(lines, "", model.theme.Heading.Render("Selected read"),
+				ui.Description(model.theme, "Relation", "Separate from loaded inventory"))
+			lines = model.appendDetailLimitations(lines, inspection.limitations)
 		}
-		lines = appendPackageDiagnostics(lines, native)
+		lines = model.appendPackageDiagnostics(lines, native)
 		lines = model.appendProviderJoin(lines, native)
 	}
 	return lines
 }
 
-func appendPackageDetails(lines []string, native *v1.InstalledPackage) []string {
+func (model *Model) appendPackageDetails(lines []string, native *v1.InstalledPackage) []string {
 	lines = append(lines,
-		"Name: "+boundedSafe(native.GetName(), maxPackageFieldBytes),
-		"Version: "+optionalText(native.Version),
-		"Architecture: "+optionalText(native.Architecture),
-		"State: "+optionalNativeState(native.GetState()),
+		model.theme.Heading.Render(boundedSafe(native.GetName(), maxPackageFieldBytes)),
+		ui.Description(model.theme, "Version", optionalText(native.Version)),
+		ui.Description(model.theme, "Arch", optionalText(native.Architecture)),
+		model.packageStateLine(native),
 	)
-	if kind := native.GetNativeKind(); kind != "" {
-		lines = append(lines, "Kind: "+boundedSafe(kind, maxPackageFieldBytes))
+	kind := ui.Description
+	if native.GetNativeKind() == "" {
+		kind = ui.DescriptionWarning
 	}
-	if native.GetProvider() == providerHomebrew {
-		if prefix, ok := strings.CutPrefix(native.GetScope(), "prefix:"); ok {
-			lines = append(lines, "Prefix: "+boundedSafe(prefix, maxPackageFieldBytes))
-		}
-	}
+	lines = append(lines, kind(model.theme, "Kind", optionalNativeState(native.GetNativeKind())))
 	if desired := native.GetDesiredState(); (desired != "" || native.GetProvider() == providerDpkg) &&
 		(desired != "install" || native.GetState() != stateInstalled) {
-		lines = append(lines, "Desired state: "+optionalNativeState(desired))
+		lines = append(lines, ui.DescriptionWarning(model.theme, "Wanted", optionalNativeState(desired)))
 	}
 	if nativeError := native.GetErrorState(); nativeError != "ok" &&
 		(nativeError != "" || native.GetProvider() == providerDpkg) {
-		lines = append(lines, "Error state: "+optionalNativeState(nativeError))
+		render := ui.DescriptionWarning
+		if stateClass(native) == stateBroken {
+			render = ui.DescriptionDanger
+		}
+		lines = append(lines, render(model.theme, "Error", optionalNativeState(nativeError)))
 	}
 	if native.GetMetadata() != nil {
-		lines = appendPackageMetadata(lines, native)
+		lines = model.appendPackageMetadata(lines, native)
 	}
 	if native.Description != nil {
-		lines = append(lines, "", "Description:")
-		lines = append(lines, strings.Split(ui.SafeLines(native.GetDescription(), maxDescriptionLines), "\n")...)
+		lines = append(lines, "", model.theme.Heading.Render("Description"))
+		description := native.GetDescription()
+		if description == "" {
+			description = "(empty)"
+		}
+		for line := range strings.SplitSeq(ui.SafeLines(description, maxDescriptionLines), "\n") {
+			lines = append(lines, ui.Description(model.theme, "", line))
+		}
 	}
 	return lines
 }
 
-func appendPackageDiagnostics(lines []string, native *v1.InstalledPackage) []string {
-	return append(lines, "",
-		"Provider: "+boundedSafe(native.GetProvider(), maxMetadataBytes),
-		"Scope: "+boundedSafe(native.GetScope(), maxMetadataBytes),
-		"Native ID: "+boundedSafe(native.GetNativeId(), maxPackageFieldBytes),
-		packageRevisionLine(native),
-	)
+func (model *Model) packageStateLine(native *v1.InstalledPackage) string {
+	value := optionalNativeState(native.GetState())
+	switch stateClass(native) {
+	case stateBroken:
+		return ui.DescriptionDanger(model.theme, "State", value)
+	case stateResidual:
+		return ui.DescriptionWarning(model.theme, "State", value)
+	case stateInstalled:
+		return ui.DescriptionSuccess(model.theme, "State", value)
+	default:
+		if native.GetState() == "" {
+			return ui.DescriptionWarning(model.theme, "State", value)
+		}
+		return ui.Description(model.theme, "State", value)
+	}
 }
 
-func packageRevisionLine(native *v1.InstalledPackage) string {
+func (model *Model) appendPackageDiagnostics(lines []string, native *v1.InstalledPackage) []string {
+	lines = append(lines, "", model.theme.Heading.Render("Native identity"),
+		ui.Description(model.theme, "Provider", providerText(native.GetProvider())),
+		ui.Description(model.theme, "Scope", providerText(native.GetScope())),
+		ui.Description(model.theme, "Native ID", boundedSafe(native.GetNativeId(), maxPackageFieldBytes)),
+		ui.Description(model.theme, "Instance", providerText(native.GetProviderInstanceId())),
+		ui.Description(model.theme, "Revision", packageRevisionText(native)),
+		ui.DescriptionWarning(model.theme, "Evidence", "Weak observation; not an immutable snapshot"),
+	)
+	metadata := native.GetMetadata()
+	if metadata != nil && metadata.SourceCommit != nil {
+		lines = append(lines, ui.Description(model.theme, "Commit", optionalText(metadata.SourceCommit)))
+	}
+	if metadata != nil && metadata.InstalledSizeBytes != nil {
+		source := "Recorded estimate; not disk usage"
+		if native.GetProvider() == providerDpkg {
+			source = "dpkg Installed-Size; not disk usage"
+		}
+		lines = append(lines, ui.Description(model.theme, "Size src", source))
+	}
+	if metadata != nil && metadata.PackageManagerVersion != nil {
+		lines = append(lines, ui.Description(model.theme, "Manager", optionalText(metadata.PackageManagerVersion)),
+			ui.DescriptionWarning(model.theme, "Version", "Recorded metadata; not the current engine"))
+	}
+	if metadata != nil &&
+		(metadata.BrokenFiles != nil || metadata.BrokenScripts != nil || metadata.BrokenXattrs != nil) {
+		lines = append(lines, ui.DescriptionWarning(model.theme, "APK flags", "Recorded bits; not an integrity check"))
+	}
+	return lines
+}
+
+func packageRevisionText(native *v1.InstalledPackage) string {
 	revision := native.GetProviderRevision()
 	if len(revision) == 0 {
-		return "Revision: not observed"
+		return valueNotObserved
 	}
 	value := hex.EncodeToString(revision[:min(len(revision), maxRevisionDisplayBytes)])
 	if len(revision) > maxRevisionDisplayBytes {
 		value += "…"
 	}
-	return "Revision (weak): " + value
+	return value
 }
 
 func optionalNativeState(value string) string {

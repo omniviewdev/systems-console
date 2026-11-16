@@ -12,6 +12,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 
 	"github.com/omniviewdev/systems-console/internal/config"
@@ -52,6 +53,13 @@ func TestOpenOwnsAuthorityAcrossAuthenticationPrompt(t *testing.T) {
 	server.ServiceGrants = []config.ServiceGrant{{
 		Manager: "systemd", Scope: "system", Units: []string{"original.service"}, Actions: []string{"start"},
 	}}
+	server.PackageManagement = packagecontrol.Policy{
+		OwnerSocket: "/private/original-owner.sock", AllowCatalogue: true, AllowQueries: true, AllowUpgrades: true,
+	}
+	originalPackages, err := packagecontrol.EncodePolicy(server.PackageManagement)
+	if err != nil {
+		t.Fatal(err)
+	}
 	originalFilesystem, err := filesystem.EncodePolicy(server.FilesystemRoots)
 	if err != nil {
 		t.Fatal(err)
@@ -100,12 +108,14 @@ func TestOpenOwnsAuthorityAcrossAuthenticationPrompt(t *testing.T) {
 	server.ServiceGrants[0].Units[0] = "changed.service"
 	server.ServiceGrants[0].Actions[0] = "stop"
 	server.ProcessControl = true
+	server.PackageManagement = packagecontrol.Policy{}
 	settings.ArtifactDir = filepath.Join(directory, "changed-artifacts")
 	settings.Manifest = filepath.Join(directory, "changed-manifest")
 	close(prompter.release)
 	select {
 	case command := <-fixture.commands:
-		if !strings.Contains(command, originalFilesystem) || !strings.Contains(command, originalServices) {
+		if !strings.Contains(command, originalFilesystem) || !strings.Contains(command, originalServices) ||
+			!strings.Contains(command, originalPackages) || !strings.Contains(command, "--package-policy") {
 			t.Fatal("launch authority changed while authentication prompt was open")
 		}
 	case err = <-result:

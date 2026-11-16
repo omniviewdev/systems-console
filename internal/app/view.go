@@ -101,7 +101,14 @@ func (model *Model) hostView() string {
 
 func (model *Model) formView() string {
 	var out strings.Builder
-	visible := max(1, (model.height-frameLines-formIntroLines)/formFieldRows)
+	for _, line := range [...]string{
+		"Owner never auto-starts; socket reads receipts only.",
+		"Queries run code; owner owns upgrade writes,",
+		"with dependency/script effects, not a frozen plan.",
+	} {
+		out.WriteString(ui.Clip(model.theme.Warning.Render(line), model.width-formLabelPadding) + "\n")
+	}
+	visible := max(1, (model.height-frameLines-formIntroLines-packageFormWarningLines)/formFieldRows)
 	start := max(0, model.field-visible+1)
 	end := min(formFieldCount, start+visible)
 	for index := start; index < end; index++ {

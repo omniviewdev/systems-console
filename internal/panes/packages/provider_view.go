@@ -108,7 +108,7 @@ func (model *Model) providerBodyView() string {
 	}
 	var content string
 	if model.providers.snapshot.Len() == 0 {
-		content = model.theme.Dim.Render(model.emptyProviderLabel())
+		content = model.theme.Dim.Render(ui.SafeLines(model.emptyProviderLabel(), maxDescriptionLines))
 	} else {
 		content = model.providers.table.View(model.theme, &model.providers.snapshot)
 	}
@@ -142,39 +142,61 @@ func (model *Model) emptyProviderLabel() string {
 func (model *Model) providerDetailLines() []string {
 	provider := model.selectedProvider()
 	if provider == nil {
-		return strings.Split(model.emptyProviderLabel(), "\n")
+		return []string{ui.DescriptionWarning(model.theme, "Providers", model.emptyProviderLabel())}
+	}
+	support := ui.DescriptionWarning
+	if provider.GetSupport() == v1.PackageProviderSupport_PACKAGE_PROVIDER_SUPPORT_SUPPORTED {
+		support = ui.DescriptionSuccess
+	}
+	read := ui.DescriptionWarning
+	switch provider.GetReadStatus() {
+	case v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_READABLE:
+		read = ui.DescriptionSuccess
+	case v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_DENIED,
+		v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_MALFORMED:
+		read = ui.DescriptionDanger
+	case v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED,
+		v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_MISSING,
+		v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED,
+		v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT:
+		read = ui.DescriptionWarning
+	}
+	engine := ui.Description
+	if provider.EngineVersion == nil {
+		engine = ui.DescriptionWarning
 	}
 	lines := []string{
-		"Family: " + providerText(provider.GetProviderFamily()),
-		"Support: " + providerSupportLabel(provider.GetSupport()) +
-			" · Read: " + providerReadLabel(provider.GetReadStatus()),
-		"Installed format: " + providerText(provider.GetInstalledFormat()),
-		"Engine: " + providerEngineText(provider),
-	}
-	if model.diagnostics {
-		lines = append(lines,
-			"Scope: "+providerText(provider.GetScope()),
-			"Instance: "+providerText(provider.GetProviderInstanceId()),
-			"Backend: "+providerText(provider.GetInventoryBackend()),
-			"Read evidence ≠ management rights",
-		)
-	}
-	if provider.EngineVersion != nil {
-		lines = append(lines, "Version source: "+providerText(provider.GetEngineVersionSource()))
+		model.theme.Heading.Render(providerText(provider.GetProviderFamily())),
+		support(model.theme, "Support", providerSupportLabel(provider.GetSupport())),
+		read(model.theme, "Read", providerReadLabel(provider.GetReadStatus())),
+		ui.Description(model.theme, "Format", providerText(provider.GetInstalledFormat())),
+		engine(model.theme, "Engine", providerEngineText(provider)),
 	}
 	if model.providers.loading {
-		lines = append(lines, "READING · cached evidence")
+		lines = append(lines, ui.Description(model.theme, "Read", "READING · cached evidence"))
 	}
 	if model.providers.err != "" {
-		lines = append(lines, "STALE · "+model.providers.err)
+		lines = append(lines, ui.DescriptionDanger(model.theme, "STALE", model.providers.err))
 	}
-	lines = appendProviderFields(lines, provider.GetFieldCapabilities(), model.diagnostics)
-	lines = appendProviderLimits(lines, provider.GetLimits())
+	lines = model.appendProviderFields(lines, provider.GetFieldCapabilities(), model.diagnostics)
 	if !model.diagnostics {
 		return lines
 	}
-	lines = appendProviderLimitations(lines, provider.GetLimitations())
-	return appendProviderLimitations(lines, model.providers.snapshot.limitations)
+	lines = append(lines, "", model.theme.Heading.Render("Native identity"),
+		ui.Description(model.theme, "Scope", providerText(provider.GetScope())),
+		ui.Description(model.theme, "Instance", providerText(provider.GetProviderInstanceId())),
+		ui.Description(model.theme, "Backend", providerText(provider.GetInventoryBackend())),
+		ui.DescriptionWarning(model.theme, "Authority", "Read evidence ≠ management rights"),
+	)
+	if provider.EngineVersion != nil {
+		lines = append(
+			lines,
+			ui.Description(model.theme, "Engine src", providerText(provider.GetEngineVersionSource())),
+		)
+	}
+	lines = model.appendProviderLimits(lines, provider.GetLimits())
+	lines = model.appendDetailLimitations(lines, provider.GetLimitations())
+	return model.appendDetailLimitations(lines, model.providers.snapshot.limitations)
 }
 
 func providerEngineText(provider *v1.PackageProvider) string {
@@ -185,78 +207,86 @@ func providerEngineText(provider *v1.PackageProvider) string {
 	return optionalText(&version)
 }
 
-func appendProviderFields(lines []string, fields []*v1.PackageFieldCapability, diagnostics bool) []string {
-	lines = append(lines, "", "Fields · support, not per-record presence")
+func (model *Model) appendProviderFields(
+	lines []string,
+	fields []*v1.PackageFieldCapability,
+	diagnostics bool,
+) []string {
+	lines = append(lines, "", model.theme.Heading.Render("Field support"))
+	if diagnostics {
+		lines = append(lines, ui.DescriptionWarning(model.theme, "Presence", "Capability, not per-record presence"))
+	}
 	if len(fields) == 0 {
-		return append(lines, "Field capabilities: unknown")
+		return append(lines, ui.DescriptionWarning(model.theme, "Fields", unknownValue))
 	}
 	for _, field := range fields[:min(len(fields), maxProviderFields)] {
+		lines = append(lines, model.providerFieldLine(field))
 		if !diagnostics {
-			lines = append(
-				lines,
-				fmt.Sprintf("%-32.32s  %s", providerText(field.GetField()), providerFieldLabel(field.GetSupport())),
-			)
 			continue
 		}
-		lines = append(lines, providerFieldLine(field))
+		selectors := field.GetSelectors()
+		value := "none"
+		if len(selectors) != 0 {
+			var selected strings.Builder
+			for index, selector := range selectors[:min(len(selectors), maxProviderSelectors)] {
+				if index != 0 {
+					selected.WriteString(", ")
+				}
+				selected.WriteString(providerText(selector))
+			}
+			value = selected.String()
+			if len(selectors) > maxProviderSelectors {
+				value += " · more omitted"
+			}
+		}
+		lines = append(lines, ui.Description(model.theme, "Selectors", value))
 		if limitation := field.GetLimitation(); limitation != "" {
-			lines = append(lines, "  "+boundedSafe(limitation, maxMetadataBytes))
+			lines = append(
+				lines,
+				ui.DescriptionWarning(model.theme, "Limit", boundedSafe(limitation, maxMetadataBytes)),
+			)
 		}
 	}
 	if len(fields) > maxProviderFields {
-		lines = append(lines, "Additional field capabilities omitted")
+		lines = append(lines, ui.DescriptionWarning(model.theme, "Fields", "Additional capabilities omitted"))
 	}
 	return lines
 }
 
-func providerFieldLine(field *v1.PackageFieldCapability) string {
-	var line strings.Builder
-	line.WriteString(providerText(field.GetField()))
-	line.WriteString(" · ")
-	line.WriteString(providerFieldLabel(field.GetSupport()))
-	selectors := field.GetSelectors()
-	if len(selectors) == 0 {
-		line.WriteString(" · selectors: none")
-		return line.String()
+func (model *Model) providerFieldLine(field *v1.PackageFieldCapability) string {
+	style := model.theme.Warning
+	if field.GetSupport() == v1.PackageFieldSupport_PACKAGE_FIELD_SUPPORT_SUPPORTED {
+		style = model.theme.Success
 	}
-	line.WriteString(" · fields: ")
-	for index, selector := range selectors[:min(len(selectors), maxProviderSelectors)] {
-		if index != 0 {
-			line.WriteString(", ")
-		}
-		line.WriteString(providerText(selector))
-	}
-	if len(selectors) > maxProviderSelectors {
-		line.WriteString(" · more selectors omitted")
-	}
-	return line.String()
+	return ui.Description(model.theme, "Field", providerText(field.GetField())) +
+		" · " + style.Render(providerFieldLabel(field.GetSupport()))
 }
 
-func appendProviderLimits(lines []string, limits *v1.PackageProviderLimits) []string {
-	lines = append(lines, "")
+func (model *Model) appendProviderLimits(lines []string, limits *v1.PackageProviderLimits) []string {
+	lines = append(lines, "", model.theme.Heading.Render("Read budgets"))
 	if limits == nil {
-		return append(lines, "Limits: unknown")
+		return append(lines, ui.DescriptionWarning(model.theme, "Limits", unknownValue))
 	}
 	return append(lines,
-		"Discovery: "+ui.Bytes(limits.GetDiscoveryReadBytes())+
-			" · "+strconv.FormatUint(uint64(limits.GetMaxProviderInstances()), 10)+" instances max",
-		"Inventory: "+ui.Bytes(limits.GetInventoryInputBytes())+" input · "+
-			strconv.FormatUint(uint64(limits.GetInventoryRecords()), 10)+" records max",
-		"Result: "+ui.Bytes(limits.GetInventoryResultBytes())+" max · "+
-			strconv.FormatUint(uint64(limits.GetCollectionTimeoutMs()), 10)+" ms timeout",
+		ui.Description(model.theme, "Discovery", ui.Bytes(limits.GetDiscoveryReadBytes())+
+			" · "+strconv.FormatUint(uint64(limits.GetMaxProviderInstances()), 10)+" instances max"),
+		ui.Description(model.theme, "Inventory", ui.Bytes(limits.GetInventoryInputBytes())+" input · "+
+			strconv.FormatUint(uint64(limits.GetInventoryRecords()), 10)+" records max"),
+		ui.Description(model.theme, "Result", ui.Bytes(limits.GetInventoryResultBytes())+" max · "+
+			strconv.FormatUint(uint64(limits.GetCollectionTimeoutMs()), 10)+" ms timeout"),
 	)
 }
 
-func appendProviderLimitations(lines, limitations []string) []string {
+func (model *Model) appendDetailLimitations(lines, limitations []string) []string {
 	if len(limitations) == 0 {
 		return lines
 	}
-	lines = append(lines, "", "Limits / coverage:")
+	lines = append(lines, "", model.theme.Heading.Render("Limitations"))
 	for _, limitation := range limitations[:min(len(limitations), maxLimitations)] {
-		lines = append(lines, boundedSafe(limitation, maxMetadataBytes))
+		lines = append(lines, ui.DescriptionWarning(model.theme, "Limit", boundedSafe(limitation, maxMetadataBytes)))
 	}
 	if len(limitations) > maxLimitations {
-		lines = append(lines, "Additional provider limitations omitted")
+		lines = append(lines, ui.DescriptionWarning(model.theme, "Limits", "Additional limitations omitted"))
 	}
 	return lines
 }
@@ -266,25 +296,35 @@ func (model *Model) appendProviderJoin(lines []string, native *v1.InstalledPacka
 	lines = append(lines, "")
 	instanceID := native.GetProviderInstanceId()
 	if instanceID == "" {
-		return append(lines, "Provider evidence: link not recorded")
+		return append(lines, ui.DescriptionWarning(model.theme, "Provider", "Link not recorded"))
 	}
 	if !model.providers.snapshot.received {
 		if model.providers.err != "" {
-			return append(lines, "Provider evidence: unavailable · v providers")
+			return append(lines, ui.DescriptionWarning(model.theme, "Provider", "Unavailable · v providers"))
 		}
-		return append(lines, "Provider evidence: not requested · v providers")
+		return append(lines, ui.DescriptionWarning(model.theme, "Provider", "Not requested · v providers"))
 	}
 	if provider := model.providers.snapshot.instance(instanceID); provider != nil {
-		return append(lines, model.providerJoinStatus(provider),
-			"Installed format: "+providerText(provider.GetInstalledFormat()), "Engine: "+providerEngineText(provider))
+		render := ui.DescriptionWarning
+		if provider.GetReadStatus() == v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_READABLE &&
+			provider.GetSupport() == v1.PackageProviderSupport_PACKAGE_PROVIDER_SUPPORT_SUPPORTED &&
+			model.providers.err == "" && model.providers.snapshot.complete && !model.providers.snapshot.partial {
+			render = ui.Description
+		}
+		lines = append(lines, render(model.theme, "Provider", model.providerJoinStatus(provider)))
+		if model.diagnostics {
+			lines = append(lines, ui.Description(model.theme, "Format", providerText(provider.GetInstalledFormat())),
+				ui.Description(model.theme, "Engine", providerEngineText(provider)))
+		}
+		return lines
 	}
 	if model.providers.err != "" {
-		return append(lines, "Provider evidence: instance not observed · STALE")
+		return append(lines, ui.DescriptionWarning(model.theme, "Provider", "Instance not observed · STALE"))
 	}
 	if model.providers.snapshot.partial || !model.providers.snapshot.complete {
-		return append(lines, "Provider evidence: instance not observed · partial coverage")
+		return append(lines, ui.DescriptionWarning(model.theme, "Provider", "Instance not observed · partial coverage"))
 	}
-	return append(lines, "Provider evidence: instance absent from loaded snapshot")
+	return append(lines, ui.DescriptionWarning(model.theme, "Provider", "Instance absent from loaded snapshot"))
 }
 
 func (snapshot *providerSnapshot) instance(instanceID string) *v1.PackageProvider {
@@ -297,8 +337,7 @@ func (snapshot *providerSnapshot) instance(instanceID string) *v1.PackageProvide
 }
 
 func (model *Model) providerJoinStatus(provider *v1.PackageProvider) string {
-	status := "Provider evidence: " + providerReadLabel(provider.GetReadStatus()) +
-		" / " + providerSupportLabel(provider.GetSupport())
+	status := providerReadLabel(provider.GetReadStatus()) + " / " + providerSupportLabel(provider.GetSupport())
 	if model.providers.err != "" {
 		return status + " · STALE"
 	}

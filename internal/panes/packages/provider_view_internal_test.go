@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+
+	"github.com/omniviewdev/systems-console/internal/ui"
 )
 
 func TestSelectedInventoryJoinsOnlyOpaqueProviderInstance(t *testing.T) {
@@ -37,22 +40,36 @@ func TestSelectedInventoryJoinsOnlyOpaqueProviderInstance(t *testing.T) {
 	model.sdk, model.ctx = api, t.Context()
 	runPackageKey(model, packageKey('v'))
 	runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEscape})
-	for index, want := range []string{
-		"Provider evidence: missing / supported", "Provider evidence: readable / supported",
-		"Provider evidence: link not recorded", "Provider evidence: instance absent from loaded snapshot",
-	} {
+	missingStatus := ""
+	for index := range entries {
 		model.table.SetIndex(index, &model.rows)
-		text := strings.Join(model.detailLines(), "\n")
-		if !strings.Contains(text, want) {
-			t.Fatalf("entry %d lost exact-instance evidence: %s", index, text)
-		}
+		lines := model.detailLines()
+		status := packagePresentationValue(t, lines, "Provider")
+		assertPackagePresentationAbsent(t, lines, "Format", "Engine")
+		model.diagnostics = true
+		diagnostics := model.diagnosticsLines()
+		model.diagnostics = false
 		if index < 2 {
-			format := []string{"format-a", "format-b"}[index]
-			if !strings.Contains(text, "Installed format: "+format) || !strings.Contains(text, "Engine: unknown") {
-				t.Fatal("exact opaque instance did not select its format and unknown engine")
+			provider := []*v1.PackageProvider{providerA, providerB}[index]
+			if !strings.Contains(status, providerReadLabel(provider.GetReadStatus())) ||
+				!strings.Contains(status, providerSupportLabel(provider.GetSupport())) {
+				t.Fatal("selected installation joined another provider's read evidence")
 			}
-		} else if strings.Contains(text, "Installed format:") {
-			t.Fatal("missing instance link fell back to display family, name, or scope")
+			assertPackagePresentationFields(t, diagnostics, map[string]string{
+				"Format": provider.GetInstalledFormat(), "Engine": unknownValue,
+			})
+			continue
+		}
+		assertPackagePresentationAbsent(t, diagnostics, "Format", "Engine")
+		if strings.Contains(status, providerReadLabel(providerB.GetReadStatus())) {
+			t.Fatal("missing opaque link fell back to display family, name, or scope")
+		}
+		if index == 2 {
+			missingStatus = status
+			continue
+		}
+		if status == missingStatus {
+			t.Fatal("missing link and absent linked instance became indistinguishable")
 		}
 	}
 	if api.providerCalls != 1 || api.inspectionCalls != 0 || api.inventoryCalls != 0 ||
@@ -64,27 +81,13 @@ func TestSelectedInventoryJoinsOnlyOpaqueProviderInstance(t *testing.T) {
 func TestProviderFieldsKeepOptionalAndUnknownEvidenceDistinct(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
-		name   string
 		engine *string
 		limits *v1.PackageProviderLimits
-		want   []string
-		absent []string
+		name   string
 	}{
-		{
-			name:   "unobserved",
-			want:   []string{"Engine: unknown", "Limits: unknown", "Field capabilities: unknown"},
-			absent: []string{"Version source:", "Engine: APK text format", "Discovery: 0 B"},
-		},
-		{
-			name: "recorded empty and zero", engine: new(""), limits: &v1.PackageProviderLimits{},
-			want:   []string{"Engine: (empty)", "Version source: unknown", "Discovery: 0 B", "0 records max", "0 ms timeout"},
-			absent: []string{"Engine: unknown", "Limits: unknown"},
-		},
-		{
-			name: "direct engine evidence", engine: new("3.0.9"),
-			want:   []string{"Engine: 3.0.9", "Installed format: APK text format", "Version source: unknown"},
-			absent: []string{"Engine: APK text format"},
-		},
+		{name: "unobserved"},
+		{name: "recorded empty and zero", engine: new(""), limits: &v1.PackageProviderLimits{}},
+		{name: "direct engine evidence", engine: new("3.0.9")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -94,17 +97,23 @@ func TestProviderFieldsKeepOptionalAndUnknownEvidenceDistinct(t *testing.T) {
 			model := providerModel(t, api)
 			runPackageKey(model, packageKey('v'))
 			runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEnter})
-			text := strings.Join(model.currentDetailLines(), "\n")
-			for _, want := range test.want {
-				if !strings.Contains(text, want) {
-					t.Errorf("provider evidence lost %q: %s", want, text)
-				}
+			lines := model.providerDetailLines()
+			wantEngine := unknownValue
+			if test.engine != nil {
+				wantEngine = optionalText(test.engine)
 			}
-			for _, absent := range test.absent {
-				if strings.Contains(text, absent) {
-					t.Errorf("provider evidence invented %q", absent)
-				}
+			assertPackagePresentationFields(t, lines, map[string]string{
+				"Engine": wantEngine, "Format": provider.GetInstalledFormat(), "Fields": unknownValue,
+			})
+			assertPackagePresentationAbsent(t, lines, "Engine src", "Limits", "Discovery", "Inventory", "Result")
+			runPackageKey(model, packageKey('d'))
+			diagnostics := model.providerDetailLines()
+			if test.engine == nil {
+				assertPackagePresentationAbsent(t, diagnostics, "Engine src")
+			} else {
+				assertPackagePresentationFields(t, diagnostics, map[string]string{"Engine src": unknownValue})
 			}
+			assertProviderReadBudgets(t, diagnostics, test.limits)
 		})
 	}
 }
@@ -135,18 +144,31 @@ func TestProviderFieldContractsDoNotClaimPerPackagePresence(t *testing.T) {
 	runPackageKey(model, packageKey('v'))
 	runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEnter})
 	runPackageKey(model, packageKey('d'))
-	text := strings.Join(model.providerDetailLines(), "\n")
-	for _, want := range []string{
-		"name · supported · selectors: none", "metadata.license · conditional · fields: metadata, installed_package.metadata",
-		"metadata.installed_on_request · unsupported", "future.field · unknown", "Fields · support, not per-record presence",
-		"Discovery: 4.0 KiB", "65536 records max", "15000 ms timeout", "Read evidence ≠ management rights",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("provider field browser lost %q", want)
+	lines := model.providerDetailLines()
+	for _, field := range provider.GetFieldCapabilities() {
+		fieldLines := model.appendProviderFields(nil, []*v1.PackageFieldCapability{field}, true)
+		value := packagePresentationValue(t, fieldLines, "Field")
+		if !strings.Contains(value, field.GetField()) ||
+			!strings.Contains(value, providerFieldLabel(field.GetSupport())) {
+			t.Fatal("provider field lost its native name or support state")
+		}
+		selectors := packagePresentationValue(t, fieldLines, "Selectors")
+		if len(field.GetSelectors()) == 0 && selectors != "none" {
+			t.Fatal("provider field invented selector support")
+		}
+		for _, selector := range field.GetSelectors() {
+			if !strings.Contains(selectors, selector) {
+				t.Fatal("provider field lost an explicit selector")
+			}
 		}
 	}
+	assertProviderReadBudgets(t, lines, provider.GetLimits())
+	if !strings.Contains(packagePresentationValue(t, lines, "Authority"), "≠") {
+		t.Fatal("provider read evidence implied management authority")
+	}
 	runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if strings.Contains(strings.Join(model.detailLines(), "\n"), "License:") || api.inspectionCalls != 0 {
+	assertPackagePresentationAbsent(t, model.detailLines(), "License")
+	if api.inspectionCalls != 0 {
 		t.Fatal("conditional provider capability became a selected package value")
 	}
 }
@@ -215,6 +237,7 @@ func TestProviderBrowserFitsResponsiveAllocationsAndBoundsDetails(t *testing.T) 
 			providers := oversizedFieldProviders()
 			api := &packagePaneAPI{inventory: testPage("sample", "revision"), providers: providerPage(providers...)}
 			model := providerModel(t, api)
+			model.theme = ui.NewTheme(true, false)
 			model.Resize(size[0], size[1])
 			runPackageKey(model, packageKey('v'))
 			runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEnd})
@@ -238,9 +261,10 @@ func TestProviderBrowserFitsResponsiveAllocationsAndBoundsDetails(t *testing.T) 
 			runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEnter})
 			check()
 			lines := model.currentDetailLines()
-			if len(lines) > maxInspectionLines || strings.ContainsAny(strings.Join(lines, "\n"), "\x1b\a\u202e") {
-				t.Fatal("provider details exceeded line bound or exposed terminal controls")
+			if len(lines) > maxInspectionLines {
+				t.Fatal("provider details exceeded line bound")
 			}
+			assertPackagePresentationSafe(t, lines)
 			runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEnd})
 			check()
 			runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -281,15 +305,38 @@ func TestProviderZeroStatusDoesNotImplyReadPermission(t *testing.T) {
 	model := providerModel(t, api)
 	runPackageKey(model, packageKey('v'))
 	runPackageKey(model, tea.KeyPressMsg{Code: tea.KeyEnter})
-	text := strings.Join(model.providerDetailLines(), "\n")
-	if !strings.Contains(text, "Support: unknown · Read: unknown") ||
-		strings.Contains(text, "Read: readable") || strings.Contains(text, "Support: supported") {
-		t.Fatal("zero provider status became support or native read permission")
-	}
+	assertPackagePresentationFields(t, model.providerDetailLines(), map[string]string{
+		"Support": unknownValue, "Read": unknownValue,
+	})
 	provider.Support = v1.PackageProviderSupport_PACKAGE_PROVIDER_SUPPORT_SUPPORTED
 	provider.ReadStatus = v1.PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_DENIED
 	runPackageKey(model, packageKey('r'))
-	if !strings.Contains(strings.Join(model.providerDetailLines(), "\n"), "Support: supported · Read: denied") {
-		t.Fatal("compiled provider support masked native access denial")
+	assertPackagePresentationFields(t, model.providerDetailLines(), map[string]string{
+		"Support": "supported", "Read": "denied",
+	})
+}
+
+func assertProviderReadBudgets(t *testing.T, lines []string, limits *v1.PackageProviderLimits) {
+	t.Helper()
+	if limits == nil {
+		assertPackagePresentationFields(t, lines, map[string]string{"Limits": unknownValue})
+		assertPackagePresentationAbsent(t, lines, "Discovery", "Inventory", "Result")
+		return
+	}
+	assertPackagePresentationAbsent(t, lines, "Limits")
+	for _, budget := range []struct {
+		label string
+		bytes uint64
+		count uint32
+	}{
+		{label: "Discovery", bytes: limits.GetDiscoveryReadBytes(), count: limits.GetMaxProviderInstances()},
+		{label: "Inventory", bytes: limits.GetInventoryInputBytes(), count: limits.GetInventoryRecords()},
+		{label: "Result", bytes: limits.GetInventoryResultBytes(), count: limits.GetCollectionTimeoutMs()},
+	} {
+		value := packagePresentationValue(t, lines, budget.label)
+		if !strings.Contains(value, ui.Bytes(budget.bytes)) ||
+			!strings.Contains(value, strconv.FormatUint(uint64(budget.count), 10)) {
+			t.Fatal("provider read budget lost native byte or count evidence")
+		}
 	}
 }

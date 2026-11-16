@@ -1,7 +1,10 @@
 // Package config stores non-secret connection profiles and explicit broker authority.
 package config
 
-import "github.com/omniviewdev/systems-broker/pkg/filesystem"
+import (
+	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
+)
 
 // Version is the supported on-disk configuration schema.
 const Version = 1
@@ -22,25 +25,26 @@ type Settings struct {
 // Server describes one explicit local or SSH target without storing authentication secrets.
 // Source and SourceLine identify imported SSH configuration and are not persisted.
 type Server struct {
-	ID               string                 `json:"id"`
-	Name             string                 `json:"name"`
-	Host             string                 `json:"host"`
-	User             string                 `json:"user"`
-	HostKeyAlias     string                 `json:"host_key_alias"`
-	AgentSocket      string                 `json:"agent_socket"`
-	Broker           string                 `json:"broker"`
-	Source           string                 `json:"-"`
-	FilesystemRoots  []filesystem.RootGrant `json:"filesystem_roots"`
-	ServiceGrants    []ServiceGrant         `json:"service_grants"`
-	IdentityFiles    []string               `json:"identity_files"`
-	CertificateFiles []string               `json:"certificate_files"`
-	KnownHostsFiles  []string               `json:"known_hosts_files"`
-	ProxyJump        []string               `json:"proxy_jump"`
-	SourceLine       int                    `json:"-"`
-	Port             uint16                 `json:"port"`
-	IdentitiesOnly   bool                   `json:"identities_only"`
-	Local            bool                   `json:"local"`
-	ProcessControl   bool                   `json:"process_control"`
+	ID                string                 `json:"id"`
+	Name              string                 `json:"name"`
+	Host              string                 `json:"host"`
+	User              string                 `json:"user"`
+	HostKeyAlias      string                 `json:"host_key_alias"`
+	AgentSocket       string                 `json:"agent_socket"`
+	Broker            string                 `json:"broker"`
+	Source            string                 `json:"-"`
+	PackageManagement packagecontrol.Policy  `json:"package_management,omitzero"`
+	FilesystemRoots   []filesystem.RootGrant `json:"filesystem_roots"`
+	ServiceGrants     []ServiceGrant         `json:"service_grants"`
+	IdentityFiles     []string               `json:"identity_files"`
+	CertificateFiles  []string               `json:"certificate_files"`
+	KnownHostsFiles   []string               `json:"known_hosts_files"`
+	ProxyJump         []string               `json:"proxy_jump"`
+	SourceLine        int                    `json:"-"`
+	Port              uint16                 `json:"port"`
+	IdentitiesOnly    bool                   `json:"identities_only"`
+	Local             bool                   `json:"local"`
+	ProcessControl    bool                   `json:"process_control"`
 }
 
 // ServiceGrant authorizes listed unit names and actions in one native manager scope.

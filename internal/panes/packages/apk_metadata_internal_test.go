@@ -33,21 +33,21 @@ func TestAPKSelectedMetadataKeepsNativeEvidence(t *testing.T) {
 		return inspectionBatch(entry, metadata), nil
 	}}
 	openInspection(t, model, api)
-	text := strings.Join(model.detailLines(), "\n")
-	for _, want := range []string{
-		"Kind: apk", "Version: 1:2.0_rc1-r3", "Architecture: x86_64", "State: installed", "Error state: fx",
-		"Metadata: APK installed database", "Origin: source-origin", "License: MIT AND BSD-2-Clause", "Commit: ab12cd34",
-		"Build time: 2023-11-14T22:13:20Z", "Broken files (f): yes", "Broken scripts (s): no", "Broken xattrs (x): yes",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("APK selected evidence lost %q: %s", want, text)
-		}
-	}
-	for _, invented := range []string{"On request:", "As dependency:", "Desired state:", "Source:", "Installed:"} {
-		if strings.Contains(text, invented) {
-			t.Errorf("APK metadata invented %q", invented)
-		}
-	}
+	lines := model.detailLines()
+	assertPackagePresentationFields(t, lines, map[string]string{
+		"Kind": entry.native.GetNativeKind(), "Version": entry.native.GetVersion(),
+		"Arch": entry.native.GetArchitecture(), "State": entry.native.GetState(), "Error": entry.native.GetErrorState(),
+		"Origin": metadata.GetSourceName(), "License": metadata.GetLicense(),
+		"Built":     installedAtText(metadata.GetBuildAtUnixSeconds()),
+		"Bad files": nativeBoolean(metadata.GetBrokenFiles()), "Bad script": nativeBoolean(metadata.GetBrokenScripts()),
+		"Bad xattrs": nativeBoolean(metadata.GetBrokenXattrs()),
+	})
+	assertPackagePresentationAbsent(t, lines, "Requested", "Dependency", "Wanted", "Source", "Installed", "Commit")
+	assertPackagePresentationFields(
+		t,
+		model.diagnosticsLines(),
+		map[string]string{"Commit": metadata.GetSourceCommit()},
+	)
 	cells := make([]string, 4)
 	model.rows.Cells(0, cells)
 	if cells[1] != "1:2.0_rc1-r3" || cells[2] != "x86_64" || cells[3] != stateBroken ||
@@ -59,18 +59,19 @@ func TestAPKSelectedMetadataKeepsNativeEvidence(t *testing.T) {
 func TestAPKOptionalMetadataPreservesMissingEmptyFalseAndZero(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
-		name     string
-		metadata *v1.PackageMetadata
-		want     []string
-		absent   []string
+		name        string
+		metadata    *v1.PackageMetadata
+		want        map[string]string
+		diagnostics map[string]string
+		absent      []string
 	}{
 		{
-			name: "missing metadata", want: []string{"Metadata: not observed"},
-			absent: []string{"License:", "Origin:", "Commit:", "Build time:", "Broken files (f):", "Broken scripts (s):", "Broken xattrs (x):"},
+			name: "missing metadata", want: map[string]string{"Metadata": "not observed"},
+			absent: []string{"License", "Origin", "Commit", "Built", "Bad files", "Bad script", "Bad xattrs"},
 		},
 		{
-			name: "missing fields", metadata: &v1.PackageMetadata{}, want: []string{"Optional fields: not observed"},
-			absent: []string{"License:", "Origin:", "Commit:", "Build time:", "Broken files (f):", "Broken scripts (s):", "Broken xattrs (x):"},
+			name: "missing fields", metadata: &v1.PackageMetadata{}, want: map[string]string{"Fields": "not observed"},
+			absent: []string{"License", "Origin", "Commit", "Built", "Bad files", "Bad script", "Bad xattrs"},
 		},
 		{
 			name: "recorded empty false and zero",
@@ -78,15 +79,16 @@ func TestAPKOptionalMetadataPreservesMissingEmptyFalseAndZero(t *testing.T) {
 				License: new(""), SourceName: new(""), SourceCommit: new(""), BuildAtUnixSeconds: new(int64(0)),
 				BrokenFiles: new(false), BrokenScripts: new(false), BrokenXattrs: new(false),
 			},
-			want: []string{
-				"License: (empty)", "Origin: (empty)", "Commit: (empty)", "Build time: 1970-01-01T00:00:00Z",
-				"Broken files (f): no", "Broken scripts (s): no", "Broken xattrs (x): no",
+			want: map[string]string{
+				"License": "(empty)", "Origin": "(empty)", "Built": installedAtText(0),
+				"Bad files": nativeBoolean(false), "Bad script": nativeBoolean(false), "Bad xattrs": nativeBoolean(false),
 			},
-			absent: []string{"Optional fields: not observed", "On request:", "As dependency:"},
+			diagnostics: map[string]string{"Commit": "(empty)"},
+			absent:      []string{"Fields", "Requested", "Dependency", "Commit"},
 		},
 		{
 			name: "wide build time", metadata: &v1.PackageMetadata{BuildAtUnixSeconds: new(int64(math.MaxInt64))},
-			want: []string{"Build time: 9223372036854775807 Unix seconds"},
+			want: map[string]string{"Built": "9223372036854775807 Unix seconds"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -97,17 +99,14 @@ func TestAPKOptionalMetadataPreservesMissingEmptyFalseAndZero(t *testing.T) {
 				return inspectionBatch(entry, test.metadata), nil
 			}}
 			openInspection(t, model, api)
-			text := strings.Join(model.detailLines(), "\n")
-			for _, want := range test.want {
-				if !strings.Contains(text, want) {
-					t.Errorf("APK optional value %q disappeared", want)
-				}
+			lines := model.detailLines()
+			assertPackagePresentationFields(t, lines, test.want)
+			diagnostics := model.diagnosticsLines()
+			assertPackagePresentationFields(t, diagnostics, test.diagnostics)
+			if test.metadata == nil || test.metadata.SourceCommit == nil {
+				assertPackagePresentationAbsent(t, diagnostics, "Commit")
 			}
-			for _, absent := range test.absent {
-				if strings.Contains(text, absent) {
-					t.Errorf("APK optional value %q was invented", absent)
-				}
-			}
+			assertPackagePresentationAbsent(t, lines, test.absent...)
 		})
 	}
 }
@@ -155,9 +154,7 @@ func TestAPKMetadataFitsResponsiveInspectorAndEscapesControls(t *testing.T) {
 				}), nil
 			}}
 			openInspection(t, model, api)
-			if strings.ContainsAny(strings.Join(model.currentDetailLines(), "\n"), "\x1b\a\u202e") {
-				t.Fatal("APK native metadata exposed terminal controls")
-			}
+			assertPackagePresentationSafe(t, model.currentDetailLines())
 			for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEnd}, {Code: tea.KeyHome}, {Code: tea.KeyEscape}} {
 				runPackageKey(model, key)
 				view := model.View().Content
