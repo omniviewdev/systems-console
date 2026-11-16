@@ -1,0 +1,16 @@
+{
+  "asset":"docs/assets/package-catalog.gif",
+  "sha256":"d40f97317f5efebcd4d33b8be1de6079bcc1b902ecd9ddb9d3bacb64efb893ec",
+  "dimensions":{"width":1260,"height":1050,"columns":120,"rows":40},
+  "duration_seconds":13.52,
+  "frames":338,
+  "recording":"Pinned VHS0.10.0, actual standalone Console with immutable SDK b921d4c6b182 and explicit owned Broker binary",
+  "content":"Real fixed-origin Homebrew formula refresh, cache search for openssl, row selection and compact fact drawers",
+  "mocked":false,
+  "package_owner_started":false,
+  "native_package_queries_or_effects":false,
+  "review":"Inspected representative actual GIF frames. Initial local-host and installed inventory screens remain hidden; public frames show generic Local host and official catalogue data only. No image recoloring, synthetic terminal output, private paths, native tokens or package-change claim.",
+  "readiness":"Recording waits for connected host data, catalogue discovery and actual loaded table before public search/frames. Initial failed readiness attempts were not promoted.",
+  "private_tape":".test/package-management-wave6/package-demo.tape",
+  "scope":"Public browsing demonstration only; native managed update and recovery acceptance remain separate."
+}

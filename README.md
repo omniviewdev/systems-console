@@ -90,7 +90,7 @@ Built with **Bubble Tea v2.1.1**, **Bubbles v2.2.1**, and **Lip Gloss v2.1.0**. 
 
 ## Packages: browse first, approve explicitly
 
-Press **`5`** to open Packages. **Tab/Shift+Tab** cycles five distinct jobs:
+Press **`5`** to open Packages. **Tab/Shift+Tab** cycles five focused views:
 
 | Tab | What happens |
 | --- | --- |
@@ -99,6 +99,12 @@ Press **`5`** to open Packages. **Tab/Shift+Tab** cycles five distinct jobs:
 | **Updates** | Choose an exact native provider with Enter, then `r` explicitly runs its granted full-prefix query. Versions are native facts, not catalogue comparisons. |
 | **Jobs** | Read retained owner receipts: phase, submission certainty, native result, and independent requested-target verification. |
 | **Providers** | Inspect inventory support, field coverage, read status, and engine evidence. `v` opens it; `d` reveals provenance. |
+
+<p align="center">
+  <img src="docs/assets/package-catalog.gif" width="960" alt="The real package browser searches official Homebrew metadata and opens compact, aligned formula details." />
+</p>
+
+Actual public-catalogue browsing: explicit HTTPS refresh, cached search, native versions and compact facts. No package commands or writes. [Recording evidence](docs/evidence/package-catalogue-demo.json).
 
 ```mermaid
 flowchart LR
