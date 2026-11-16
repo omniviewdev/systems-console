@@ -238,6 +238,8 @@ Packages starts on **Installed**. Tab/Shift+Tab or `]`/`[` cycles **Installed**,
 
 Wide management tables show a compact selected fact card; at 80 × 24, Enter opens full-width facts. Name, native version, status and useful metadata come first, with word-wrapped, hanging-indent values. `d` opens technical policy, snapshot and identity evidence. Esc returns from technical evidence to facts, then closes facts, then clears a filter. Arrows, Page Up/Page Down, Home/End and their listed aliases scroll detail. Read-only detail keeps global navigation and help available. Enter never directly applies an update.
 
+Console owns focus, bounded page state, and approval input. The shared Go SDK owns typed discovery, cached search/paging, native selections, proposals, apply attempts, and receipt lookup. The transient Broker owns installed/catalogue adapters and launch-policy enforcement; its management grants intersect owner enrollment. The separately started owner admits work; its typed worker owns native wait, drainage, verification, and settlement. No layer auto-starts the owner.
+
 #### Installed and Providers
 
 Installed reads metadata offline: Linux dpkg status, APK root-layer installed text, or macOS Homebrew formula and cask records. This tab does not run `apt`, `dpkg`, `apk`, `brew`, Ruby, or another package-manager executable, query repositories, refresh indexes, elevate privileges, or perform transactions.
@@ -288,6 +290,8 @@ After a complete snapshot exists, `/`, `n`, and `b` search/page that snapshot on
 
 Native execution requires the reviewed Homebrew core **`1cd7b3e1341b257955f5d31106637d7696019129`**, plus the owner's full code, effective configuration, definition, trust, and policy checks. A matching digest is not compatibility approval for another interface. Unknown or modified profiles remain inspection-only. Do not downgrade production Homebrew to match this core or point new execution grants at an unreviewed production installation. Public catalogue browsing and installed inventory need no native execution enrollment.
 
+Native acceptance used an owned isolated macOS Homebrew fixture with explicitly selected `darwin-admin-git-v1` trust policy. The production default remains `strict-v1`. That fixture result does not approve ambient production Git/Homebrew state or establish native Linux execution.
+
 For an eligible exact formula from the current complete native snapshot:
 
 1. Select the formula and press `u` to request a proposal. Enter only opens read-only evidence.
@@ -311,8 +315,10 @@ Read these facts separately:
 | **Phase** | `ADMITTED`, `PREPARING`, `APPLYING`, `VERIFYING`, `COMPLETED`, or `INDETERMINATE`; not an upgrade-success percentage. |
 | **Submission** | `NOT_SUBMITTED`, `SUBMITTED`, or `MAY_HAVE_SUBMITTED`; native effects may exist without an acknowledgement. |
 | **Native result** | Observed start/exit, outcome, and optional exit code/signal; successful exit is not target verification. |
-| **Verification** | Independent requested-target before/after versions, expected version, observation time, status, and reason; not application health. |
+| **Verification** | Independent requested-target complete before/after installed-version lists, expected version, observation time, status, and reason; not application health. Older retained versions do not disappear from the evidence. |
 | **Output and ownership** | Byte/truncation/drain evidence, cancellation support, active barrier, ambiguity/recovery reasons, and continuing-effect uncertainty. Raw provider output is not rendered as terminal text. |
+
+Compact cards show one installed version plus a remaining-version count; `d` exposes the complete lists. For the accepted fixture, before means **1.0.0 and 2.0.0**, and after means **1.0.0, 2.0.0, and 3.0.0**—not an exclusive 2.0.0-to-3.0.0 replacement. No cleanup was requested. Native exit **0**, complete drainage, requested-target verification, output truncation, and continuing-effect uncertainty remain independent facts.
 
 The typed worker owns native wait, output drainage, verification, and settlement independently of the Console, transient Broker, and owner listener. Closing the app, losing SSH, or stopping/restarting the listener does not cancel or recreate an applying update. Cancellation after native submission is unsupported or too late. Neither pipe EOF nor requested-target verification proves every script effect has ceased.
 
@@ -611,7 +617,8 @@ Current acceptance boundaries:
 - Current native Linux broker SDK proof covers 663 dpkg entries across three pages, one explicit filesystem root, a real systemd restart reported as `SUBMITTED` / `SUCCEEDED` / `done`, a native other-unit denial, an independent broker-policy denial, and remote SSH cleanup observed at 353 ms. These are backend SDK observations, not a terminal-UI visual or native frontend pass, and the cleanup timing is not a guarantee.
 - Native macOS broker observations returned 1,033 launchd jobs (465 `system`, 568 `user/501`, 574 positive PIDs) and 439 versioned Homebrew records (426 formula kegs, 13 casks) on one host. These are single-host observations, not complete-host coverage, performance benchmarks, or a terminal-UI acceptance claim.
 - Recorded console verification includes `make check`, native Darwin arm64 and Linux arm64 race suites with zero-issue golden lint, Windows arm64 cross-platform golden analysis, six built target archives, and a real extracted Darwin arm64 archive session that committed native host metrics, quit, and removed its staged broker. Other archive targets were built, not runtime-tested. See the [acceptance ledger](acceptance.md) for the exact scope.
-- Existing native process/service inspector visuals do not certify the new package workspace or durable-owner native update/recovery flow. Those newer native acceptance scenarios remain pending; neither the existing GIF nor source-level contracts stand in for them.
+- Package acceptance includes actual complete effect reviews at **120 × 40** and **80 × 24**, then a separately typed **120 × 40** Console fixture upgrade to 3.0.0. The job visibly reached `APPLYING`, native exit **0**, complete drainage, and `VERIFIED`; **1 B discarded/truncated** and **Effects unknown: true** remain explicit.
+- Separate SDK evidence covers an owned fixture upgrade to 2.0.0 after initiating-client closure and owner-listener restart, with the same worker/native operation retained. Neither result settles the earlier indeterminate, still-fenced case or certifies native Linux package execution, casks, other managers, or performance. See [native package acceptance](acceptance.md#native-package-management-owned-fixture-acceptance).
 - Hosted CI is configured, not claimed to have passed. It needs an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. These private development artifacts are not a claim of a public stable release.
 
 For current source-pinned broker evidence and native caveats, see [platform support](https://github.com/omniviewdev/systems-broker/blob/main/docs/platform-support.md). On a real target, inspect Capabilities and each pane's source/coverage text rather than assuming the source matrix guarantees availability.
@@ -652,6 +659,7 @@ Closing a session cancels display/collection work and closes the transient Broke
 | Formula upgrade unavailable | Read Enter evidence for the exact native selection and policy. Casks, pinned/HEAD targets, incomplete selection proof, unknown profiles, and missing upgrade grants do not authorize apply. |
 | Package submission possibly reached owner | Do not submit again. Jobs `l` reads the original in-session attempt key/digest; after reconnect, `r` lists retained receipts from the same owner/store. `NOT_FOUND` never proves safe replay. |
 | Package storage evidence lost | Keep recovery read-only. Unknown target/native/verification evidence cannot be rebuilt from catalogue or installed-name matches. Do not delete owner state or switch owners to bypass the barrier. |
+| Completed package job still reports unknown effects | Read native exit, drainage, verification, output loss, and continuing effects separately. A verified requested version does not prove application health or cessation of independent script effects. Do not infer safe replay or request cleanup from the success label. |
 | History unavailable | Open Diagnostics Health first. Evicted source history still requires a new baseline, not reconstruction. |
 | Trace access but no events | Expected: this console has no active tracing policy. Availability alone never starts collection. |
 | Empty, partial, stale, or lost data | Inspect capabilities, source, age, limitations, and continuity. Refresh deliberately; do not infer healthy absence. |

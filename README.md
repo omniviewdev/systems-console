@@ -64,7 +64,7 @@ make build brokers
 ./dist/systems-console --local
 ```
 
-Make disables neighboring Go workspaces and automatic toolchain downloads. A cold module cache can still need network access. [Development and packaging](docs/packaging.md) covers offline caches, `make check`, and `make bundle VERSION=v0.1.0`; that version label is an example, not a published release.
+Make disables neighboring Go workspaces and automatic toolchain downloads. A cold module cache can still need network access. [Pinned SDK and toolchain](docs/acceptance.md#source-and-toolchain) identifies this checkpoint; [development and packaging](docs/packaging.md) covers offline caches, `make check`, and `make bundle VERSION=v0.1.0`. That version label is an example, not a published release.
 
 ## The workspace
 
@@ -101,21 +101,26 @@ Press **`5`** to open Packages. **Tab/Shift+Tab** cycles five focused views:
 | **Providers** | Inspect inventory support, field coverage, read status, and engine evidence. `v` opens it; `d` reveals provenance. |
 
 <p align="center">
-  <img src="docs/assets/package-catalog.gif" width="960" alt="The real package browser searches official Homebrew metadata and opens compact, aligned formula details." />
+  <img src="docs/assets/package-updates.gif" width="782" alt="Actual owned Homebrew fixture: a native update candidate, an APPLYING job, then native exit 0 and VERIFIED with output loss and unknown continuing effects still visible." />
 </p>
 
-Actual public-catalogue browsing: explicit HTTPS refresh, cached search, native versions and compact facts. No package commands or writes. [Recording evidence](docs/evidence/package-catalogue-demo.json).
+Real owned Homebrew fixture: **Updates → APPLYING → VERIFIED**. These are condensed captured stages—not a full workflow or timing record. Required full review and exact typed approval are omitted from this demo.
+
+The full receipt retains **1.0.0 + 2.0.0** before, then **1.0.0 + 2.0.0 + 3.0.0** after. Exit **0** and complete drainage do not erase **1 B discarded/truncated** or **Effects unknown: true**. [Native evidence](docs/evidence/package-managed-native.json) · [Catalogue-only demo](docs/assets/package-catalog.gif) ([evidence](docs/evidence/package-catalogue-demo.json)).
 
 ```mermaid
 flowchart LR
-    Native[Native installed files] --> Inventory[Installed / Providers]
-    Public[Official Homebrew HTTPS] -->|r: explicit refresh| Cache[Available cache]
-    Owner[Operator-started durable owner] -->|r: granted native query| Updates[Updates]
-    Updates -->|u: review, a: exact typed phrase| Apply[Granted formula upgrade]
-    Apply --> Jobs[Retained Jobs]
+    Console[Console views] --> SDK[Shared typed SDK]
+    SDK --> Broker[Transient Broker]
+    Broker --> Read[Installed files / public catalogue cache]
+    Broker -->|Explicit socket and grants| Owner[Operator-started owner]
+    Owner -->|Explicit native query| Updates[Updates snapshot]
+    Owner -->|Full review + exact typed approval| Worker[Independent typed worker]
+    Worker --> Brew[Reviewed Homebrew]
+    Worker --> Jobs[Retained Jobs receipts]
 ```
 
-**Nothing here starts an owner or upgrades a package automatically.** Socket access, native queries, and formula upgrades are separate opt-ins. Native execution requires the reviewed Homebrew core `1cd7b3e1341b257955f5d31106637d7696019129` and the owner's remaining code/configuration/trust checks. A matching digest is not support for an unknown interface; do not downgrade production Homebrew to match.
+**Nothing starts an owner or upgrades a package automatically.** `--package-catalogue`, `--package-owner`, `--package-queries`, and `--package-upgrades` opt into separate roles under explicit `--local`; saved targets use their own grants. Native execution requires reviewed Homebrew core `1cd7b3e1341b257955f5d31106637d7696019129` and the owner's remaining code/configuration/trust checks. A matching digest is not support for an unknown interface; do not downgrade production Homebrew to match.
 
 For an eligible exact formula, **`u`** opens the complete **native current-policy effect envelope**. Read every target and disclosure, then **`a`** opens the exact phrase prompt. Enter alone never applies. Approval is **not a frozen dependency/version plan** or a sandbox. **Casks remain read-only**, including `latest` and `auto_updates` cases.
 
@@ -164,7 +169,7 @@ Detailed [usage and security boundaries](docs/usage.md) explain grants, provider
 
 This is a private development integration, not a published stable release. The [acceptance ledger](docs/acceptance.md) records native and offline-bundle scenarios, checks, and their limits. Hosted CI is configured, not claimed to have passed; it requires an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private dependency. Cross-builds do not establish native acceptance.
 
-The new package workspace and durable-owner native update flow still await acceptance. Existing process/service visuals and the actual GIF above do not prove those newer workflows or represent unrecorded package screens.
+Native package acceptance covers one owned macOS Homebrew formula, complete review at both terminal sizes, an actual typed Console upgrade, and SDK worker continuity across client closure and listener restart. An earlier indeterminate admission remains fenced and unchanged. This does not establish native Linux package execution, cask execution, another manager, or performance acceptance.
 
 ## Go deeper
 

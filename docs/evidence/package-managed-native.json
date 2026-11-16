@@ -1,0 +1,173 @@
+{
+  "schema": "package-managed-native-console-v1",
+  "observed_on": "2026-11-16",
+  "console_checkpoint": "f68526b",
+  "sdk": {
+    "module": "github.com/omniviewdev/systems-broker",
+    "immutable_version": "v0.1.1-0.20261116084010-bf5ed8db0ace",
+    "source_commit_prefix": "bf5ed8db0ace",
+    "workspace_or_replace": false
+  },
+  "toolchain": {
+    "go": "1.27.4",
+    "golden_golangci_lint": "2.15.0",
+    "scope": "Source/toolchain identity; this documentation delivery ran no application builds, tests, linters, formatters, or native package operations."
+  },
+  "native_artifacts": {
+    "console_sha256": "874c88ec59d58d2b3f3f6b517dcc41826bdcd10a88eb6fa24c104ed6e1345b0e",
+    "broker_sha256": "fa56c0a7a25a99b977fc8ee7205910a47a06567172def638a53037b1b5d63d91",
+    "private_binding_receipt": ".test/package-management-wave6/console-lab2-2-to-3/ready-private.json"
+  },
+  "native_scope": {
+    "os": "darwin",
+    "arch": "arm64",
+    "provider": "Genuine Homebrew in an owned isolated fixture prefix",
+    "target": "omniviewlab/native/omniview-native-fixture",
+    "reviewed_homebrew_core": "1cd7b3e1341b257955f5d31106637d7696019129",
+    "explicit_fixture_trust_policy": "darwin-admin-git-v1",
+    "production_default_trust_policy": "strict-v1",
+    "mocked": false,
+    "owner_started_explicitly_by_operator": true,
+    "console_sdk_or_transient_broker_auto_started_owner": false,
+    "cleanup_requested": false
+  },
+  "workspace": {
+    "views": ["Installed", "Available", "Updates", "Jobs", "Providers"],
+    "inventory": "Command-free installed evidence; earlier browsing records retain their own capture scope.",
+    "catalogue": "Official HTTPS source refresh requires explicit r; search, paging, row movement, and source selection read the cache only.",
+    "native_updates": "Exact enrolled provider selection, separate explicit native query, fresh complete proposal, full effect review, exact typed approval, and retained Jobs receipts.",
+    "authority": "Catalogue, owner socket, native queries, and formula upgrades are separate default-off roles; socket access alone grants no native execution.",
+    "ownership": "Console owns presentation/input; shared typed SDK owns workflows; transient Broker enforces grants; operator-started owner admits work; typed worker owns native wait, drainage, verification, and settlement."
+  },
+  "read_only_review_captures": [
+    {
+      "terminal": {"columns": 120, "rows": 40},
+      "source_png": {"width": 1260, "height": 1050},
+      "contiguous_review_page_captures": 3,
+      "fully_reviewed_lines": 83,
+      "authorized_submission": false,
+      "private_start_image": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/pre-120x40/images/120x40/06-full-review-page-00-private.png",
+      "start_image_sha256": "0624367c5d6523cdbc79554fe7b545994bc77a9e063bb7e7fbf60531d4bdab4f",
+      "private_fully_read_image": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/pre-120x40/images/120x40/06-full-review-fully-read-private.png",
+      "fully_read_image_sha256": "f6de02ce6da0bd209a9b08d1129f3b73f1484fe17b036e536eabbfaca3086efd"
+    },
+    {
+      "terminal": {"columns": 80, "rows": 24},
+      "source_png": {"width": 860, "height": 650},
+      "contiguous_review_page_captures": 7,
+      "fully_reviewed_lines": 103,
+      "authorized_submission": false,
+      "private_start_image": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/pre-80x24/images/80x24/06-full-review-page-00-private.png",
+      "start_image_sha256": "440741973972d013bd739b168b626b583ea8cb510c79146ff2e2f7428080b3d7",
+      "private_fully_read_image": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/pre-80x24/images/80x24/06-full-review-fully-read-private.png",
+      "fully_read_image_sha256": "2c2e863ee71b316d93917fde2cce1cba0e15a9ef3b21b46767b7875337caaa78"
+    }
+  ],
+  "console_native_result": {
+    "case_id": "native-lab2-console-2-to-3-worker-continuity",
+    "terminal": {"columns": 120, "rows": 40},
+    "private_result": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/result-private.json",
+    "result_sha256": "506ef94046c547c2cb4e5ff9c1ff98d433387f95ea3373e95cfa8d32089ff867",
+    "private_technical_receipt": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/apply-120x40/11-real-job-technical-complete-private.txt",
+    "technical_receipt_sha256": "2d4d11f3cc1e531c0017fc22e5fd7b5b1e69ab443c51d1d11eece8a03a1186b5",
+    "full_review_then_exact_typed_approval": true,
+    "submitted_once": true,
+    "native_retry": false,
+    "direct_sdk_or_brew_substitute": false,
+    "applying_visible": true,
+    "phase": "COMPLETED",
+    "submission": "SUBMITTED",
+    "native": {"outcome": "SUCCEEDED", "started": true, "exited": true, "exit_code": 0},
+    "requested_target_verification": {
+      "status": "VERIFIED",
+      "complete_before_installed_versions": ["1.0.0", "2.0.0"],
+      "complete_after_installed_versions": ["1.0.0", "2.0.0", "3.0.0"],
+      "expected_current_version": "3.0.0",
+      "scope": "Exact requested native candidate appears among installed versions; not application health or cessation of independent script effects."
+    },
+    "output": {
+      "stdout_bytes": 322,
+      "stderr_bytes": 522,
+      "retained_bytes": 843,
+      "discarded_bytes": 1,
+      "truncated": true,
+      "drainage_complete": true
+    },
+    "active_barrier": false,
+    "continuing_effects_unknown": true,
+    "version_scope": "2-to-3 describes the linked baseline and requested candidate, not exclusive installed-version lists; older kegs remained installed."
+  },
+  "separate_sdk_continuity": {
+    "case_id": "native-lab2-sdk-1-to-2-worker-continuity",
+    "private_path_base": "Sibling systems-broker repository; references identify private evidence, not published raw payloads.",
+    "private_summary": "../systems-broker/.test/package-management-wave6/native-upgrade-proof2/evidence/final-sanitized-summary.json",
+    "summary_sha256": "ef6e28a9ca946e4b8dc8d6cee547b1b12fa7fe40ff11ec2b159a6d469809c143",
+    "private_terminal_receipt": "../systems-broker/.test/package-management-wave6/native-upgrade-proof2/evidence/terminal-by-key.json",
+    "terminal_receipt_sha256": "97f8ab7b2b95302ce1115471bd017c3945fcd2a44587361740cc0208fd551ec7",
+    "initiating_client_closed_before_followup": true,
+    "same_worker_and_native_child_observed_with_listener_stopped": true,
+    "read_only_lookup_after_listener_restart": true,
+    "native_exit_code": 0,
+    "requested_target_verification": "VERIFIED",
+    "complete_before_installed_versions": ["1.0.0"],
+    "complete_after_installed_versions": ["1.0.0", "2.0.0"],
+    "expected_current_version": "2.0.0",
+    "output": {"discarded_bytes": 2, "truncated": true, "drainage_complete": true},
+    "active_barrier": false,
+    "continuing_effects_unknown": true,
+    "duplicate_original_submission_returned_existing_job": true,
+    "mismatched_intent_digest_rejected": true,
+    "scope": "Separate SDK ownership/idempotency proof, not a Console UI run or timing benchmark."
+  },
+  "preserved_unsettled_predecessor": {
+    "case": "Separate earlier native-lab admission",
+    "phase": "INDETERMINATE",
+    "submission": "MAY_HAVE_SUBMITTED",
+    "native_outcome": "unknown",
+    "target_verification": "unknown",
+    "active_barrier": true,
+    "cleared_retried_deleted_modified_or_settled_by_successful_case": false,
+    "recovery": "Read-only evidence only; missing start evidence or a successful independent prefix never authorizes replay."
+  },
+  "public_demo": {
+    "asset": "docs/assets/package-updates.gif",
+    "sha256": "db5ce69f42abe8a9a16ad5d4d8f980dab0c456ed5450e81afca5b65df1c3d816",
+    "bytes": 119921,
+    "dimensions": {"width": 782, "height": 369},
+    "source_terminal": {"columns": 120, "rows": 40},
+    "source_png": {"width": 1260, "height": 1050},
+    "consistent_crop": {"x": 24, "y": 47, "width": 782, "height": 369},
+    "frames": 3,
+    "editorial_duration_seconds": 11,
+    "editorial_frame_holds_seconds": [3, 3, 5],
+    "caption": "Real owned Homebrew fixture, condensed Updates / APPLYING / verified-success stages; not a full workflow or timing record. Required full review and exact typed approval are omitted from the demo.",
+    "conversion": "ImageMagick cropped three actual captured PNGs and encoded GIF palette colors. No generated terminal frames, recoloring, synthetic output, or substituted stages.",
+    "verification": "Full FFmpeg decode passed; ffprobe counted all three 782x369 frames. Visually inspected every decoded frame from the final GIF.",
+    "privacy": "The identical left-data-area crop excludes private scope paths and job identifiers. Full review, approval screens, exact phrases, attempt tokens, and raw payloads are not published.",
+    "private_source_images": [
+      {
+        "stage": "Updates",
+        "path": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/apply-120x40/images/120x40/03-native-updates-private.png",
+        "sha256": "791050cf2552d8c00f0741328cc6f7578e2bce7a3a7dd529828586352812e0fc"
+      },
+      {
+        "stage": "APPLYING",
+        "path": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/apply-120x40/images/120x40/09-real-applying-details-private.png",
+        "sha256": "bd35665dba622bc85b6fd1dfcac96dcecf5f3fa38ddecf44ff0fd0d8c11a8e10"
+      },
+      {
+        "stage": "Native exit 0 and requested-target VERIFIED, with explicit output loss and continuing-effect uncertainty",
+        "path": ".test/package-management-wave6/console-lab2-2-to-3/console-lab2-2-to-3-qvz67bm1/apply-120x40/images/120x40/10-real-job-outcome-page-00-private.png",
+        "sha256": "ffdef9bd232c8952ff976754944d3f2d23de12ac85d9fbd80ea004cf043ce8ce"
+      }
+    ],
+    "existing_catalogue_gif_changed": false
+  },
+  "limits": [
+    "One owned isolated macOS arm64 Homebrew formula workflow; no native Linux package-execution acceptance.",
+    "No cask execution, dpkg/APK transactions, other-manager execution, production-prefix support, or performance claim.",
+    "Native current-policy approval is not a frozen dependency/version plan, transaction, rollback guarantee, or sandbox.",
+    "Exit 0, complete drainage, cleared completed-job barrier, and requested-target verification do not erase output loss or continuing-effect uncertainty.",
+    "Private relative source paths bind retained evidence only; raw review/approval screens and payloads remain private."
+  ]
+}

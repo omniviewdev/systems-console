@@ -5,8 +5,8 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 ## Source and toolchain
 
 - Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
-- Real pinned dependency: `github.com/omniviewdev/systems-broker` at `v0.1.1-0.20261115233206-f3aac136536b`; earlier evidence below names its own preceding broker checkpoint.
-- Console core milestone: `ea64f5b`; runtime acceptance fixes follow that checkpoint.
+- Real pinned dependency: `github.com/omniviewdev/systems-broker` at immutable `v0.1.1-0.20261116084010-bf5ed8db0ace`; earlier evidence below retains its own preceding Broker checkpoint.
+- Console core milestone: `ea64f5b`; native package capture checkpoint: `f68526b`. Historical checks below retain their original scope.
 - No production module replacements or neighboring workspace. The temporary integration workspace was removed; standalone immutable-dependency checks passed.
 - Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
 
@@ -174,4 +174,48 @@ Root, selection and expanded inspectors use aligned description-list fields: mut
 
 [Native observation evidence](evidence/rich-panels-native.json) adds actual CPU/memory bars and sampled histories, compact network/identity/capability/diagnostic facts, selected service facts and columned modal help at 120×40 and 80×24. Recorder PTYs now exactly match application PTYs, avoiding unused tmux fill around captures. Unknown coverage and native limitations remain visible; diagnostic transport tails require explicit `d`.
 
-[Initial package browsing evidence](evidence/package-browsing-stage1.json) records real installed evidence and explicitly refreshed official formula/cask catalogues through the actual local application. Native visual review rejected its policy/hash-heavy inspector. The [accepted scan-first checkpoint](evidence/package-cards-native.json) replaces that hierarchy with compact facts, word-wrapped values and explicit `d` technical evidence. Fourteen fresh native captures pass at both terminal sizes; scoped races, whole-module zero-issue golden lint and a standalone immutable-SDK build pass without a workspace or replacement. These scenarios do not start an owner or grant package execution. Real native update acceptance exposed generated `core.fsmonitor=false` compatibility; its safe fix and SDK/Console update/disconnect proof remain pending.
+[Initial package browsing evidence](evidence/package-browsing-stage1.json) records real installed evidence and explicitly refreshed official formula/cask catalogues through the actual local application. Native visual review rejected its policy/hash-heavy inspector. The [accepted scan-first checkpoint](evidence/package-cards-native.json) replaces that hierarchy with compact facts, word-wrapped values and explicit `d` technical evidence. Fourteen fresh native captures pass at both terminal sizes; scoped races, whole-module zero-issue golden lint and a standalone immutable-SDK build pass without a workspace or replacement. Those browsing scenarios did not start an owner or grant package execution. Their recorded native-management limitations are historical; the separate owned-fixture result follows.
+
+## Native package management: owned fixture acceptance
+
+[Native package evidence](evidence/package-managed-native.json) binds actual captures and retained receipts to Console `f68526b`, immutable SDK/Broker `bf5ed8db0ace`, and the source-bound native binaries. Execution used a genuine Homebrew installation in one owned isolated macOS arm64 prefix, with explicit fixture-only `darwin-admin-git-v1` trust policy. The production default remains `strict-v1`; no production-prefix compatibility or broader trust approval is inferred.
+
+The five package views are Installed, Available, Updates, Jobs, and Providers. Earlier browsing evidence covers command-free inventory and explicit official catalogue refresh; search and paging stay cache-only. These managed scenarios add exact enrolled-provider discovery, explicit native query, complete effect review, actual typed approval, and retained Jobs evidence. Console uses the shared typed SDK and transient Broker; an operator started the owner separately. Neither Console startup nor opening a package tab installed or auto-started it.
+
+### Actual terminal review and submission
+
+- **120 × 40:** actual native provider/update facts and all three review pages; the read-only review reached **83/83 lines**.
+- **80 × 24:** actual compact facts and all seven review pages; the read-only review reached **103/103 lines**.
+- Both read-only sessions closed review without authorization. All eight effect boundaries were presented: code, network, cache, dependencies, scripts, cleanup, elevation, and external races.
+- A separate **120 × 40** actual Console session requested fresh evidence, completed full review, opened approval, typed the exact displayed phrase, and submitted once. It visibly displayed **APPLYING** before the final receipt. No direct SDK/`brew` substitute, native retry, or automatic apply produced this Console result.
+
+### Observed Console result
+
+| Evidence | Observed value |
+| --- | --- |
+| Requested native candidate | **3.0.0** for the owned fixture formula |
+| Phase / submission | `COMPLETED` / `SUBMITTED` |
+| Native result | Started, exited, `SUCCEEDED`, exit **0** |
+| Independent requested-target verification | `VERIFIED`; expected **3.0.0** |
+| Complete installed versions before | **1.0.0, 2.0.0** |
+| Complete installed versions after | **1.0.0, 2.0.0, 3.0.0** |
+| Output | stdout **322 B**, stderr **522 B**, retained **843 B**, discarded **1 B** |
+| Drainage / loss | Complete **true**; truncated **true** |
+| Active barrier | **false** for this completed job |
+| Continuing effects | **unknown: true** |
+
+Older kegs remained installed; “2 to 3” names the linked baseline and requested candidate, not exclusive installed-version lists. The Console's compact facts show one version plus a count; technical evidence retains every native before/after version. Exit 0 and drainage completion do not recover the discarded byte, prove application health, or establish cessation of independent script effects. No cleanup or rollback was requested.
+
+### Separate SDK continuity proof
+
+The preceding real SDK fixture operation requested **2.0.0**, retained **1.0.0 and 2.0.0**, and completed after its initiating client closed and the owner listener stopped/restarted. Recorded native processes show the same typed worker and Homebrew child while the listener was absent. Read-only lookup through the restarted listener returned native exit **0**, complete drainage, and requested-target `VERIFIED`. A duplicate original submission returned the existing job; a mismatched intent digest was rejected. This is ownership/idempotency evidence, not a second Console UI run.
+
+That SDK receipt independently reported **2 B discarded**, truncation **true**, and continuing effects **unknown: true**. Its cleared barrier does not imply lossless diagnostics or containment of every native script effect.
+
+### Preserved uncertainty and public demonstration limits
+
+The earlier, separate `native-lab` admission remains **`INDETERMINATE` / `MAY_HAVE_SUBMITTED`**, with unknown native/verification outcomes and its active barrier retained. The successful isolated-prefix work did **not** clear, retry, delete, modify, or settle that case. Missing start evidence is not safe replay authority.
+
+The public [package update GIF](assets/package-updates.gif) contains only three cropped actual 120 × 40 PNG captures: Updates, APPLYING, and the verified result. All decoded frames received visual review; full FFmpeg decoding passed. The same **782 × 369** left-data-area crop removes private scope paths and job identifiers. Full review, exact phrases, tokens, and approval screens remain private. Its **11 seconds** are editorial frame holds, not native elapsed time or a benchmark; required review and exact typed approval are omitted from the demonstration.
+
+These results establish one owned macOS arm64 Homebrew formula workflow. They do not establish native Linux package execution, cask execution, dpkg/APK transactions, another manager, production-prefix support, a performance guarantee, or universal cessation of native effects.
