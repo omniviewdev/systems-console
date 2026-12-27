@@ -60,7 +60,7 @@ func (model *Model) deviceProbe() string {
 	case interfaceRows:
 		return probeInterfaceDetail
 	case hostRows, cpuRows, mountRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
-		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows:
+		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows, groupRows:
 		return ""
 	}
 	return ""
@@ -127,7 +127,7 @@ type deviceNote struct {
 func (devices *deviceDetails) unavailable() deviceNote {
 	switch devices.state {
 	case deviceNotRequested:
-		return deviceNote{text: "not requested", tone: detailWarning, blocked: true}
+		return deviceNote{text: notRequestedText, tone: detailWarning, blocked: true}
 	case deviceNotGranted:
 		return deviceNote{text: deviceNotGrantedText, tone: detailWarning, blocked: true}
 	case deviceLoading:

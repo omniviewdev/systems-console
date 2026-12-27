@@ -8,10 +8,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
+
 	"github.com/omniviewdev/systems-console/internal/config"
 	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/session"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
 func TestHelpModalLayoutAllDestinations(t *testing.T) {

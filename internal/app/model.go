@@ -8,6 +8,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
+
 	"github.com/omniviewdev/systems-console/internal/config"
 	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/panes/files"
@@ -16,7 +18,6 @@ import (
 	"github.com/omniviewdev/systems-console/internal/panes/processes"
 	"github.com/omniviewdev/systems-console/internal/panes/services"
 	"github.com/omniviewdev/systems-console/internal/session"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
 

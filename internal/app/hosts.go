@@ -9,8 +9,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/omniviewdev/systems-broker/pkg/sshconfig"
+
 	"github.com/omniviewdev/systems-console/internal/config"
-	"github.com/omniviewdev/systems-console/internal/sshconfig"
 )
 
 type hostChoice struct {
@@ -115,7 +116,8 @@ func (model *Model) chooseHost() tea.Cmd {
 	model.connecting, model.err = true, ""
 	id, ctx, path, alias := model.connectID, model.ctx, model.settings.SSHConfig, choice.alias
 	return func() tea.Msg {
-		server, err := sshconfig.Resolve(ctx, path, alias)
+		target, err := sshconfig.Resolve(ctx, path, alias)
+		server := config.FromTarget(&target)
 		return resolvedMsg{id: id, server: &server, err: err}
 	}
 }

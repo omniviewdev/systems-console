@@ -67,7 +67,7 @@ func (model *Model) layout() paneLayout {
 // hasSummary reports whether the active table has a two-line header over its rows.
 func (model *Model) hasSummary() bool {
 	mode := model.current().mode
-	return mode == mountRows || mode == cpuRows || mode == diskRows
+	return mode == mountRows || mode == cpuRows || mode == diskRows || mode == groupRows
 }
 
 func (model *Model) tableSummary(width int) string {
@@ -77,6 +77,9 @@ func (model *Model) tableSummary(width int) string {
 	}
 	if mode == diskRows {
 		return model.ioPressureSummary(width)
+	}
+	if mode == groupRows {
+		return model.groupHeader(width)
 	}
 	return model.mountSummary(width)
 }
@@ -265,7 +268,7 @@ func (model *Model) ageBadge() string {
 func (model *Model) enumeratedView() bool {
 	switch model.current().mode {
 	case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
-		identityRows, capabilityRows, schemaRows, traceAccessRows:
+		identityRows, capabilityRows, schemaRows, traceAccessRows, groupRows:
 		return true
 	case hostRows, cpuRows, metadataRows, diagnosticRows, historyRows, pressureRows, logRows:
 		return false
@@ -295,6 +298,11 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "Enter", Action: "Toggle selected facts", Group: helpGroupInspect},
 		{Keys: "[ / ]", Action: "Scroll selected detail", Group: helpGroupInspect},
 		{Keys: "d", Action: "Toggle diagnostic context", Group: helpGroupInspect},
+		{
+			Keys:   "o",
+			Action: "Groups: choose the cgroup root to read below (needs resource_groups)",
+			Group:  helpGroupBrowse,
+		},
 		{Keys: "Esc", Action: "Back / close selected detail", Group: helpGroupInspect},
 		{Keys: "Enter", Action: "Finish search", Group: helpGroupSearch},
 		{Keys: "Esc", Action: "Cancel / clear search", Group: helpGroupSearch},

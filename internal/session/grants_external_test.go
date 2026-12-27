@@ -41,6 +41,8 @@ func grantServer(t *testing.T, server *config.Server, profile string) {
 	t.Fatalf("no profile field %q", profile)
 }
 
+const launchAttempts = 5
+
 func localArguments(t *testing.T, profile string) string {
 	t.Helper()
 	directory := t.TempDir()
@@ -52,11 +54,13 @@ func localArguments(t *testing.T, profile string) string {
 	}
 	server := config.Server{ID: "local", Name: "Local", Local: true, Broker: broker}
 	grantServer(t, &server, profile)
-	opened, _ := session.Open(t.Context(), &config.Settings{}, &server, nil) // the fake broker does not negotiate
-	if opened != nil {
-		_ = opened.Close()
-	}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	// A script written while another test forks can fail to start with "text file busy", because
+	// the child inherits the still-open write descriptor. That is a test-harness race, so retry.
+	for range launchAttempts {
+		opened, _ := session.Open(t.Context(), &config.Settings{}, &server, nil) // the fake broker does not negotiate
+		if opened != nil {
+			_ = opened.Close()
+		}
 		if data, err := os.ReadFile(recorded); err == nil && len(data) > 0 {
 			return string(data)
 		}
@@ -151,6 +155,27 @@ func TestRemoteLaunchPassesEachGrantAsExactlyItsOwnArgument(t *testing.T) {
 			) + `\n`
 			if !regexp.MustCompile(mapping).MatchString(command) {
 				t.Fatalf("launch script does not map %s to --%s", snake(grant.Broker), kebab(grant.Broker))
+			}
+		})
+	}
+}
+
+// A console-only grant gates a console read; it must never reach the broker as a launch argument.
+func TestConsoleOnlyGrantsAddNoBrokerArgument(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the recording broker is a POSIX script")
+	}
+	for _, grant := range config.ConsoleGrants() {
+		t.Run(grant.Profile, func(t *testing.T) {
+			t.Parallel()
+			data := localArguments(t, grant.Profile)
+			if strings.Contains(data, "--allow-") {
+				t.Fatalf("console grant %s reached the broker: %q", grant.Profile, data)
+			}
+			remote := remoteCommand(t, grant.Profile)
+			if enabled := enabledVariables(remote); len(enabled) != 0 {
+				t.Fatalf("console grant %s enabled deployment variables %v", grant.Profile, enabled)
 			}
 		})
 	}

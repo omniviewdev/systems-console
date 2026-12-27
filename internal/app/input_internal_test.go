@@ -9,9 +9,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
+
 	"github.com/omniviewdev/systems-console/internal/config"
 	"github.com/omniviewdev/systems-console/internal/session"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
 func testRoot(t *testing.T) *Model {

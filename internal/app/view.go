@@ -71,7 +71,11 @@ func (model *Model) bodyFor(current screen) string {
 		if model.prompt == nil {
 			return model.dialog("Authentication", "Cancelled", noticeDialogWidth)
 		}
-		return model.dialog(ui.Safe(model.prompt.prompt.Title),
+		title := ui.Safe(model.prompt.prompt.Title)
+		if hop := model.prompt.prompt.Target; hop != "" {
+			title += " · " + ui.Safe(hop)
+		}
+		return model.dialog(title,
 			ui.SafeLines(model.prompt.prompt.Message, authPromptLines)+"\n\n"+model.input.View()+
 				"\n\nEnter Continue    Esc Cancel", model.width-frameColumns)
 	case screenTrust:

@@ -30,7 +30,7 @@ func validateLocalAuthority(options *arguments) error {
 			options.process || options.noFilesystem || options.observationGrants()) {
 		return errors.New(
 			"--root, --read-content, --observe-metadata, --process-control, --process-detail, " +
-				"--process-inventory, --service-processes, --logs, and --no-filesystem require explicit --local",
+				"--process-inventory, --service-processes, --logs, --resource-groups, and --no-filesystem require explicit --local",
 		)
 	}
 	if !options.local && options.packageManagement != (packagecontrol.Policy{}) {
@@ -56,7 +56,8 @@ func validateLocalAuthority(options *arguments) error {
 // observationGrants reports whether any read-only observation that needs its own
 // broker launch grant was requested.
 func (options *arguments) observationGrants() bool {
-	return options.processDetail || options.processInventory || options.serviceProcesses || options.logs
+	return options.processDetail || options.processInventory || options.serviceProcesses || options.logs ||
+		options.resourceGroups
 }
 
 func localRoots(options *arguments) (rootFlags, error) {

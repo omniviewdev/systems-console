@@ -93,36 +93,51 @@ func TestEveryBrokerLaunchPermissionHasAGrantOrAReasonToIgnoreIt(t *testing.T) {
 	}
 }
 
-// TestLaunchGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag checks the profile field and flag of each grant.
-func TestLaunchGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag(t *testing.T) {
-	t.Parallel()
+type grantCase struct{ name, profile, flag string }
+
+func allGrantCases() []grantCase {
+	cases := make([]grantCase, 0, len(config.LaunchGrants())+len(config.ConsoleGrants()))
 	for _, grant := range config.LaunchGrants() {
-		field, found := jsonField(t, grant.Profile)
+		cases = append(cases, grantCase{grant.Broker, grant.Profile, grant.Flag})
+	}
+	for _, grant := range config.ConsoleGrants() {
+		cases = append(cases, grantCase{"console:" + grant.Profile, grant.Profile, grant.Flag})
+	}
+	return cases
+}
+
+// TestGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag checks the profile field and flag of each grant,
+// broker launch permissions and console-only grants alike.
+func TestGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag(t *testing.T) {
+	t.Parallel()
+	cases := allGrantCases()
+	for _, grant := range cases {
+		field, found := jsonField(t, grant.profile)
 		if !found || field.Type.Kind() != reflect.Bool {
-			t.Errorf("%s: profile field %q is missing or not a boolean", grant.Broker, grant.Profile)
+			t.Errorf("%s: profile field %q is missing or not a boolean", grant.name, grant.profile)
 			continue
 		}
 		var zero config.Server
 		if reflect.ValueOf(zero).FieldByName(field.Name).Bool() {
-			t.Errorf("%s: default profile grants it", grant.Broker)
+			t.Errorf("%s: default profile grants it", grant.name)
 		}
-		if grant.Flag == "" {
+		if grant.flag == "" {
 			continue
 		}
-		options, err := parseArguments([]string{"--local", "--" + grant.Flag})
+		options, err := parseArguments([]string{"--local", "--" + grant.flag})
 		if err != nil {
-			t.Errorf("%s: flag --%s rejected: %v", grant.Broker, grant.Flag, err)
+			t.Errorf("%s: flag --%s rejected: %v", grant.name, grant.flag, err)
 			continue
 		}
 		server, err := localServer(options)
 		if err != nil {
-			t.Fatalf("%s: local server: %v", grant.Broker, err)
+			t.Fatalf("%s: local server: %v", grant.name, err)
 		}
 		value := reflect.ValueOf(*server)
-		for _, other := range config.LaunchGrants() {
-			otherField, _ := jsonField(t, other.Profile)
-			if got := value.FieldByName(otherField.Name).Bool(); got != (other.Broker == grant.Broker) {
-				t.Errorf("--%s sets %s to %v", grant.Flag, other.Profile, got)
+		for _, other := range cases {
+			otherField, _ := jsonField(t, other.profile)
+			if got := value.FieldByName(otherField.Name).Bool(); got != (other.name == grant.name) {
+				t.Errorf("--%s sets %s to %v", grant.flag, other.profile, got)
 			}
 		}
 	}

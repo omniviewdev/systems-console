@@ -57,6 +57,7 @@ type arguments struct {
 	processInventory  bool
 	serviceProcesses  bool
 	logs              bool
+	resourceGroups    bool
 	noMouse           bool
 	version           bool
 }
@@ -110,6 +111,8 @@ func parseArguments(args []string) (*arguments, error) {
 		"allow --local process membership for one selected native service")
 	flags.BoolVar(&options.logs, "logs", false,
 		"allow --local native log discovery, history and live messages (messages may contain secrets)")
+	flags.BoolVar(&options.resourceGroups, "resource-groups", false,
+		"allow --local reads of Linux cgroup v2 resource groups below a root you choose")
 	addPackageFlags(flags, &options.packageManagement)
 	flags.BoolVar(&options.noMouse, "no-mouse", false, "disable terminal mouse reporting")
 	flags.BoolVar(&options.version, "version", false, "print build information without starting a terminal")
@@ -202,6 +205,7 @@ func localServer(options *arguments) (*config.Server, error) {
 		ProcessInventory:  options.processInventory,
 		ServiceProcesses:  options.serviceProcesses,
 		Logs:              options.logs,
+		ResourceGroups:    options.resourceGroups,
 		PackageManagement: options.packageManagement,
 	}, nil
 }

@@ -8,9 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -18,9 +16,11 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
+	"github.com/omniviewdev/systems-broker/pkg/sshroute"
+
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
 
 	"github.com/omniviewdev/systems-console/internal/config"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
 const (
@@ -38,9 +38,8 @@ type Session struct {
 	cancel    context.CancelFunc
 	broker    *client.Client
 	server    *config.Server
-	route     *sshRoute
+	route     *sshroute.Conn
 	localDir  string
-	auth      []io.Closer
 	epoch     uint64
 	closeOnce sync.Once
 }
@@ -128,9 +127,6 @@ func (s *Session) Close() error {
 		}
 		if s.route != nil {
 			s.closeErr = errors.Join(s.closeErr, s.route.Close())
-		}
-		for _, closer := range slices.Backward(s.auth) {
-			s.closeErr = errors.Join(s.closeErr, closer.Close())
 		}
 		if s.localDir != "" {
 			s.closeErr = errors.Join(s.closeErr, os.RemoveAll(s.localDir))

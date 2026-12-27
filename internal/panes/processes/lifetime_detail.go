@@ -3,6 +3,7 @@ package processes
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -67,6 +68,7 @@ func lifetimeDetail(ctx context.Context, broker *client.Client, ref *v1.ProcessR
 	lines := []string{"Verified-lifetime detail" + partialMark(batch.GetMetadata())}
 	lines = append(lines, memoryFacts(detail)...)
 	lines = append(lines, usageFacts(detail)...)
+	lines = append(lines, namespaceFacts(detail.GetNamespaces())...)
 	return append(lines, cgroupFacts(detail.GetCgroup())...)
 }
 
@@ -114,6 +116,48 @@ func usageFacts(detail *v1.ProcessDetail) []string {
 			" · interrupt wakeups "+countFact(status, detail.InterruptWakeups != nil, detail.GetInterruptWakeups()))
 	}
 	return lines
+}
+
+// namespaceFacts reports Linux namespace identities and ID translations. Each list has its own
+// status: a list is shown only with OK, an empty OK map means "unset", and anything else is named.
+func namespaceFacts(detail *v1.ProcessNamespaceDetail) []string {
+	if detail == nil {
+		return nil
+	}
+	lines := []string{"  Namespaces (Linux)"}
+	nested := make([]string, 0, len(detail.GetNestedPids()))
+	for _, pid := range detail.GetNestedPids() {
+		nested = append(nested, strconv.FormatUint(uint64(pid), 10))
+	}
+	lines = append(lines, "    Nested PIDs (broker namespace first): "+
+		listFact(detail.GetNestedPidsStatus(), nested, "none reported"))
+	for _, namespace := range detail.GetNamespaces() {
+		lines = append(lines, "    "+safeFact(namespace.GetType())+": "+
+			factText(namespace.GetStatus(), namespace.Inode != nil, strconv.FormatUint(namespace.GetInode(), 10)))
+	}
+	lines = append(lines,
+		"    UID map: "+listFact(detail.GetUidMapStatus(), idRanges(detail.GetUidMap()), "unset (identity)"),
+		"    GID map: "+listFact(detail.GetGidMapStatus(), idRanges(detail.GetGidMap()), "unset (identity)"))
+	return lines
+}
+
+func listFact(code v1.Code, values []string, empty string) string {
+	if code != v1.Code_OK {
+		return factText(code, false, "")
+	}
+	if len(values) == 0 {
+		return empty
+	}
+	return strings.Join(values, " ")
+}
+
+func idRanges(ranges []*v1.ProcessIDMapRange) []string {
+	values := make([]string, 0, len(ranges))
+	for _, item := range ranges {
+		values = append(values, strconv.FormatUint(uint64(item.GetInside()), 10)+"→"+
+			strconv.FormatUint(uint64(item.GetOutside()), 10)+"+"+strconv.FormatUint(uint64(item.GetCount()), 10))
+	}
+	return values
 }
 
 // cgroupFacts reports the group's limits, not the process's own usage.
@@ -260,9 +304,30 @@ func fileLines(files []*v1.ProcessFile) []string {
 			path = safeFact(file.GetPath())
 		}
 		lines = append(lines, "  fd "+strconv.FormatUint(uint64(file.GetFd()), 10)+" "+accessMode(file.GetAccessMode())+
-			" "+safeFact(file.GetKind())+" "+path)
+			" "+safeFact(file.GetKind())+" "+path+fileExtras(file))
 	}
 	return lines
+}
+
+// fileExtras appends Linux device numbers, the anonymous inode class, and the TUN/TAP interface
+// only when the broker reported them; an absent number is never shown as 0:0.
+func fileExtras(file *v1.ProcessFile) string {
+	var extras string
+	if file.DeviceMajor != nil && file.DeviceMinor != nil {
+		extras += " dev " + strconv.FormatUint(uint64(file.GetDeviceMajor()), 10) + ":" +
+			strconv.FormatUint(uint64(file.GetDeviceMinor()), 10)
+	}
+	if file.FilesystemDeviceMajor != nil && file.FilesystemDeviceMinor != nil {
+		extras += " fs " + strconv.FormatUint(uint64(file.GetFilesystemDeviceMajor()), 10) + ":" +
+			strconv.FormatUint(uint64(file.GetFilesystemDeviceMinor()), 10)
+	}
+	if file.AnonInodeType != nil {
+		extras += " anon " + safeFact(file.GetAnonInodeType())
+	}
+	if file.TunInterface != nil {
+		extras += " tun " + safeFact(file.GetTunInterface())
+	}
+	return extras
 }
 
 func accessMode(mode v1.ProcessFileAccessMode) string {

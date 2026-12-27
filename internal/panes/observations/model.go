@@ -75,6 +75,7 @@ type Model struct {
 	historyToken      client.ResumeToken
 	rows              observationRows
 	devices           deviceDetails
+	groups            groupState
 	history           []*v1.Batch
 	views             []subview
 	epoch             uint64
@@ -155,6 +156,7 @@ func destinationViews(destination pane.ID) []subview {
 			{name: "Mounts", probe: probeHostFilesystems, mode: mountRows},
 			{name: "Disks", probe: probeHostDisks, mode: diskRows},
 			{name: "Pressure", probe: probeHostMetrics, mode: pressureRows},
+			{name: "Groups", probe: probeResourceGroups, mode: groupRows},
 		}
 	case pane.Network:
 		return []subview{
@@ -254,7 +256,7 @@ func (model *Model) clearView() {
 }
 
 // CapturesInput prevents global shortcuts from stealing loaded-row search input.
-func (model *Model) CapturesInput() bool { return model.searching }
+func (model *Model) CapturesInput() bool { return model.searching || model.groups.editing }
 
 // Update handles private epoch-qualified results before active keyboard input.
 func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
@@ -306,9 +308,8 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
-	if model.searching {
-		model.searchKey(event)
-		return nil
+	if model.searching || model.groups.editing {
+		return model.inputKey(event)
 	}
 	if model.current().mode == logRows && event.String() != "tab" && event.String() != "shift+tab" {
 		_, command := model.logs.Update(event)
@@ -318,6 +319,8 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 	case "/":
 		model.searching = true
 		model.Resize(model.width, model.height)
+	case "o":
+		model.startRootEdit()
 	case "tab":
 		return model.changeSubview(1)
 	case "shift+tab":
@@ -327,7 +330,7 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 			model.resyncing = false
 			return model.start(true)
 		}
-	case "enter":
+	case keyEnter:
 		model.details = !model.details
 		model.detailDiagnostics = false
 		model.detailOffset = 0
@@ -337,7 +340,7 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 		model.detailDiagnostics = !model.detailDiagnostics
 		model.detailOffset = 0
 		model.Resize(model.width, model.height)
-	case "esc":
+	case keyEscape:
 		switch {
 		case model.detailDiagnostics:
 			model.detailDiagnostics = false
@@ -362,9 +365,9 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 
 func (model *Model) searchKey(event tea.KeyPressMsg) {
 	switch event.String() {
-	case "enter":
+	case keyEnter:
 		model.searching = false
-	case "esc":
+	case keyEscape:
 		model.searching = false
 		model.query = ""
 	case "backspace", "ctrl+h":
@@ -548,6 +551,9 @@ func (model *Model) emptyReason() string {
 	}
 	if model.metadata == nil {
 		return ui.Safe(model.status)
+	}
+	if model.current().mode == groupRows {
+		return "No groups below " + ui.Safe(model.groupRoot()) + " · o chooses another root"
 	}
 	return "No observed records"
 }

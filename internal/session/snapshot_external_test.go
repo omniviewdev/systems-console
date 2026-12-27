@@ -15,9 +15,10 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
+
 	"github.com/omniviewdev/systems-console/internal/config"
 	"github.com/omniviewdev/systems-console/internal/session"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
 type gatedPrompter struct {
@@ -127,7 +128,10 @@ func TestOpenOwnsAuthorityAcrossAuthenticationPrompt(t *testing.T) {
 	select {
 	case err = <-result:
 		_, structured := errors.AsType[*bootstrap.Error](err)
-		if !errors.Is(err, context.Canceled) || !structured {
+		// Canceled before the launch request left, or after it: then the broker may already run,
+		// and the shared transport reports ErrOutcomeUnknown instead of a plain cancellation.
+		ended := errors.Is(err, context.Canceled) || errors.Is(err, bootstrap.ErrOutcomeUnknown)
+		if !ended || !structured {
 			t.Fatalf("cancellation must retain structured bootstrap stage: %v", err)
 		}
 	case <-time.After(transportTimeout(t)):

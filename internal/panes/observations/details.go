@@ -202,6 +202,8 @@ func detailTitle(row *observationRow) string {
 		return "Host · " + row.metric
 	case pressureRows:
 		return "Pressure · " + row.metric
+	case groupRows:
+		return "Resource group"
 	case cpuRows:
 		if row.cpu.GetIndex() == aggregateCPU {
 			return "All CPUs"
@@ -292,6 +294,8 @@ func (model *Model) rowDetails(text *detailText, row *observationRow) {
 		metricDetails(text, row.metric, diagnosticMetric(row.metric, row.record.GetDiagnostics()))
 	case historyRows:
 		historyDetails(text, row.batch)
+	case groupRows:
+		groupDetails(text, row.record.GetResourceGroup(), model)
 	case logRows:
 		// The logs view renders its own rows and never builds observation rows.
 	}

@@ -26,6 +26,7 @@ func TestHostileRemoteTextNeverReachesTheTerminal(t *testing.T) {
 		lines := detailPreview(record.GetProcess(), batch.GetMetadata())
 		lines = append(lines, memoryFacts(detail)...)
 		lines = append(lines, usageFacts(detail)...)
+		lines = append(lines, namespaceFacts(detail.GetNamespaces())...)
 		lines = append(lines, cgroupFacts(detail.GetCgroup())...)
 
 		model := New(ui.NewTheme(true, true))

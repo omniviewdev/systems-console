@@ -157,6 +157,13 @@ func (model *Model) start(preserve bool) tea.Cmd {
 	if view.mode == logRows {
 		return tea.Batch(dispose, model.startLogs())
 	}
+	model.groups.reset()
+	if view.mode == groupRows && !model.groupsGranted() {
+		model.rows, model.metadata, model.loading = observationRows{model: model}, nil, false
+		model.table.Sync(&model.rows)
+		model.status = groupNotGranted
+		return dispose
+	}
 	ctx, cancel := context.WithCancel(model.session.Context())
 	model.cancel = cancel
 	model.view = &boundedView{ctx: ctx}
@@ -179,6 +186,10 @@ func (model *Model) start(preserve bool) tea.Cmd {
 	}
 	if view.probe == probeCapabilities {
 		request.IntervalMs = capabilityIntervalMS
+	}
+	if view.mode == groupRows {
+		request.Filter = &v1.Filter{ResourceGroups: model.groupSelection()}
+		request.Fields = groupFields()
 	}
 	if view.mode == historyRows {
 		if !model.prepareHistory(request, cancel) {
@@ -254,6 +265,9 @@ func (model *Model) install(batch *v1.Batch) {
 	records, _, _, _ := model.view.state.Snapshot()
 	if model.current().probe == probeHostMetrics {
 		model.updateCPU(records)
+	}
+	if model.current().mode == groupRows {
+		model.updateGroupCPU(records)
 	}
 	if model.current().probe == probeDiagnostics {
 		if token, err := model.view.state.ResumeToken(); err == nil {

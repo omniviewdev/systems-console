@@ -9,6 +9,18 @@ type LaunchGrant struct {
 	Flag    string
 }
 
+// ConsoleGrant is a default-off profile field and flag that gates a console read the broker has
+// no launch permission for. Granting it changes no broker argument.
+type ConsoleGrant struct {
+	Profile string
+	Flag    string
+}
+
+// ConsoleGrants lists every console-side grant.
+func ConsoleGrants() []ConsoleGrant {
+	return []ConsoleGrant{{Profile: "resource_groups", Flag: "resource-groups"}}
+}
+
 // LaunchGrants lists every broker launch permission the console can grant. A permission the
 // console deliberately never grants belongs in the coverage test's ignore list, with a reason.
 func LaunchGrants() []LaunchGrant {

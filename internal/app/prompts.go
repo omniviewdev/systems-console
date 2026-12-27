@@ -6,7 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/omniviewdev/systems-console/internal/sshauth"
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
 )
 
 type promptResponse struct {

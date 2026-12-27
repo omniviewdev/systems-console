@@ -2,6 +2,7 @@ package pane
 
 const (
 	viewDisks      = "Disks"
+	viewGroups     = "Groups"
 	viewLogs       = "Logs"
 	nameFilesystem = "filesystem"
 )
@@ -30,6 +31,7 @@ func RecordViews() map[string]RecordView {
 		"socket":            {Pane: Network, View: "Sockets"},
 		"identity":          {Pane: Identity, View: "Users, Groups, Context"},
 		"service":           {Pane: Services, View: "Services list"},
+		"resource_group":    {Pane: Overview, View: viewGroups},
 		"service_unit":      {Pane: Services, View: "Units list (services and timers)"},
 		"capability":        {Pane: Capabilities, View: "Probes, Fields, Runtime"},
 		"diagnostics":       {Pane: Diagnostics, View: "Health"},
@@ -53,7 +55,7 @@ func ProbeViews() map[string]RecordView {
 		"host.disks":                {Pane: Overview, View: viewDisks},
 		"host.disk-details":         {Pane: Overview, View: "Disks (device details)"},
 		"identity.current":          {Pane: Identity, View: "Context"},
-		"identity.groups":           {Pane: Identity, View: "Groups"},
+		"identity.groups":           {Pane: Identity, View: viewGroups},
 		"identity.users":            {Pane: Identity, View: "Users"},
 		"native.logs":               {Pane: Diagnostics, View: viewLogs},
 		"network.interfaces":        {Pane: Network, View: "Interfaces"},
@@ -61,6 +63,7 @@ func ProbeViews() map[string]RecordView {
 		"network.neighbors":         {Pane: Network, View: "Neighbors"},
 		"network.routes":            {Pane: Network, View: "Routes"},
 		"network.sockets":           {Pane: Network, View: "Sockets"},
+		"resource-groups":           {Pane: Overview, View: viewGroups},
 		"packages":                  {Pane: Packages, View: "Installed"},
 		"packages.management":       {Pane: Packages, View: "Available, Updates, Jobs"},
 		"packages.providers":        {Pane: Packages, View: "Providers"},

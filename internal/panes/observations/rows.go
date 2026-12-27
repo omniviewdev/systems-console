@@ -1,6 +1,7 @@
 package observations
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +31,7 @@ const (
 	traceAccessRows
 	pressureRows
 	logRows
+	groupRows
 )
 
 // Native identity is not a changing table index. Length-qualified components
@@ -55,6 +57,7 @@ type observationRow struct {
 }
 
 type observationRows struct {
+	model   *Model
 	context *v1.Batch
 	rates   map[uint32]float64
 	items   []observationRow
@@ -70,6 +73,8 @@ func (rows *observationRows) at(index int) *observationRow { return &rows.items[
 func (rows *observationRows) Cells(index int, cells []string) {
 	row := rows.at(index)
 	switch row.mode {
+	case groupRows:
+		groupCells(row.record.GetResourceGroup(), rows.model, cells)
 	case hostRows, pressureRows:
 		hostCells(row, rows.rates, cells)
 	case cpuRows:
@@ -227,6 +232,8 @@ func columns(mode rowMode) []ui.Column {
 			{Title: "Loss", Width: historyLossWidth},
 			{Title: observedLabel, Width: 0},
 		}
+	case groupRows:
+		return groupColumns()
 	case logRows:
 		return nil
 	}
@@ -269,15 +276,23 @@ func (model *Model) rebuild(records []*v1.Record) {
 			if record.GetCapability().GetDescriptor_().GetDomain() == "tracing" {
 				items = append(items, base)
 			}
-		case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows:
+		case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
+			groupRows:
 			items = append(items, base)
 		}
+	}
+	if mode == groupRows {
+		// Records arrive by object ID; a path order lets a parent precede its children.
+		slices.SortStableFunc(items, func(left, right observationRow) int {
+			return strings.Compare(left.record.GetResourceGroup().GetRef().GetPath(),
+				right.record.GetResourceGroup().GetRef().GetPath())
+		})
 	}
 	if mode == metadataRows {
 		base := observationRow{key: rowKey{probe: probeCapabilities, resource: "envelope"}, mode: mode}
 		items = appendMetricRows(items, &base, metadataMetrics())
 	}
-	model.rows = observationRows{items: items, context: model.metadata, rates: model.cpuRates}
+	model.rows = observationRows{model: model, items: items, context: model.metadata, rates: model.cpuRates}
 	model.filter()
 }
 
@@ -315,6 +330,8 @@ func matchesPayload(mode rowMode, record *v1.Record) bool {
 		return record.GetCapability() != nil
 	case diagnosticRows:
 		return record.GetDiagnostics() != nil
+	case groupRows:
+		return record.GetResourceGroup() != nil
 	case historyRows, logRows:
 		return false
 	}
@@ -382,6 +399,9 @@ func (row *observationRow) matchesNative(query string) bool {
 				return true
 			}
 		}
+	}
+	if value := record.GetResourceGroup(); value != nil {
+		return contains(query, value.GetRef().GetPath())
 	}
 	if value := record.GetFilesystem(); value != nil {
 		return contains(query, value.GetDevice(), value.GetMount(), value.GetType())

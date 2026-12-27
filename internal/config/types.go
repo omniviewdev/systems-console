@@ -4,6 +4,7 @@ package config
 import (
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
+	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 )
 
 // Version is the supported on-disk configuration schema.
@@ -25,6 +26,9 @@ type Settings struct {
 // Server describes one explicit local or SSH target without storing authentication secrets.
 // Source and SourceLine identify imported SSH configuration and are not persisted.
 type Server struct {
+	// Tuning carries algorithm and known-hosts settings imported from an SSH configuration
+	// alias. A saved profile has none; they are never written to the configuration file.
+	Tuning            *SSHTuning             `json:"-"`
 	ID                string                 `json:"id"`
 	Name              string                 `json:"name"`
 	Host              string                 `json:"host"`
@@ -52,6 +56,56 @@ type Server struct {
 	ServiceProcesses bool `json:"service_processes"`
 	Logs             bool `json:"logs"`
 	DeviceDetails    bool `json:"device_details"`
+	// ResourceGroups lets the console read Linux cgroup v2 groups below a root you choose.
+	// The broker has no launch grant for it; the console reads nothing without this field.
+	ResourceGroups bool `json:"resource_groups"`
+}
+
+// SSHTuning holds the negotiation settings of an imported SSH alias.
+type SSHTuning struct {
+	Ciphers               []string
+	MACs                  []string
+	KeyExchanges          []string
+	HostKeyAlgorithms     []string
+	PublicKeyAlgorithms   []string
+	CASignatureAlgorithms []string
+	RequiredRSASize       int
+	HashKnownHosts        bool
+}
+
+// Target returns the shared SSH target for this profile. Nil lists select the standard
+// OpenSSH defaults and non-nil empty lists select none, exactly as the profile stores them.
+func (s *Server) Target() *sshtarget.Target {
+	tuning := s.Tuning
+	if tuning == nil {
+		tuning = &SSHTuning{}
+	}
+	return &sshtarget.Target{
+		ID: s.ID, Name: s.Name, Host: s.Host, User: s.User, HostKeyAlias: s.HostKeyAlias,
+		AgentSocket: s.AgentSocket, Source: s.Source, IdentityFiles: s.IdentityFiles,
+		CertificateFiles: s.CertificateFiles, KnownHostsFiles: s.KnownHostsFiles, ProxyJump: s.ProxyJump,
+		SourceLine: s.SourceLine, Port: s.Port, IdentitiesOnly: s.IdentitiesOnly,
+		Ciphers: tuning.Ciphers, MACs: tuning.MACs, KeyExchanges: tuning.KeyExchanges,
+		HostKeyAlgorithms: tuning.HostKeyAlgorithms, PublicKeyAlgorithms: tuning.PublicKeyAlgorithms,
+		CASignatureAlgorithms: tuning.CASignatureAlgorithms, RequiredRSASize: tuning.RequiredRSASize,
+		HashKnownHosts: tuning.HashKnownHosts,
+	}
+}
+
+// FromTarget converts a resolved SSH alias into a connectable profile with no authority grants.
+func FromTarget(t *sshtarget.Target) Server {
+	return Server{
+		ID: t.ID, Name: t.Name, Host: t.Host, User: t.User, HostKeyAlias: t.HostKeyAlias,
+		AgentSocket: t.AgentSocket, Source: t.Source, IdentityFiles: t.IdentityFiles,
+		CertificateFiles: t.CertificateFiles, KnownHostsFiles: t.KnownHostsFiles, ProxyJump: t.ProxyJump,
+		SourceLine: t.SourceLine, Port: t.Port, IdentitiesOnly: t.IdentitiesOnly,
+		Tuning: &SSHTuning{
+			Ciphers: t.Ciphers, MACs: t.MACs, KeyExchanges: t.KeyExchanges,
+			HostKeyAlgorithms: t.HostKeyAlgorithms, PublicKeyAlgorithms: t.PublicKeyAlgorithms,
+			CASignatureAlgorithms: t.CASignatureAlgorithms, RequiredRSASize: t.RequiredRSASize,
+			HashKnownHosts: t.HashKnownHosts,
+		},
+	}
 }
 
 // ServiceGrant authorizes listed unit names and actions in one native manager scope.

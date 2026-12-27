@@ -8,8 +8,9 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
+
 	"github.com/omniviewdev/systems-console/internal/pane"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
 const (
