@@ -48,7 +48,7 @@ Windows uses `systems-console.exe` and native paths. Use an interactive terminal
 
 `--version` prints embedded build information without opening the terminal. `--help` lists the current command-line flags. `--no-mouse` disables terminal mouse reporting. Any nonempty `NO_COLOR` disables color; status text does not rely on color alone.
 
-For source builds, run `make build brokers`, then use `./dist/systems-console`. The complete [packaging guide](packaging.md) covers private dependency access, offline caches, artifact relocation, release bundles, and checksum limitations.
+For source builds, run `make build brokers`, then use `./dist/systems-console`. The complete [packaging guide](packaging.md) covers offline caches, artifact relocation, release bundles, and checksum limitations.
 
 ## Navigation and focus
 
@@ -685,7 +685,7 @@ Current acceptance boundaries:
 - Recorded console verification includes `make check`, native Darwin arm64 and Linux arm64 race suites with zero-issue golden lint, Windows arm64 cross-platform golden analysis, six built target archives, and a real extracted Darwin arm64 archive session that committed native host metrics, quit, and removed its staged broker. Other archive targets were built, not runtime-tested. See the [acceptance ledger](acceptance.md) for the exact scope.
 - Package acceptance includes actual complete effect reviews at **120 × 40** and **80 × 24**, then a separately typed **120 × 40** Console fixture upgrade to 3.0.0. The job visibly reached `APPLYING`, native exit **0**, complete drainage, and `VERIFIED`; **1 B discarded/truncated** and **Effects unknown: true** remain explicit.
 - Separate SDK evidence covers an owned fixture upgrade to 2.0.0 after initiating-client closure and owner-listener restart, with the same worker/native operation retained. Neither result settles the earlier indeterminate, still-fenced case or certifies native Linux package execution, casks, other managers, or performance. See [native package acceptance](acceptance.md#native-package-management-owned-fixture-acceptance).
-- Hosted CI is configured, not claimed to have passed. It needs an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. These private development artifacts are not a claim of a public stable release.
+- Hosted CI is configured, not claimed to have passed. These development artifacts are not a release.
 
 For current source-pinned broker evidence and native caveats, see [platform support](https://github.com/omniviewdev/systems-broker/blob/main/docs/platform-support.md). On a real target, inspect Capabilities and each pane's source/coverage text rather than assuming the source matrix guarantees availability.
 
@@ -734,4 +734,4 @@ Closing a session cancels display/collection work and closes the transient Broke
 | `RESOURCE_EXHAUSTED` on operation admission | The connection reserves receive-window and request bytes before admitting work. Close or consume owned operations; do not treat exhaustion as missing native data or silently retry. |
 | Terminal size warning | Enlarge the terminal. Confirmations remain unavailable until their safety context can be shown. |
 
-For design sources, see [research](research.md). For build commands, unsigned artifact integrity, and private-repository access, see [packaging](packaging.md).
+For design sources, see [research](research.md). For build commands, CI, and unsigned artifact integrity, see [packaging](packaging.md).

@@ -10,12 +10,12 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square" alt="Go 1.27.4" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8C79B6?style=flat-square" alt="MIT license" /></a>
   <a href="https://github.com/omniviewdev/systems-broker/blob/main/docs/protocol.md"><img src="https://img.shields.io/badge/data-native%20%2B%20typed-368D7C?style=flat-square" alt="Native data over a typed protocol" /></a>
-  <a href="#status"><img src="https://img.shields.io/badge/status-private%20integration-D79B45?style=flat-square" alt="Private integration" /></a>
+  <a href="#status"><img src="https://img.shields.io/badge/status-no%20release%20yet-D79B45?style=flat-square" alt="No release yet" /></a>
 </p>
 
 A keyboard-first systems explorer for local machines and SSH hosts. Dense tables, focused inspectors, and native facts—not a wall of instructions.
 
-[Systems Broker](https://github.com/omniviewdev/systems-broker) runs only for your observation connection. No permanent agent, extra listening service, or shell-table scraping is required. Package changes are a separate, default-off path through an owner you deliberately start—not a service the console installs. **MIT-licensed and free to use**; both repositories are currently private, so source builds require access to both.
+[Systems Broker](https://github.com/omniviewdev/systems-broker) runs only for your observation connection. No permanent agent, extra listening service, or shell-table scraping is required. Package changes are a separate, default-off path through an owner you deliberately start—not a service the console installs. **MIT-licensed and free to use.**
 
 [Demo](#see-it-work) · [Quick start](#quick-start) · [Workspace](#the-workspace) · [Packages](#packages-browse-first-approve-explicitly) · [Architecture](#how-it-works) · [Safety](#trust-and-boundaries) · [Documentation](#go-deeper)
 
@@ -57,7 +57,7 @@ For the catalogue starter, press **`5`**, then **`m`** for Available. Choose **`
 
 ### From source
 
-Use **Go 1.27.4**, Python 3.10+, Bash, Make, and authorized access to both private repositories.
+Use **Go 1.27.4**, Python 3.10+, Bash, and Make. The broker is a public Go module; a cold module cache downloads it like any other dependency.
 
 ```sh
 make build brokers
@@ -165,18 +165,18 @@ Local mode launches the same transient broker as a child process. SSH deployment
 - **Providers are specific.** Linux inventory reads dpkg, or root-layer APK only when the dpkg database is absent; macOS reads Homebrew installed metadata. Public catalogues are not installation or upgrade authority. Native formula upgrades require an explicitly enrolled reviewed Homebrew and owner. Service mutation remains Linux systemd/system scope only. Launchd scope is reported, never inferred as a GUI domain; an absent PID means unknown, not stopped. Windows console execution remains unverified, and Windows filesystem support is experimental and native-unverified.
 - **Integrity is not identity.** Unsigned manifests/checksums do not authenticate a publisher. Keep bundles, profiles, credentials, and known-host state under trusted control. Cleanup is best effort; no console latency, memory, or fleet-scale guarantee is claimed.
 
-Detailed [usage and security boundaries](docs/usage.md) explain grants, provider coverage, native errors, and resource ownership.
+Detailed [usage and security boundaries](docs/usage.md) explain grants, provider coverage, native errors, and resource ownership. Report a vulnerability privately as the [security policy](SECURITY.md) describes, not in a public issue.
 
 ## Status
 
-This is a private development integration, not a published stable release. The [acceptance ledger](docs/acceptance.md) records native and offline-bundle scenarios, checks, and their limits. While the repository is private, hosted CI is skipped and the Linux checks run on the organization's self-hosted runner ([CI private dependency access](docs/packaging.md#ci-private-dependency-access)); both need an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private dependency and fail with a clear message without it. Cross-builds do not establish native acceptance.
+No release exists yet that you can install; build from source. The [acceptance ledger](docs/acceptance.md) records native and offline-bundle scenarios, checks, and their limits. [Hosted CI](docs/packaging.md#continuous-integration) runs the checks on Linux, macOS and Windows for every push and pull request and needs no secret. The newest changes were compiled and linted for macOS and Windows but not run there before hosted CI first passes on them. Cross-builds do not establish native acceptance.
 
 Native package acceptance covers one owned macOS Homebrew formula, complete review at both terminal sizes, an actual typed Console upgrade, and SDK worker continuity across client closure and listener restart. An earlier indeterminate admission remains fenced and unchanged. This does not establish native Linux package execution, cask execution, another manager, or performance acceptance.
 
 ## Go deeper
 
 - [Usage](docs/usage.md): keys, compact layouts, safe profiles, and separate grants.
-- [Packaging](docs/packaging.md): offline bundles, development commands, private access, unsigned integrity.
+- [Packaging](docs/packaging.md): offline bundles, development commands, CI, unsigned integrity.
 - [Research](docs/research.md): original implementation, visual references, and licensing boundaries.
 - [Process monitor references](docs/research/process-monitor-ux.md): btop/ktop collection, resource scales, native permission limits, and visual design.
 - [Acceptance](docs/acceptance.md): observed proof and remaining platform limits.

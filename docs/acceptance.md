@@ -23,7 +23,7 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 
 
 The repository's `make check` also passed with its own pinned lint tool: format check, zero-issue golden lint, all race suites, three packaging tests, and native build. The offline PTY harness initially misclassified the short interval between terminal EOF and child reaping as a shutdown timeout; waiting for the child after EOF fixed the harness. No application shutdown change was needed.
-Hosted CI is configured, not claimed to have passed. It requires an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. Do not upload an administrator's broad token or interpret a private development checkpoint as a public release.
+Hosted CI is configured, not claimed to have passed. It needs no secret. Do not read a development checkpoint as a release.
 
 ## Native management dependency proof
 
