@@ -66,10 +66,7 @@ func zfsCells(record *v1.Record, health *healthRates, cells []string) {
 			arc.TargetBytes != nil,
 			arc.GetTargetBytes(),
 		) + " · " +
-			hitRatioLabel + hitRatio(
-			health,
-			func(r *healthRates) *float64 { return r.ZfsArcHitRatio },
-		)
+			hitRatioLabel + hitRatio(health, ratioOverall)
 		return
 	}
 	pool := record.GetZfsPool()
@@ -78,15 +75,61 @@ func zfsCells(record *v1.Record, health *healthRates, cells []string) {
 	cells[2] = poolMeaning(pool.GetState())
 }
 
-// hitRatio is hits over lookups in the last interval; an interval without lookups has no ratio.
-func hitRatio(health *healthRates, read func(*healthRates) *float64) string {
-	switch {
-	case health == nil || !health.sampled:
+// arcRatio selects the overall ARC hit ratio or the one of demand data reads.
+type arcRatio uint8
+
+const (
+	ratioOverall arcRatio = iota
+	ratioDemandData
+)
+
+// hitRatio is hits over lookups in the last interval. Counters that did not move between two collections
+// mean no lookups, whatever the interval; any other missing ratio has no rate.
+func hitRatio(health *healthRates, which arcRatio) string {
+	if health == nil || !health.sampled {
 		return samplingText
-	case read(health) == nil:
-		return "— (no lookups or no rate)"
 	}
-	return percent(*read(health) * percentScale)
+	value, idle := health.ZfsArcHitRatio, health.arcIdle
+	if which == ratioDemandData {
+		value, idle = health.ZfsArcDemandDataHitRatio, health.demandIdle
+	}
+	switch {
+	case value != nil:
+		return percent(*value * percentScale)
+	case idle:
+		return "no lookups in the interval"
+	}
+	return noRateText
+}
+
+// unmoved reports two present counter pairs that are equal: nothing happened between the collections.
+func unmoved(oldHits, newHits, oldMisses, newMisses *uint64) bool {
+	return oldHits != nil && newHits != nil && oldMisses != nil && newMisses != nil &&
+		*oldHits == *newHits && *oldMisses == *newMisses
+}
+
+// arcOf returns the ARC record of a ZFS cut, or nil.
+func arcOf(cut *observation.ProbeCut) *v1.ZfsArc {
+	if cut == nil {
+		return nil
+	}
+	for _, record := range cut.Records {
+		if arc := record.GetZfsArc(); arc != nil {
+			return arc
+		}
+	}
+	return nil
+}
+
+// markIdleArc records whether the ARC counters stood still between two ZFS collections.
+func (health *healthRates) markIdleArc(previous, current *observation.ProbeCut) {
+	before, after := arcOf(previous), arcOf(current)
+	if before == nil || after == nil || previous.HostID != current.HostID || previous.BootID != current.BootID {
+		return
+	}
+	health.arcIdle = unmoved(before.Hits, after.Hits, before.Misses, after.Misses)
+	health.demandIdle = unmoved(before.DemandDataHits, after.DemandDataHits,
+		before.DemandDataMisses, after.DemandDataMisses)
 }
 
 func poolState(pool *v1.ZfsPool) string {
@@ -188,11 +231,8 @@ func arcDetails(text *detailText, arc *v1.ZfsArc, health *healthRates) {
 	)
 	text.measurement("Evictable", optionalBytesPresent(arc.EvictableBytes != nil, arc.GetEvictableBytes()))
 	text.measurement("Reclaimable", reclaimable(arc))
-	text.measurement("Hit ratio", hitRatio(health, func(r *healthRates) *float64 { return r.ZfsArcHitRatio })+
-		" in the interval")
-	text.measurement("Demand data", hitRatio(health, func(r *healthRates) *float64 {
-		return r.ZfsArcDemandDataHitRatio
-	})+" in the interval")
+	text.measurement("Hit ratio", hitRatio(health, ratioOverall))
+	text.measurement("Demand data", hitRatio(health, ratioDemandData))
 	text.measurement(
 		"Hits / misses",
 		optionalCount(

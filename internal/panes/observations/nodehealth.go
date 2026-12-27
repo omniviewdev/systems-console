@@ -56,6 +56,9 @@ func (model *Model) updateHealth(records []*v1.Record, batch *v1.Batch) {
 	model.health.rates = healthRates{
 		NodeHealthRates: observation.NodeHealthDelta(previous, sample), sampled: previous != nil,
 	}
+	if previous != nil {
+		model.health.rates.markIdleArc(previous.ZFS, sample.ZFS)
+	}
 	model.health.previous = sample
 }
 
@@ -147,10 +150,24 @@ func diskHealthDetails(text *detailText, disk *v1.Disk, health *healthRates) {
 		text.measurement("Interval", noRateText)
 		return
 	}
-	text.measurement("Queue avg", floatText(rate.QueueDepth, depthPrecision, " requests in the interval"))
-	text.measurement("Discard/s", health.rateCount(rate.DiscardsPerSecond, "")+" · "+
-		health.rateBytes(rate.DiscardBytesPerSecond)+" · "+latency(rate.DiscardSeconds))
-	text.measurement("Flush/s", health.rateCount(rate.FlushesPerSecond, "")+" · "+latency(rate.FlushSeconds))
+	queue := notByKernelText
+	if disk.WeightedIoTimeNs != nil {
+		queue = floatText(rate.QueueDepth, depthPrecision, " requests in the interval")
+	}
+	text.measurement("Queue avg", queue)
+	discards := notByKernelText
+	if disk.Discards != nil {
+		discards = health.rateCount(rate.DiscardsPerSecond, "") + " · " +
+			health.counterBytes(disk.DiscardBytes != nil, rate.DiscardBytesPerSecond) + " · " +
+			latency(disk.DiscardTimeNs != nil, rate.DiscardsPerSecond, rate.DiscardSeconds)
+	}
+	text.measurement("Discard/s", discards)
+	flushes := notByKernelText
+	if disk.Flushes != nil {
+		flushes = health.rateCount(rate.FlushesPerSecond, "") + " · " +
+			latency(disk.FlushTimeNs != nil, rate.FlushesPerSecond, rate.FlushSeconds)
+	}
+	text.measurement("Flush/s", flushes)
 }
 
 func nanosText(value *uint64, suffix string) string {
@@ -167,12 +184,18 @@ func floatText(value *float64, precision int, suffix string) string {
 	return strconv.FormatFloat(*value, 'f', precision, 64) + suffix
 }
 
-// latency is the mean time of the requests completed in the interval; none completed is no value.
-func latency(value *float64) string {
-	if value == nil {
+// latency is the mean time of the requests completed in the interval. It names why there is none: the
+// kernel prints no time counter, no request completed, or the counters have no rate.
+func latency(timePresent bool, requests, value *float64) string {
+	switch {
+	case !timePresent:
+		return "time " + notByKernelText
+	case value != nil:
+		return strconv.FormatFloat(*value*latencyScale, 'f', depthPrecision, 64) + " ms each"
+	case requests != nil && *requests == 0:
 		return "no request completed"
 	}
-	return strconv.FormatFloat(*value*latencyScale, 'f', depthPrecision, 64) + " ms each"
+	return "time: " + noRateText
 }
 
 func interfaceCells(network *v1.Interface, role string, cells []string) {

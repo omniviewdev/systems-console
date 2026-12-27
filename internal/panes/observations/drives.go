@@ -192,6 +192,15 @@ func slotOrder(slot *v1.DriveSlot) uint64 {
 	return 1<<32 + uint64(slot.GetElementIndex())
 }
 
+// driveRef returns the identity of a drive, empty when the record has none, so that presence checks of its
+// optional fields never dereference a missing message.
+func driveRef(drive *v1.PhysicalDrive) *v1.DriveRef {
+	if ref := drive.GetDrive(); ref != nil {
+		return ref
+	}
+	return &v1.DriveRef{}
+}
+
 func firstPath(drive *v1.PhysicalDrive) string {
 	if paths := drive.GetPaths(); len(paths) != 0 {
 		return paths[0].GetBlockDevice()
@@ -221,7 +230,7 @@ func (rows *observationRows) driveCells(row *observationRow, cells []string) {
 		cells[2] = occupancyShort(slot.GetOccupancy())
 		cells[3] = rows.slotSummary(slot)
 	case *v1.Record_PhysicalDrive:
-		drive := value.PhysicalDrive.GetDrive()
+		drive := driveRef(value.PhysicalDrive)
 		cells[0] = optionalText(drive.Model != nil, drive.GetModel())
 		cells[1] = transportName(drive.GetTransport())
 		cells[2] = strengthName(drive.GetStrength())
@@ -620,7 +629,8 @@ func (model *Model) statusMissing(enclosureID string) string {
 func (rows *observationRows) driveLabel(key string) string {
 	for index := range rows.items {
 		if drive := rows.items[index].record.GetPhysicalDrive(); drive != nil && drive.GetDrive().GetKey() == key {
-			return drivePaths(drive) + " · " + optionalText(drive.GetDrive().Model != nil, drive.GetDrive().GetModel())
+			ref := driveRef(drive)
+			return drivePaths(drive) + " · " + optionalText(ref.Model != nil, ref.GetModel())
 		}
 	}
 	return ui.Safe(key)
@@ -637,7 +647,7 @@ func (model *Model) slotOf(key string) string {
 }
 
 func (model *Model) physicalDriveDetails(text *detailText, drive *v1.PhysicalDrive) {
-	identity := drive.GetDrive()
+	identity := driveRef(drive)
 	text.measurement("Model", optionalText(identity.Model != nil, identity.GetModel()))
 	text.measurement("Vendor", optionalText(identity.Vendor != nil, identity.GetVendor()))
 	text.measurement("Serial", optionalText(identity.Serial != nil, identity.GetSerial()))

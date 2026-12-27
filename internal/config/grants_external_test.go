@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/omniviewdev/systems-console/internal/config"
@@ -33,5 +34,35 @@ func TestValidateRejectsEnclosureQueriesWithoutDriveTopologyAndKeepsEveryGrantOf
 	server.DriveTopology = true
 	if err := config.Validate(&settings); err != nil {
 		t.Fatalf("enclosure_queries with drive_topology must validate: %v", err)
+	}
+}
+
+// LaunchFlags must name exactly the broker flag of every launch grant a profile sets, so an error about
+// options an older broker may not know lists the real ones.
+func TestLaunchFlagsNameEachGrantedPermission(t *testing.T) {
+	t.Parallel()
+	var none config.Server
+	if flags := none.LaunchFlags(); len(flags) != 0 {
+		t.Fatalf("a profile without grants has launch flags %v", flags)
+	}
+	for _, grant := range config.LaunchGrants() {
+		var server config.Server
+		found := false
+		for field := range reflect.TypeFor[config.Server]().Fields() {
+			if field.Tag.Get("json") == grant.Profile {
+				reflect.ValueOf(&server).Elem().FieldByName(field.Name).SetBool(true)
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no profile field %q", grant.Profile)
+		}
+		if flags := server.LaunchFlags(); len(flags) != 1 || flags[0] != grant.BrokerFlag() {
+			t.Errorf("%s: launch flags %v, want [%s]", grant.Profile, flags, grant.BrokerFlag())
+		}
+	}
+	topology := config.LaunchGrant{Broker: "AllowDriveTopology"}
+	if got := topology.BrokerFlag(); got != "--allow-drive-topology" {
+		t.Errorf("broker flag = %q", got)
 	}
 }

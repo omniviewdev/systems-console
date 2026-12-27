@@ -8,8 +8,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/omniviewdev/systems-broker/pkg/client"
@@ -157,10 +160,27 @@ func (s *Session) openLocal(settings *launchSettings, grants []servicecontrol.Gr
 		AllowDriveTopology:    s.server.DriveTopology,
 		AllowEnclosureQueries: s.server.EnclosureQueries,
 	})
+	if s.ctx.Err() == nil && endedBeforeHandshake(err) {
+		options := "its launch options"
+		if flags := s.server.LaunchFlags(); len(flags) != 0 {
+			options = strings.Join(flags, " ")
+		}
+		return fmt.Errorf("session: local broker %q exited before the handshake; it may be older than this "+
+			"console and not know %s (the broker SDK discards its error output, so its own reason is not shown): %w",
+			executable.path, options, err)
+	}
 	if err != nil {
 		return fmt.Errorf("session: starting local broker %q: %w", executable.path, err)
 	}
 	return nil
+}
+
+// endedBeforeHandshake reports a broker whose output ended, or whose input closed, before it answered the
+// handshake: the process exited, for example on a command-line flag it does not know.
+func endedBeforeHandshake(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) ||
+		errors.Is(err, os.ErrClosed) ||
+		errors.Is(err, syscall.EPIPE)
 }
 
 func newEpoch() (uint64, error) {

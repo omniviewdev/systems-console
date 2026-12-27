@@ -13,6 +13,7 @@ import (
 const (
 	notInReportText = "not reported (Linux only; an older broker omits it)"
 	noRateText      = "no rate (counter reset, another boot, or an uncertain interval)"
+	notByKernelText = "not reported by this kernel"
 	clockLabel      = "Clock"
 	perSecond       = "/s"
 	ratePrecision   = 1
@@ -33,6 +34,8 @@ type healthRates struct {
 	observation.NodeHealthRates
 
 	sampled bool
+	// arcIdle and demandIdle mark ARC counters that did not move between the two collections.
+	arcIdle, demandIdle bool
 }
 
 func memoryMetrics() []healthMetric {
@@ -161,36 +164,50 @@ func vmstatMetrics() []healthMetric {
 		{label: "Major faults", meaning: "Page faults that needed a read from disk or swap", value: majorFaults},
 		{
 			label: "Swap in rate", meaning: "Bytes read from swap per second over the last interval",
-			value: func(_ *v1.Host, r *healthRates) string {
-				return r.rateBytes(r.SwapInBytesPerSecond)
+			value: func(host *v1.Host, r *healthRates) string {
+				return r.counterBytes(host.SwapInBytes != nil, r.SwapInBytesPerSecond)
 			},
 		},
 		{
 			label: "Swap out rate", meaning: "Bytes written to swap per second over the last interval",
-			value: func(_ *v1.Host, r *healthRates) string {
-				return r.rateBytes(r.SwapOutBytesPerSecond)
+			value: func(host *v1.Host, r *healthRates) string {
+				return r.counterBytes(host.SwapOutBytes != nil, r.SwapOutBytesPerSecond)
 			},
 		},
 		{
 			label: "Reclaim background", meaning: "Pages scanned and freed per second by kswapd, the background " +
 				"reclaimer; this is normal under memory use",
-			value: func(_ *v1.Host, r *healthRates) string {
-				return "scanned " + r.rateCount(r.ScannedKswapdPagesPerSecond, " pages") + " · freed " +
-					r.rateCount(r.ReclaimedKswapdPagesPerSecond, " pages")
+			value: func(host *v1.Host, r *healthRates) string {
+				vmstat := host.GetVmstat()
+				if vmstat == nil {
+					return notInReportText
+				}
+				return "scanned " + r.counter(vmstat.ScannedKswapdPages != nil, r.ScannedKswapdPagesPerSecond,
+					" pages") + " · freed " + r.counter(vmstat.ReclaimedKswapdPages != nil,
+					r.ReclaimedKswapdPagesPerSecond, " pages")
 			},
 		},
 		{
 			label: "Reclaim direct", meaning: "Pages scanned and freed per second by tasks that had to reclaim " +
 				"before an allocation could succeed; these tasks stall",
-			value: func(_ *v1.Host, r *healthRates) string {
-				return "scanned " + r.rateCount(r.ScannedDirectPagesPerSecond, " pages") + " · freed " +
-					r.rateCount(r.ReclaimedDirectPagesPerSecond, " pages")
+			value: func(host *v1.Host, r *healthRates) string {
+				vmstat := host.GetVmstat()
+				if vmstat == nil {
+					return notInReportText
+				}
+				return "scanned " + r.counter(vmstat.ScannedDirectPages != nil, r.ScannedDirectPagesPerSecond,
+					" pages") + " · freed " + r.counter(vmstat.ReclaimedDirectPages != nil,
+					r.ReclaimedDirectPagesPerSecond, " pages")
 			},
 		},
 		{
 			label: "Allocation stalls", meaning: "Allocations that entered direct reclaim, per second",
-			value: func(_ *v1.Host, r *healthRates) string {
-				return r.rateCount(r.AllocationStallsPerSecond, "")
+			value: func(host *v1.Host, r *healthRates) string {
+				vmstat := host.GetVmstat()
+				if vmstat == nil {
+					return notInReportText
+				}
+				return r.counter(vmstat.AllocationStalls != nil, r.AllocationStallsPerSecond, "")
 			},
 		},
 		{
@@ -206,7 +223,10 @@ func oomKills(host *v1.Host, rates *healthRates) string {
 	if vmstat == nil {
 		return notInReportText
 	}
-	text := optionalCount(vmstat.OomKills != nil, vmstat.GetOomKills()) + " since boot"
+	if vmstat.OomKills == nil {
+		return notByKernelText
+	}
+	text := strconv.FormatUint(vmstat.GetOomKills(), 10) + " since boot"
 	switch {
 	case !rates.sampled:
 		return text + " · " + samplingText
@@ -221,8 +241,11 @@ func majorFaults(host *v1.Host, rates *healthRates) string {
 	if vmstat == nil {
 		return notInReportText
 	}
+	if vmstat.MajorFaults == nil {
+		return notByKernelText
+	}
 	return rates.rateCount(rates.MajorFaultsPerSecond, "") + " · " +
-		optionalCount(vmstat.MajorFaults != nil, vmstat.GetMajorFaults()) + " since boot"
+		strconv.FormatUint(vmstat.GetMajorFaults(), 10) + " since boot"
 }
 
 func refaults(host *v1.Host, _ *healthRates) string {
@@ -400,6 +423,22 @@ func labels(metrics []healthMetric) []string {
 		out = append(out, metric.label)
 	}
 	return out
+}
+
+// counter formats the rate of a counter only when the kernel reports it; a counter the kernel does not
+// print has no rate in any interval, which is not the same as a counter that went back.
+func (rates *healthRates) counter(present bool, value *float64, unit string) string {
+	if !present {
+		return notByKernelText
+	}
+	return rates.rateCount(value, unit)
+}
+
+func (rates *healthRates) counterBytes(present bool, value *float64) string {
+	if !present {
+		return notByKernelText
+	}
+	return rates.rateBytes(value)
 }
 
 // rateCount formats a per-second rate. Without a previous collection it is still sampling; a nil

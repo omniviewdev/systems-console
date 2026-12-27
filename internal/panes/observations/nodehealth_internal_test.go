@@ -9,6 +9,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
+	"github.com/omniviewdev/systems-broker/pkg/observation"
 
 	"github.com/omniviewdev/systems-console/internal/pane"
 	"github.com/omniviewdev/systems-console/internal/ui"
@@ -38,7 +39,7 @@ func TestNodeHealthKeepsAbsentDistinctFromZero(t *testing.T) {
 			t.Errorf("%s from an older broker = %q", label, got)
 		}
 	}
-	partial := &v1.Host{MemoryDetail: &v1.HostMemoryDetail{DirtyBytes: new(uint64(0))}}
+	partial := &v1.Host{MemoryDetail: &v1.HostMemoryDetail{DirtyBytes: new(uint64(0))}, SwapInBytes: new(uint64(7))}
 	if got := metricText(t, "Dirty", partial, unsampled); got != "0 B" {
 		t.Errorf("measured zero dirty = %q", got)
 	}
@@ -281,5 +282,80 @@ func TestTabsAndNodeViewsFitNarrowTerminals(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// An empty physical drive record must render in every form without a panic.
+func TestEmptyPhysicalDriveRendersEverywhere(t *testing.T) {
+	t.Parallel()
+	records := []*v1.Record{
+		{Id: "drive/x", Value: &v1.Record_PhysicalDrive{PhysicalDrive: &v1.PhysicalDrive{}}},
+		{Id: "slot/s/b0", Value: &v1.Record_DriveSlot{DriveSlot: &v1.DriveSlot{DriveKey: new("x")}}},
+	}
+	model := PresentForTest(pane.Overview, 6, records, &v1.Batch{Metadata: &v1.Metadata{}})
+	for _, mode := range [][2]bool{{false, false}, {true, false}, {true, true}} {
+		model.details, model.detailDiagnostics = mode[0], mode[1]
+		for row := range model.rows.Len() {
+			model.table.SetIndex(row, &model.rows)
+			model.Resize(120, 40)
+			_ = model.View()
+		}
+	}
+}
+
+func diskDetailText(disk *v1.Disk, health *healthRates) string {
+	text := detailText{width: 400}
+	diskHealthDetails(&text, disk, health)
+	var out strings.Builder
+	for _, line := range text.lines {
+		out.WriteString(line.label + " " + line.value + "\n")
+	}
+	return out.String()
+}
+
+// A counter the kernel does not report reads differently from a counter that went back.
+func TestAbsentCounterIsNotReportedRatherThanNoRate(t *testing.T) {
+	t.Parallel()
+	health := &healthRates{sampled: true}
+	health.Disks = []observation.DiskHealthRate{{Name: "sr0"}}
+	absent := diskDetailText(&v1.Disk{Name: "sr0"}, health)
+	if !strings.Contains(absent, "Flush/s not reported by this kernel") || strings.Contains(absent, "Flush/s no rate") {
+		t.Errorf("absent flush counter:\n%s", absent)
+	}
+	if !strings.Contains(absent, "Queue avg not reported by this kernel") {
+		t.Errorf("absent weighted I/O time:\n%s", absent)
+	}
+	reset := diskDetailText(&v1.Disk{Name: "sr0", Flushes: new(uint64(3)), FlushTimeNs: new(uint64(9))}, health)
+	if !strings.Contains(reset, "Flush/s "+noRateText) {
+		t.Errorf("present counter without a rate:\n%s", reset)
+	}
+	host := &v1.Host{Vmstat: &v1.HostVmstat{PageSizeBytes: 4096}}
+	if got := metricText(t, "Major faults", host, health); !strings.HasPrefix(got, notByKernelText) {
+		t.Errorf("absent major faults = %q", got)
+	}
+	if got := metricText(t, "Swap in rate", host, health); got != notByKernelText {
+		t.Errorf("absent swap-in counter = %q", got)
+	}
+}
+
+// An ARC whose hits and misses did not change between two collections had no lookups; that is not "no rate".
+func TestUnchangedArcCountersMeanNoLookups(t *testing.T) {
+	t.Parallel()
+	model := New(nil, pane.Overview)
+	model.active = 7 // ZFS
+	arc := func(start uint64) *v1.Batch {
+		return &v1.Batch{
+			InstanceId: "broker", Metadata: &v1.Metadata{HostId: "host", BootId: "boot", Namespace: "ns"},
+			CollectionStartMonotonicNs: start, CollectionEndMonotonicNs: start + 1_000_000,
+			Records: []*v1.Record{{Id: "zfs-arc", Value: &v1.Record_ZfsArc{ZfsArc: &v1.ZfsArc{
+				Hits: new(uint64(50)), Misses: new(uint64(5)),
+			}}}},
+		}
+	}
+	for _, batch := range []*v1.Batch{arc(1_000_000_000), arc(3_000_000_000)} {
+		model.updateHealth(batch.GetRecords(), batch)
+	}
+	if got := hitRatio(&model.health.rates, ratioOverall); got != "no lookups in the interval" {
+		t.Errorf("unchanged ARC = %q", got)
 	}
 }
