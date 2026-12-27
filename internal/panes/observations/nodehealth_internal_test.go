@@ -361,6 +361,29 @@ func TestUnchangedArcCountersMeanNoLookups(t *testing.T) {
 	}
 }
 
+// Two processors of one shelf that contradict each other can hide an alarm, so the list flags the slot and
+// says what contradicts.
+func TestConflictingSlotIsFlaggedInTheList(t *testing.T) {
+	t.Parallel()
+	records := driveFixture(v1.EnclosureRead_ENCLOSURE_READ_COMPLETE)
+	const conflict = "processors report different element status"
+	records[1].GetDriveSlot().Conflicts = []string{conflict}
+	model := PresentForTest(pane.Overview, 6, records, &v1.Batch{Metadata: &v1.Metadata{}})
+	model.Resize(160, 40)
+	if list := ansi.Strip(model.View().Content); !strings.Contains(list, "conflict: "+conflict) {
+		t.Errorf("list does not name the conflict:\n%s", list)
+	}
+	flagged := 0
+	for index := range model.rows.Len() {
+		if model.rows.Danger(index) {
+			flagged++
+		}
+	}
+	if flagged != 1 {
+		t.Errorf("%d rows flagged, want the slot only", flagged)
+	}
+}
+
 // A failed slot and the drive it names are flagged in the list itself, in the danger colour, before anyone
 // opens the detail of the slot.
 func TestFailedSlotsAndTheirDrivesAreFlaggedInTheList(t *testing.T) {

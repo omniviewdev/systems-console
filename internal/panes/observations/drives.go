@@ -278,14 +278,16 @@ func slotAlarms(slot *v1.DriveSlot) []string {
 	return alarms
 }
 
-// Danger marks a slot with an SES alarm, and the drive such a slot names, for the list's danger colour.
+// Danger marks a slot with an SES alarm or with conflicting reports, and the drive that a slot with an
+// alarm names, for the list's danger colour.
 func (rows *observationRows) Danger(index int) bool {
 	row := rows.at(index)
 	if row.mode != driveRows {
 		return false
 	}
 	if slot := row.record.GetDriveSlot(); slot != nil {
-		return len(slotAlarms(slot)) != 0
+		// Reports that contradict each other can hide an alarm.
+		return len(slotAlarms(slot)) != 0 || len(slot.GetConflicts()) != 0
 	}
 	if drive := row.record.GetPhysicalDrive(); drive != nil {
 		return len(slotAlarms(rows.slotByDrive[driveRef(drive).GetKey()])) != 0
@@ -330,7 +332,7 @@ func (rows *observationRows) slotSummary(slot *v1.DriveSlot) string {
 	case slot.GetDriveKey() != "":
 		return rows.driveLabel(slot.GetDriveKey()) + " · " + evidenceShort(client.DriveSlotEvidence(slot))
 	case len(slot.GetConflicts()) != 0:
-		return strconv.Itoa(len(slot.GetConflicts())) + " conflicting candidates"
+		return "conflict: " + ui.Safe(slot.GetConflicts()[0])
 	case slot.OccupancyReason != nil:
 		return ui.Safe(slot.GetOccupancyReason())
 	}

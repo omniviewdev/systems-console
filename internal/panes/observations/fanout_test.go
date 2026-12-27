@@ -241,7 +241,9 @@ func (transport *fanoutTransport) shutdown(t *testing.T) {
 	}
 	select {
 	case err := <-transport.done:
-		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+		// The peer can still write a frame after the SDK closed its end of the pipe.
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) &&
+			!errors.Is(err, io.ErrClosedPipe) {
 			t.Errorf("wire peer: %v", err)
 		}
 	case <-time.After(fanoutTestTimeout):
