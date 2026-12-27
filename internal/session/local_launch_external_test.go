@@ -48,3 +48,33 @@ func TestBrokerThatExitsBeforeTheHandshakeIsNamedAsPossiblyTooOld(t *testing.T) 
 		}
 	}
 }
+
+// A grants file reaches the broker as its --collection-grants argument, and only when the profile names one.
+// A file the broker would refuse stops the launch with its line and column.
+func TestCollectionGrantsFileIsPassedOnlyWhenNamed(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the recording broker is a POSIX script")
+	}
+	if data := localArguments(t); strings.Contains(data, "--collection-grants") {
+		t.Fatalf("a profile without a grants file passed one: %q", data)
+	}
+	grants := filepath.Join(t.TempDir(), "grants.yaml")
+	text := "sources:\n  - kind: file\n    path_globs: ['/srv/state/{name:name}.json']\n    owners: [root]\n" +
+		"    data_classes: [read]\n"
+	if err := os.WriteFile(grants, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	data := localArguments(t, "collection_grants="+grants)
+	if !strings.Contains(data, "--collection-grants\n") {
+		t.Fatalf("the grants file did not reach the broker: %q", data)
+	}
+	if err := os.WriteFile(grants, []byte("sources:\n  - kind: qmp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := config.Server{ID: "local", Name: "Local", Local: true, Broker: "/nonexistent", CollectionGrants: grants}
+	_, err := session.Open(t.Context(), &config.Settings{}, &server, nil)
+	if err == nil || !strings.Contains(err.Error(), "grants.yaml:2:") {
+		t.Fatalf("an invalid grants file was not refused with its line: %v", err)
+	}
+}

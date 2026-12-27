@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -111,6 +112,9 @@ func validateServer(server *Server) error {
 	if err := validateServiceGrants(server.ServiceGrants); err != nil {
 		return err
 	}
+	if server.CollectionGrants != "" && !filepath.IsAbs(server.CollectionGrants) {
+		return errors.New("collection_grants must be an absolute path to a grants file")
+	}
 	if server.EnclosureQueries && !server.DriveTopology {
 		return errors.New("enclosure_queries requires drive_topology: SES reads add to the passive drive listing")
 	}
@@ -129,6 +133,7 @@ func validateServerPaths(server *Server) error {
 		{name: "host_key_alias", value: server.HostKeyAlias},
 		{name: "agent_socket", value: server.AgentSocket},
 		{name: "broker", value: server.Broker},
+		{name: "collection_grants", value: server.CollectionGrants},
 	}
 	for _, path := range paths {
 		if !safeText(path.value, maxPathBytes) {

@@ -22,7 +22,9 @@ func ignoredGrants() map[string]string {
 // policyFields lists every launch-authority field: boolean Allow... permissions and the structured
 // grants, roots and policies that carry authority.
 func policyFields() map[string]bool {
-	return map[string]bool{"FilesystemRoots": true, "ServiceGrants": true, "PackageManagement": true}
+	return map[string]bool{
+		"FilesystemRoots": true, "ServiceGrants": true, "PackageManagement": true, "CollectionGrants": true,
+	}
 }
 
 func authorityFields(value any) []string {

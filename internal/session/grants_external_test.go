@@ -30,13 +30,20 @@ func snake(name string) string {
 	return strings.ReplaceAll(strings.TrimPrefix(kebab(name), "allow-"), "-", "_")
 }
 
+// grantServer sets one profile field: a boolean grant by its name, or a text field given as name=value.
 func grantServer(t *testing.T, server *config.Server, profile string) {
 	t.Helper()
+	name, value, text := strings.Cut(profile, "=")
 	for field := range reflect.TypeFor[config.Server]().Fields() {
-		if field.Tag.Get("json") == profile {
-			reflect.ValueOf(server).Elem().FieldByName(field.Name).SetBool(true)
-			return
+		if field.Tag.Get("json") != name {
+			continue
 		}
+		if text {
+			reflect.ValueOf(server).Elem().FieldByName(field.Name).SetString(value)
+		} else {
+			reflect.ValueOf(server).Elem().FieldByName(field.Name).SetBool(true)
+		}
+		return
 	}
 	t.Fatalf("no profile field %q", profile)
 }

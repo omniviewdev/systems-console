@@ -118,7 +118,8 @@ func TestEveryOperationHasAConsoleUseOrAReasonToIgnoreIt(t *testing.T) {
 			v1.Operation_OPERATION_FILESYSTEM, v1.Operation_OPERATION_SERVICE_CONTROL,
 			v1.Operation_OPERATION_FILESYSTEM_OBSERVE, v1.Operation_OPERATION_PACKAGE_MANAGEMENT,
 			v1.Operation_OPERATION_PROCESS_DETAIL, v1.Operation_OPERATION_PROCESS_INVENTORY,
-			v1.Operation_OPERATION_SERVICE_PROCESSES, v1.Operation_OPERATION_LOGS:
+			v1.Operation_OPERATION_SERVICE_PROCESSES, v1.Operation_OPERATION_LOGS,
+			v1.Operation_OPERATION_COLLECTION_POLICY:
 			// Used by the panes named in pane.ProbeViews.
 		case v1.Operation_OPERATION_PROCESS_ICONS:
 			// Ignored: the console draws no process icons and never grants them.

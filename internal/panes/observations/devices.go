@@ -61,7 +61,7 @@ func (model *Model) deviceProbe() string {
 		return probeInterfaceDetail
 	case hostRows, cpuRows, mountRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
 		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows, groupRows,
-		memoryRows, zfsRows, sensorRows, driveRows:
+		memoryRows, zfsRows, sensorRows, driveRows, policyRows, policyRecordRows:
 		return ""
 	}
 	return ""

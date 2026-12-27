@@ -6,6 +6,7 @@ const (
 	viewZFS        = "ZFS"
 	viewGroups     = "Groups"
 	viewLogs       = "Logs"
+	viewPolicies   = "Policies (load, validate, unload; grant)"
 	nameFilesystem = "filesystem"
 )
 
@@ -45,16 +46,19 @@ func RecordViews() map[string]RecordView {
 		"diagnostics":       {Pane: Diagnostics, View: "Health"},
 		"installed_package": {Pane: Packages, View: "Installed"},
 		"package_provider":  {Pane: Packages, View: "Providers"},
+		"payload":           {Pane: Capabilities, View: "Policy records (columns from the record type's schema)"},
 	}
 }
 
 // ProbeViews maps every probe ID a broker advertises in its capability list to the view that
 // consumes it. A probe the console deliberately never reads belongs in the coverage test's ignore
 // list with a reason. Probe IDs the broker only registers under a launch grant (for example
-// host.disk-details and network.interface-details) are listed too.
+// host.disk-details and network.interface-details) are listed too. The policy.<name>.<type> probes a
+// loaded collection policy registers are shown by Capabilities › Policy records.
 func ProbeViews() map[string]RecordView {
 	return map[string]RecordView{
 		"capabilities":              {Pane: Capabilities, View: "Probes, Fields, Runtime"},
+		"collection.policy":         {Pane: Capabilities, View: viewPolicies},
 		"diagnostics":               {Pane: Diagnostics, View: "Health, History"},
 		nameFilesystem:              {Pane: Files, View: "Roots, directories, previews"},
 		"filesystem.observe":        {Pane: Files, View: "Observation hints and Live names"},
@@ -104,5 +108,6 @@ func BatchResultViews() map[string]RecordView {
 		"logs":                   {Pane: Diagnostics, View: viewLogs},
 		"log_history":            {Pane: Diagnostics, View: viewLogs},
 		"io_pressure":            {Pane: Overview, View: viewDisks},
+		"collection_policy":      {Pane: Capabilities, View: viewPolicies},
 	}
 }

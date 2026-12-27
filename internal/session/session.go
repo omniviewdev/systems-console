@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
@@ -42,6 +43,7 @@ type Session struct {
 	broker    *client.Client
 	server    *config.Server
 	route     *sshroute.Conn
+	grants    *policyv1alpha1.CollectionGrants
 	localDir  string
 	epoch     uint64
 	closeOnce sync.Once
@@ -82,6 +84,12 @@ func Open(
 	}
 	owned, cancel := context.WithCancel(ctx)
 	s := &Session{ctx: owned, cancel: cancel, server: snapshot, epoch: epoch}
+	if snapshot.CollectionGrants != "" {
+		if s.grants, err = config.LoadCollectionGrants(snapshot.CollectionGrants); err != nil {
+			cancel()
+			return nil, fmt.Errorf("session: %w", err)
+		}
+	}
 	if snapshot.Local {
 		err = s.openLocal(&launch, grants)
 	} else {
@@ -108,6 +116,10 @@ func (s *Session) Epoch() uint64 { return s.epoch }
 
 // Server returns the owned immutable launch snapshot; callers must not mutate it.
 func (s *Session) Server() *config.Server { return s.server }
+
+// CollectionGrants returns the launch grant of collection policies, or nil when the profile grants none.
+// Callers must not mutate it.
+func (s *Session) CollectionGrants() *policyv1alpha1.CollectionGrants { return s.grants }
 
 // Close cancels work and releases the broker, authentication handles, and SSH route.
 // Repeated or concurrent calls return the same cleanup result.
@@ -159,6 +171,7 @@ func (s *Session) openLocal(settings *launchSettings, grants []servicecontrol.Gr
 		AllowDeviceDetails:    s.server.DeviceDetails,
 		AllowDriveTopology:    s.server.DriveTopology,
 		AllowEnclosureQueries: s.server.EnclosureQueries,
+		CollectionGrants:      s.grants,
 	})
 	if s.ctx.Err() == nil && endedBeforeHandshake(err) {
 		options := "its launch options"

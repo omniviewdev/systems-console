@@ -79,7 +79,7 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 | **Packages** | Installed, Available, Updates, Jobs, and Providers; offline inventory first, separate grants for management. |
 | **Network** | Interfaces with carrier, link errors, bonds, bridges and VLANs; routes, neighbors, and sockets where available. |
 | **Identity** | Local users, groups, and effective credentials. |
-| **Capabilities** | Available providers, typed fields, and native limitations. |
+| **Capabilities** | Available providers, typed fields, native limitations, and collection policies (load, watch, unload; needs a collection grant). |
 | **Diagnostics** | Broker health, retained diagnostic history, and informational trace access. |
 
 Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. Aligned fact cards separate labels, values, and warnings; technical provenance stays behind **`d`**. Overview keeps its real CPU/memory meters, while Processes adds selected lifetime identity and resource history. **`c`** ranks CPU, **`m`** ranks RSS, **`T`** toggles tree/global order, and **`p`** restores the PID tree.

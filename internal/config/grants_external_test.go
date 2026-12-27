@@ -1,7 +1,10 @@
 package config_test
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/omniviewdev/systems-console/internal/config"
@@ -64,5 +67,40 @@ func TestLaunchFlagsNameEachGrantedPermission(t *testing.T) {
 	topology := config.LaunchGrant{Broker: "AllowDriveTopology"}
 	if got := topology.BrokerFlag(); got != "--allow-drive-topology" {
 		t.Errorf("broker flag = %q", got)
+	}
+}
+
+// A profile names its collection grants file by an absolute path; the file must be the broker's format, and
+// an error names its line without passing terminal controls through.
+func TestCollectionGrantsFileIsAbsoluteAndValidated(t *testing.T) {
+	t.Parallel()
+	settings := config.Settings{
+		Version: config.Version, Theme: "auto",
+		Servers: []config.Server{{ID: "lab", Name: "Lab", Local: true, CollectionGrants: "grants.yaml"}},
+	}
+	if err := config.Validate(&settings); err == nil {
+		t.Fatal("a relative collection_grants path was accepted")
+	}
+	directory := t.TempDir()
+	path := filepath.Join(directory, "grants.yaml")
+	if err := os.WriteFile(
+		path,
+		[]byte("sources:\n  - kind: file\n    owners: [\"\\e[2Jroot\"]\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	_, err := config.LoadCollectionGrants(path)
+	if err == nil || strings.Contains(err.Error(), "\x1b") {
+		t.Fatalf("an invalid grant was accepted or echoed a control: %q", err)
+	}
+	valid := "sources:\n  - kind: ceph_admin_socket\n    path_globs: ['/var/run/ceph/{cluster:name}-osd.{osd:uint}.asok']\n" +
+		"    owners: [ceph]\n    data_classes: [read, read_sensitive]\n    min_interval: 30s\n"
+	if err = os.WriteFile(path, []byte(valid), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	grants, err := config.LoadCollectionGrants(path)
+	if err != nil || len(grants.GetSources()) != 1 || len(grants.GetSources()[0].GetDataClasses()) != 2 {
+		t.Fatalf("a valid grant was not read: %v %v", grants, err)
 	}
 }

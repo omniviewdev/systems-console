@@ -31,7 +31,7 @@ func validateLocalAuthority(options *arguments) error {
 		return errors.New(
 			"--root, --read-content, --observe-metadata, --process-control, --process-detail, " +
 				"--process-inventory, --service-processes, --logs, --resource-groups, --device-details, " +
-				"--drive-topology, --enclosure-queries, and --no-filesystem require explicit --local",
+				"--drive-topology, --enclosure-queries, --collection-grants, and --no-filesystem require explicit --local",
 		)
 	}
 	if options.enclosureQueries && !options.driveTopology {
@@ -61,7 +61,8 @@ func validateLocalAuthority(options *arguments) error {
 // broker launch grant was requested.
 func (options *arguments) observationGrants() bool {
 	return options.processDetail || options.processInventory || options.serviceProcesses || options.logs ||
-		options.resourceGroups || options.deviceDetails || options.driveTopology || options.enclosureQueries
+		options.resourceGroups || options.deviceDetails || options.driveTopology || options.enclosureQueries ||
+		options.collectionGrants != ""
 }
 
 func localRoots(options *arguments) (rootFlags, error) {

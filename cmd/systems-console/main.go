@@ -46,6 +46,7 @@ type arguments struct {
 	manifest          string
 	broker            string
 	connect           string
+	collectionGrants  string
 	roots             rootFlags
 	packageManagement packagecontrol.Policy
 	local             bool
@@ -123,6 +124,8 @@ func parseArguments(args []string) (*arguments, error) {
 	flags.BoolVar(&options.enclosureQueries, "enclosure-queries", false,
 		"allow --local read-only SES commands to enclosure processors (needs --drive-topology; "+
 			"some enclosures are reported to reset on them)")
+	flags.StringVar(&options.collectionGrants, "collection-grants", "",
+		"allow --local collection policies to read the sources this grants file lists (broker format)")
 	addPackageFlags(flags, &options.packageManagement)
 	flags.BoolVar(&options.noMouse, "no-mouse", false, "disable terminal mouse reporting")
 	flags.BoolVar(&options.version, "version", false, "print build information without starting a terminal")
@@ -204,6 +207,12 @@ func localServer(options *arguments) (*config.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	grantsPath := options.collectionGrants
+	if grantsPath != "" {
+		if grantsPath, err = filepath.Abs(grantsPath); err != nil {
+			return nil, fmt.Errorf("resolve --collection-grants: %w", err)
+		}
+	}
 	return &config.Server{
 		ID:                "command-line-local",
 		Name:              "Local host",
@@ -219,6 +228,7 @@ func localServer(options *arguments) (*config.Server, error) {
 		DeviceDetails:     options.deviceDetails,
 		DriveTopology:     options.driveTopology,
 		EnclosureQueries:  options.enclosureQueries,
+		CollectionGrants:  grantsPath,
 		PackageManagement: options.packageManagement,
 	}, nil
 }

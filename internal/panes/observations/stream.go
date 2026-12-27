@@ -19,6 +19,7 @@ const (
 	maxRetainedBytes   = 8 << 20
 	maxRecordBytes     = 64 << 10
 	maxFieldBytes      = 4096
+	policyPayloadField = "broker.v1.Record.payload"
 	maxMetadataBytes   = 32 << 10
 	maxHistoryBytes    = 1 << 20
 	maxMessageDepth    = 8
@@ -136,7 +137,8 @@ func boundedValue(field protoreflect.FieldDescriptor, value protoreflect.Value, 
 		return len(value.String()) <= maxFieldBytes
 	}
 	if field.Kind() == protoreflect.BytesKind {
-		return len(value.Bytes()) <= maxFieldBytes
+		// A policy record is one encoded message; the whole record is already within maxRecordBytes.
+		return len(value.Bytes()) <= maxFieldBytes || field.FullName() == policyPayloadField
 	}
 	if field.Kind() == protoreflect.MessageKind {
 		return boundedFields(value.Message(), depth+1)
@@ -150,6 +152,9 @@ func (model *Model) start(preserve bool) tea.Cmd {
 		return dispose
 	}
 	view := model.current()
+	if command, started := model.startPolicyView(view.mode, dispose); started {
+		return command
+	}
 	if view.probe == "" {
 		model.status = "Unsupported observation destination"
 		return dispose
@@ -272,6 +277,9 @@ func (model *Model) install(batch *v1.Batch) {
 	}
 	if model.current().mode == groupRows {
 		model.updateGroupCPU(records, batch)
+	}
+	if model.current().mode == policyRecordRows {
+		model.notePolicyLimitations(batch)
 	}
 	model.updateHealth(records, batch)
 	if model.current().probe == probeDiagnostics {

@@ -98,18 +98,26 @@ func (model *Model) rootKey(event tea.KeyPressMsg) {
 		}
 	case keyEscape:
 		model.groups.editing = false
-	case "backspace", "ctrl+h":
-		if model.groups.draft != "" {
-			_, size := utf8.DecodeLastRuneInString(model.groups.draft)
-			model.groups.draft = model.groups.draft[:len(model.groups.draft)-size]
-		}
-	case "ctrl+u":
-		model.groups.draft = ""
 	default:
-		if text := event.Key().Text; text != "" && len(model.groups.draft)+len(text) <= maxRootBytes {
-			model.groups.draft += text
-		}
+		model.groups.draft = editText(model.groups.draft, event, maxRootBytes)
 	}
+}
+
+// editText applies one editing key to a one-line prompt: backspace, ctrl+u to clear, or typed text
+// without control characters that keeps the prompt within limit bytes.
+func editText(text string, event tea.KeyPressMsg, limit int) string {
+	switch event.String() {
+	case "backspace", "ctrl+h":
+		_, size := utf8.DecodeLastRuneInString(text)
+		return text[:len(text)-size]
+	case "ctrl+u":
+		return ""
+	}
+	if typed := event.Key().Text; typed != "" && len(text)+len(typed) <= limit &&
+		!strings.ContainsFunc(typed, isControl) {
+		return text + typed
+	}
+	return text
 }
 
 // updateGroupCPU derives CPU cores per group with the SDK's rate rules (one group lifetime, each group's own read

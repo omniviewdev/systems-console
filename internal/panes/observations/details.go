@@ -245,6 +245,8 @@ func detailTitle(row *observationRow) string {
 		return "Diagnostic history"
 	case logRows:
 		return "Native logs"
+	case policyRows, policyRecordRows:
+		return policyTitle(row)
 	}
 	return "Observation"
 }
@@ -259,6 +261,8 @@ func (model *Model) rowDetails(text *detailText, row *observationRow) {
 		sensorDetails(text, row.record.GetSensor(), model.metadata.GetMetadata().GetObservedUnixNano())
 	case driveRows:
 		model.driveDetails(text, row)
+	case policyRows, policyRecordRows:
+		model.policyDetails(text, row)
 	case cpuRows:
 		cpuDetails(text, row.cpu, row.record.GetHost(), model.cpuRates)
 	case mountRows:

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"strconv"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -65,6 +64,8 @@ type Model struct {
 	logs              *logs.Model
 	metadata          *v1.Batch
 	drives            driveState
+	policies          policyState
+	policyView        *policyView
 	health            healthState
 	previousHost      *v1.Host
 	cpuRates          map[uint32]float64
@@ -182,6 +183,8 @@ func destinationViews(destination pane.ID) []subview {
 			{name: "Probes", probe: probeCapabilities, mode: capabilityRows},
 			{name: "Fields", probe: probeCapabilities, mode: schemaRows},
 			{name: "Runtime", probe: probeCapabilities, mode: metadataRows},
+			{name: "Policies", probe: probeCollectionPolicy, mode: policyRows},
+			{name: "Policy records", mode: policyRecordRows},
 		}
 	case pane.Diagnostics:
 		return []subview{
@@ -221,6 +224,8 @@ func (model *Model) Bind(connection *session.Session) tea.Cmd {
 	}
 	if model.sessionEpoch != connection.Epoch() {
 		model.resyncs = 0
+		// Policies live only in the session that loaded them.
+		model.policies = policyState{}
 	}
 	model.query, model.searching = "", false
 	model.sessionEpoch = connection.Epoch()
@@ -264,7 +269,9 @@ func (model *Model) clearView() {
 }
 
 // CapturesInput prevents global shortcuts from stealing loaded-row search input.
-func (model *Model) CapturesInput() bool { return model.searching || model.groups.editing }
+func (model *Model) CapturesInput() bool {
+	return model.searching || model.groups.editing || model.policies.editing || model.policies.confirm != ""
+}
 
 // Update handles private epoch-qualified results before active keyboard input.
 func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
@@ -287,6 +294,12 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case drivesMsg:
 		model.acceptDrives(&event)
 		return model, nil
+	case policiesMsg:
+		model.acceptPolicies(&event)
+		return model, nil
+	case policyActionMsg:
+		command := model.acceptPolicyAction(&event)
+		return model, command
 	case logs.Msg:
 		_, command := model.logs.Update(event)
 		return model, command
@@ -321,6 +334,9 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 	if model.searching || model.groups.editing {
 		return model.inputKey(event)
+	}
+	if command, used := model.policyKey(event); used {
+		return command
 	}
 	if model.current().mode == logRows && event.String() != "tab" && event.String() != "shift+tab" {
 		_, command := model.logs.Update(event)
@@ -381,18 +397,8 @@ func (model *Model) searchKey(event tea.KeyPressMsg) {
 	case keyEscape:
 		model.searching = false
 		model.query = ""
-	case "backspace", "ctrl+h":
-		if model.query != "" {
-			_, size := utf8.DecodeLastRuneInString(model.query)
-			model.query = model.query[:len(model.query)-size]
-		}
-	case "ctrl+u":
-		model.query = ""
 	default:
-		text := event.Key().Text
-		if text != "" && len(model.query)+len(text) <= maxQueryBytes {
-			model.query += text
-		}
+		model.query = editText(model.query, event, maxQueryBytes)
 	}
 	model.filter()
 	model.Resize(model.width, model.height)
@@ -402,10 +408,16 @@ func (model *Model) changeSubview(direction int) tea.Cmd {
 	if len(model.views) == 0 {
 		return nil
 	}
-	if model.current().mode == capabilityRows {
+	switch model.current().mode {
+	case capabilityRows:
 		if row := model.selected(); row != nil && row.record.GetCapability() != nil {
 			model.schemaProbe = row.record.GetCapability().GetDescriptor_().GetId()
 		}
+	case policyRows:
+		model.choosePolicyProbe()
+	case hostRows, cpuRows, mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows,
+		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows, groupRows,
+		memoryRows, zfsRows, sensorRows, driveRows, policyRecordRows:
 	}
 	model.active = (model.active + direction + len(model.views)) % len(model.views)
 	model.query = ""
@@ -418,10 +430,16 @@ func (model *Model) current() subview {
 	if len(model.views) == 0 {
 		return subview{name: "Unsupported destination"}
 	}
-	return model.views[model.active]
+	view := model.views[model.active]
+	if view.mode == policyRecordRows {
+		view.probe = model.policies.probe
+	}
+	return view
 }
 
 func (model *Model) resetTable() {
+	// A policy record table takes its columns from the record type again.
+	model.policyView = nil
 	model.table = ui.NewTable(columns(model.current().mode)...)
 	model.Resize(model.width, model.height)
 }
@@ -560,6 +578,9 @@ func (model *Model) emptyReason() string {
 	if model.current().mode == traceAccessRows {
 		return "No tracing capabilities reported"
 	}
+	if model.current().mode == policyRows {
+		return model.policyEmpty()
+	}
 	if model.metadata == nil {
 		return ui.Safe(model.status)
 	}
@@ -572,9 +593,11 @@ func (model *Model) emptyReason() string {
 		return "No sensor channel reported"
 	case driveRows:
 		return "No physical drive, enclosure or slot reported"
+	case policyRecordRows:
+		return model.policyRecordsEmpty()
 	case hostRows, cpuRows, mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
 		identityRows, capabilityRows, schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows,
-		pressureRows, logRows, memoryRows:
+		pressureRows, logRows, memoryRows, policyRows:
 	}
 	return "No observed records"
 }
@@ -588,6 +611,9 @@ const (
 // from a failed read. Neither of the first two is an error: an older broker or a host without ZFS or
 // hwmon is a normal state, and no empty table stands in for it.
 func (model *Model) failureStatus(prefix string, err error) string {
+	if model.current().mode == policyRecordRows && model.policies.loadedFor(model.policies.probe) == nil {
+		return unloadedProbe
+	}
 	if client.IsUnknownProbe(err) {
 		return notSupportedPrefix + ui.Safe(model.current().probe) + " needs a newer broker"
 	}

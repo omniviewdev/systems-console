@@ -5,7 +5,9 @@ import (
 	"strconv"
 	"strings"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/omniviewdev/systems-console/internal/ui"
@@ -36,6 +38,8 @@ const (
 	zfsRows
 	sensorRows
 	driveRows
+	policyRows
+	policyRecordRows
 )
 
 // Native identity is not a changing table index. Length-qualified components
@@ -52,6 +56,10 @@ type observationRow struct {
 	record   *v1.Record
 	cpu      *v1.CPU
 	field    protoreflect.FieldDescriptor
+	message  protoreflect.Message
+	grant    *policyv1alpha1.SourceGrant
+	problem  *policyProblem
+	loaded   *client.LoadedPolicy
 	batch    *v1.Batch
 	key      rowKey
 	identity string
@@ -116,12 +124,18 @@ func (rows *observationRows) Cells(index int, cells []string) {
 		diagnosticCells(row.metric, row.record.GetDiagnostics(), cells)
 	case historyRows:
 		historyCells(row.batch, cells)
+	case policyRows:
+		rows.policyCells(row, cells)
+	case policyRecordRows:
+		rows.policyRecordCells(row, cells)
 	case logRows:
 		// The logs view renders its own rows.
 	}
 }
 
 const (
+	kindTitle            = "Kind"
+	detailColumn         = "Detail"
 	metricLabelWidth     = 22
 	cpuLabelWidth        = 10
 	cpuRateWidth         = 12
@@ -162,7 +176,7 @@ func columns(mode rowMode) []ui.Column {
 			{Title: "Metric", Width: metricLabelWidth},
 			{Title: "Value", Width: 0},
 		}
-	case zfsRows, sensorRows, driveRows:
+	case zfsRows, sensorRows, driveRows, policyRows, policyRecordRows:
 		return nodeColumns(mode)
 	case cpuRows:
 		return []ui.Column{
@@ -226,7 +240,7 @@ func columns(mode rowMode) []ui.Column {
 			{Title: "Account", Width: 0},
 			{Title: "User ID", Width: identityIDWidth},
 			{Title: "Group ID", Width: identityIDWidth},
-			{Title: "Kind", Width: identityKindWidth},
+			{Title: kindTitle, Width: identityKindWidth},
 			{Title: "Members", Width: membershipCountWidth},
 		}
 	case capabilityRows, traceAccessRows:
@@ -259,6 +273,14 @@ func columns(mode rowMode) []ui.Column {
 
 func (model *Model) rebuild(records []*v1.Record) {
 	mode := model.current().mode
+	if mode == policyRows || mode == policyRecordRows {
+		model.rebuildPolicyView(records)
+		return
+	}
+	model.rebuildRecords(mode, records)
+}
+
+func (model *Model) rebuildRecords(mode rowMode, records []*v1.Record) {
 	items := make([]observationRow, 0, len(records))
 	for _, record := range records {
 		if !matchesPayload(mode, record) {
@@ -296,7 +318,7 @@ func (model *Model) rebuild(records []*v1.Record) {
 				items = append(items, base)
 			}
 		case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
-			groupRows, zfsRows, sensorRows, driveRows:
+			groupRows, zfsRows, sensorRows, driveRows, policyRows, policyRecordRows:
 			items = append(items, base)
 		}
 	}
@@ -338,7 +360,7 @@ func orderRows(mode rowMode, items []observationRow) []observationRow {
 		return driveOrder(items)
 	case hostRows, cpuRows, mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
 		identityRows, capabilityRows, schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows,
-		pressureRows, logRows, memoryRows, sensorRows:
+		pressureRows, logRows, memoryRows, sensorRows, policyRows, policyRecordRows:
 	}
 	return items
 }
@@ -402,7 +424,10 @@ func matchesPayload(mode rowMode, record *v1.Record) bool {
 		return record.GetDiagnostics() != nil
 	case groupRows:
 		return record.GetResourceGroup() != nil
-	case historyRows, logRows:
+	case policyRecordRows:
+		_, payload := record.GetValue().(*v1.Record_Payload)
+		return payload
+	case historyRows, logRows, policyRows:
 		return false
 	}
 	return false
@@ -417,7 +442,8 @@ func (model *Model) filter() {
 		if row.identity == "" {
 			row.identity = row.key.encode()
 		}
-		if query == "" || row.matches(query) {
+		if query == "" || row.matches(query) ||
+			(row.message != nil && model.policyView != nil && row.matchesPolicyRecord(query, model.policyView)) {
 			rows.visible = append(rows.visible, index)
 		}
 	}
@@ -427,6 +453,20 @@ func (model *Model) filter() {
 func (row *observationRow) matches(query string) bool {
 	if contains(query, row.metric, row.path, row.key.resource) {
 		return true
+	}
+	if row.problem != nil {
+		return contains(query, row.problem.text, row.problem.code)
+	}
+	if row.grant != nil {
+		return contains(query, sourceKind(row.grant.GetKind()), grantClasses(row.grant)) ||
+			containsList(query, row.grant.GetPathGlobs()) || containsList(query, row.grant.GetOwners())
+	}
+	if row.loaded != nil {
+		// The list shows the record type's message name, which the probe ID need not contain.
+		descriptor := row.record.GetCapability().GetDescriptor_()
+		if contains(query, descriptor.GetRecordType(), descriptor.GetPolicy().GetName()) {
+			return true
+		}
 	}
 	if row.batch != nil {
 		return contains(query, row.batch.GetKind().String(), row.batch.GetSyncState().String(),

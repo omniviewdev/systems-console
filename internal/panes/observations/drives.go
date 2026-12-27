@@ -123,9 +123,9 @@ func (model *Model) installDrives() {
 func driveColumns() []ui.Column {
 	return []ui.Column{
 		{Title: "Drive / slot", Width: 0, Min: driveNameWidth, Middle: true},
-		{Title: "Kind", Width: driveKindWidth},
+		{Title: kindTitle, Width: driveKindWidth},
 		{Title: "State", Width: driveStateWidth},
-		{Title: "Detail", Width: 0, Min: driveDetailWidth},
+		{Title: detailColumn, Width: 0, Min: driveDetailWidth},
 	}
 }
 
@@ -282,6 +282,9 @@ func slotAlarms(slot *v1.DriveSlot) []string {
 // alarm names, for the list's danger colour.
 func (rows *observationRows) Danger(index int) bool {
 	row := rows.at(index)
+	if row.mode == policyRows {
+		return row.problem != nil && !row.problem.warning
+	}
 	if row.mode != driveRows {
 		return false
 	}

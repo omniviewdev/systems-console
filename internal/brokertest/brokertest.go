@@ -19,6 +19,19 @@ const brokerModule = "github.com/omniviewdev/systems-broker"
 // given launch options, and closes it when the test ends. It skips on short runs and on Windows.
 func Start(t *testing.T, options *client.LocalOptions) *client.Client {
 	t.Helper()
+	broker, err := client.Local(t.Context(), Binary(t), options)
+	if err != nil {
+		t.Fatalf("starting the pinned broker: %v", err)
+	}
+	t.Cleanup(func() { _ = broker.Close() })
+	return broker
+}
+
+// Binary builds the broker at the version pinned in go.mod into the test's temporary directory and
+// returns its path, for tests that launch it through a console session. It skips on short runs and
+// on Windows.
+func Binary(t *testing.T) string {
+	t.Helper()
 	if testing.Short() || runtime.GOOS == "windows" {
 		t.Skip("builds and launches the real broker")
 	}
@@ -35,10 +48,5 @@ func Start(t *testing.T, options *client.LocalOptions) *client.Client {
 	if output, buildErr := build.CombinedOutput(); buildErr != nil {
 		t.Fatalf("building the pinned broker: %v\n%s", buildErr, output)
 	}
-	broker, err := client.Local(t.Context(), binary, options)
-	if err != nil {
-		t.Fatalf("starting the pinned broker: %v", err)
-	}
-	t.Cleanup(func() { _ = broker.Close() })
-	return broker
+	return binary
 }

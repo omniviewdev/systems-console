@@ -25,6 +25,8 @@ func nodeColumns(mode rowMode) []ui.Column {
 		return sensorColumns()
 	case driveRows:
 		return driveColumns()
+	case policyRows, policyRecordRows:
+		return policyColumns(mode)
 	case hostRows, cpuRows, mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
 		identityRows, capabilityRows, schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows,
 		pressureRows, logRows, groupRows, memoryRows, zfsRows:
@@ -51,7 +53,7 @@ func zfsColumns() []ui.Column {
 	return []ui.Column{
 		{Title: "Object", Width: 0, Min: zfsObjectWidth},
 		{Title: "State", Width: zfsStateWidth},
-		{Title: "Detail", Width: 0},
+		{Title: detailColumn, Width: 0},
 	}
 }
 

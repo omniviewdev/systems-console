@@ -28,15 +28,19 @@ type Settings struct {
 type Server struct {
 	// Tuning carries algorithm and known-hosts settings imported from an SSH configuration
 	// alias. A saved profile has none; they are never written to the configuration file.
-	Tuning            *SSHTuning             `json:"-"`
-	ID                string                 `json:"id"`
-	Name              string                 `json:"name"`
-	Host              string                 `json:"host"`
-	User              string                 `json:"user"`
-	HostKeyAlias      string                 `json:"host_key_alias"`
-	AgentSocket       string                 `json:"agent_socket"`
-	Broker            string                 `json:"broker"`
-	Source            string                 `json:"-"`
+	Tuning       *SSHTuning `json:"-"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Host         string     `json:"host"`
+	User         string     `json:"user"`
+	HostKeyAlias string     `json:"host_key_alias"`
+	AgentSocket  string     `json:"agent_socket"`
+	Broker       string     `json:"broker"`
+	Source       string     `json:"-"`
+	// CollectionGrants is the absolute path of a collection grants file in the broker's format. It lists the
+	// local sources, owners and data classes that collection policies of a session may read. Empty grants
+	// nothing; the console never writes or widens such a file.
+	CollectionGrants  string                 `json:"collection_grants"`
 	PackageManagement packagecontrol.Policy  `json:"package_management,omitzero"`
 	FilesystemRoots   []filesystem.RootGrant `json:"filesystem_roots"`
 	ServiceGrants     []ServiceGrant         `json:"service_grants"`

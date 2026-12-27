@@ -1,6 +1,7 @@
 package observations
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -68,7 +69,7 @@ func (model *Model) layout() paneLayout {
 func (model *Model) hasSummary() bool {
 	mode := model.current().mode
 	return mode == mountRows || mode == cpuRows || mode == diskRows || mode == groupRows || mode == zfsRows ||
-		mode == driveRows
+		mode == driveRows || mode == policyRows || mode == policyRecordRows
 }
 
 func (model *Model) tableSummary(width int) string {
@@ -83,6 +84,10 @@ func (model *Model) tableSummary(width int) string {
 		return model.zfsHeader(width)
 	case driveRows:
 		return model.driveHeader(width)
+	case policyRows:
+		return model.policyHeader(width)
+	case policyRecordRows:
+		return model.policyRecordHeader(width)
 	case hostRows, mountRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
 		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows,
 		memoryRows, sensorRows:
@@ -320,7 +325,8 @@ func (model *Model) ageBadge() string {
 func (model *Model) enumeratedView() bool {
 	switch model.current().mode {
 	case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
-		identityRows, capabilityRows, schemaRows, traceAccessRows, groupRows, zfsRows, sensorRows, driveRows:
+		identityRows, capabilityRows, schemaRows, traceAccessRows, groupRows, zfsRows, sensorRows, driveRows,
+		policyRows, policyRecordRows:
 		return true
 	case hostRows, cpuRows, metadataRows, diagnosticRows, historyRows, pressureRows, logRows, memoryRows:
 		return false
@@ -341,7 +347,7 @@ func (model *Model) Help() []pane.HelpBinding {
 			{Keys: "Tab / Shift+Tab", Action: "Switch subview", Group: helpGroupBrowse},
 		}, model.logs.Help()...)
 	}
-	return []pane.HelpBinding{
+	bindings := []pane.HelpBinding{
 		{Keys: "Tab / Shift+Tab", Action: "Switch subview", Group: helpGroupBrowse},
 		{Keys: "↑/↓ · j/k", Action: "Select row", Group: helpGroupBrowse},
 		{Keys: "PgUp/PgDn · Home/End", Action: "Page or jump to first / last row", Group: helpGroupBrowse},
@@ -375,6 +381,23 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "Esc", Action: "Cancel / clear search", Group: helpGroupSearch},
 		{Keys: "Backspace / Ctrl+H", Action: "Delete last search character", Group: helpGroupSearch},
 		{Keys: "Ctrl+U", Action: "Clear search text", Group: helpGroupSearch},
+	}
+	return slices.Concat(bindings, model.policyHelp())
+}
+
+// policyHelp lists the Policies keys, which only Capabilities has.
+func (model *Model) policyHelp() []pane.HelpBinding {
+	if model.destination != pane.Capabilities {
+		return nil
+	}
+	return []pane.HelpBinding{
+		{
+			Keys:   "v / l",
+			Action: "Policies: validate / load a local policy file; loading needs collection_grants",
+			Group:  helpGroupInspect,
+		},
+		{Keys: "u", Action: "Policies: unload the selected policy; y confirms", Group: helpGroupInspect},
+		{Keys: "Tab", Action: "Policies → Policy records: watch the selected record type", Group: helpGroupBrowse},
 	}
 }
 
