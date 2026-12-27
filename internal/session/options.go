@@ -36,6 +36,15 @@ func snapshotServer(server *config.Server) *config.Server {
 	snapshot.CertificateFiles = slices.Clone(server.CertificateFiles)
 	snapshot.KnownHostsFiles = slices.Clone(server.KnownHostsFiles)
 	snapshot.ProxyJump = slices.Clone(server.ProxyJump)
+	if server.Tuning != nil {
+		tuning := *server.Tuning
+		tuning.Ciphers, tuning.MACs = slices.Clone(tuning.Ciphers), slices.Clone(tuning.MACs)
+		tuning.KeyExchanges = slices.Clone(tuning.KeyExchanges)
+		tuning.HostKeyAlgorithms = slices.Clone(tuning.HostKeyAlgorithms)
+		tuning.PublicKeyAlgorithms = slices.Clone(tuning.PublicKeyAlgorithms)
+		tuning.CASignatureAlgorithms = slices.Clone(tuning.CASignatureAlgorithms)
+		snapshot.Tuning = &tuning
+	}
 	return &snapshot
 }
 

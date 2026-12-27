@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -59,6 +60,7 @@ func (m *Model) startWatch(status string) tea.Cmd {
 	m.status = status
 	m.observationErr, m.observationCode = "", v1.Code_OK
 	m.watch++
+	m.echoPending, m.echoAt, m.echoOK = false, time.Time{}, time.Time{}
 	m.committed = &client.View{}
 	m.pendingMetadata = nil
 	if !m.active || m.sdk == nil || m.ctx == nil || m.ctx.Err() != nil {
@@ -66,10 +68,15 @@ func (m *Model) startWatch(status string) tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.watchCancel = cancel
-	current, generation, sdk := m.stamp(), m.watch, m.sdk
+	current, generation, sdk, probe := m.stamp(), m.watch, m.sdk, m.probe()
+	interval := uint32(watchIntervalMS)
+	if m.unitMode {
+		// The unit inventory is event-driven; the broker rejects a polling interval for it.
+		interval = 0
+	}
 	open := func() tea.Msg {
 		subscription, err := sdk.Watch(ctx, &v1.Request{
-			Probe: "services", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS,
+			Probe: probe, Operation: v1.Operation_WATCH, IntervalMs: interval,
 		})
 		return watchOpenedMsg{stamp: current, watch: generation, subscription: subscription, err: err}
 	}
@@ -144,6 +151,7 @@ func (m *Model) applyCommitted(batch *v1.Batch) {
 		m.updateMetadata(batch)
 		m.commitRows()
 		m.live = true
+		m.echoOK, m.echoAt = time.Now(), time.Now()
 		m.status = "Sampled native services"
 		m.observationErr, m.observationCode = "", v1.Code_OK
 	case v1.EventKind_CREATE, v1.EventKind_UPDATE, v1.EventKind_DELETE:
@@ -175,6 +183,7 @@ func (m *Model) commitRows() {
 	m.rows.filter(m.search.Value())
 	m.syncNativeTable()
 	m.table.Sync(&m.rows)
+	m.dropStaleMembership()
 	m.sequence, m.syncState = sequence, state
 	if previous != m.table.Selected() {
 		m.invalidateInspection()
@@ -193,8 +202,9 @@ func (m *Model) addLoss(lost uint64) {
 }
 
 type serviceRow struct {
-	key    string
 	native *v1.Service
+	unit   *v1.ServiceUnit
+	key    string
 	scope  string
 }
 
@@ -223,6 +233,9 @@ func (rows *serviceRows) Cells(index int, cells []string) {
 	if native.GetMainPid() != 0 {
 		cells[3] = strconv.FormatUint(uint64(native.GetMainPid()), 10)
 	}
+	if row.unit != nil {
+		cells[3] = knownLabel(row.unit.GetKind())
+	}
 }
 
 func (rows *serviceRows) reset(records []*v1.Record) {
@@ -230,15 +243,28 @@ func (rows *serviceRows) reset(records []*v1.Record) {
 	rows.records = rows.records[:0]
 	rows.unrecognized = 0
 	for _, record := range records {
-		native := record.GetService()
+		native, unit := record.GetService(), record.GetServiceUnit()
+		if native == nil && unit != nil {
+			native = unitAsService(unit)
+		}
 		if native == nil || record.GetId() == "" || native.GetName() == "" {
 			rows.unrecognized++
 			continue
 		}
 		rows.records = append(rows.records, serviceRow{
 			key:    native.GetManager() + "\x00" + native.GetScope() + "\x00" + record.GetId(),
-			native: native, scope: native.GetScope(),
+			native: native, unit: unit, scope: native.GetScope(),
 		})
+	}
+}
+
+// unitAsService projects the list fields a unit shares with a service. Properties
+// that only a selected GET supplies (such as MainPID) stay absent.
+func unitAsService(unit *v1.ServiceUnit) *v1.Service {
+	return &v1.Service{
+		Name: unit.GetName(), Manager: unit.GetManager(), Scope: unit.GetScope(),
+		Description: unit.GetDescription(), LoadState: unit.GetLoadState(),
+		ActiveState: unit.GetActiveState(), SubState: unit.GetSubState(),
 	}
 }
 

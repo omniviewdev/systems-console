@@ -14,7 +14,7 @@ import (
 func TestSaveCreatesPrivateUnixDirectoriesAndFiles(t *testing.T) {
 	t.Parallel()
 
-	base := t.TempDir()
+	base := privateTempDir(t)
 	path := filepath.Join(base, "first", "second", "config.json")
 	settings := profileSettings()
 	if err := config.Save(path, &settings); err != nil {
@@ -42,7 +42,7 @@ func TestSaveCreatesPrivateUnixDirectoriesAndFiles(t *testing.T) {
 func TestSaveAndLoadRefuseFinalSymlinkWithoutTouchingTarget(t *testing.T) {
 	t.Parallel()
 
-	base := t.TempDir()
+	base := privateTempDir(t)
 	target := filepath.Join(base, "unrelated.json")
 	const original = "unrelated file must survive"
 	if err := os.WriteFile(target, []byte(original), 0o600); err != nil {
@@ -85,7 +85,7 @@ func TestSaveAndLoadRefuseFinalSymlinkWithoutTouchingTarget(t *testing.T) {
 func TestSaveRefusesDirectorySymlinkAndDoesNotChangeExistingParents(t *testing.T) {
 	t.Parallel()
 
-	base := t.TempDir()
+	base := privateTempDir(t)
 	target := filepath.Join(base, "target")
 	if err := os.Mkdir(target, 0o700); err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func TestSaveRefusesDirectorySymlinkAndDoesNotChangeExistingParents(t *testing.T
 func TestSaveAndLoadRefuseOtherWritableConfiguration(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "private", "config.json")
+	path := filepath.Join(privateTempDir(t), "private", "config.json")
 	settings := profileSettings()
 	if err := config.Save(path, &settings); err != nil {
 		t.Fatal(err)

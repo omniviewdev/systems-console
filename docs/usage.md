@@ -48,7 +48,7 @@ Windows uses `systems-console.exe` and native paths. Use an interactive terminal
 
 `--version` prints embedded build information without opening the terminal. `--help` lists the current command-line flags. `--no-mouse` disables terminal mouse reporting. Any nonempty `NO_COLOR` disables color; status text does not rely on color alone.
 
-For source builds, run `make build brokers`, then use `./dist/systems-console`. The complete [packaging guide](packaging.md) covers private dependency access, offline caches, artifact relocation, release bundles, and checksum limitations.
+For source builds, run `make build brokers`, then use `./dist/systems-console`. The complete [packaging guide](packaging.md) covers offline caches, artifact relocation, release bundles, and checksum limitations.
 
 ## Navigation and focus
 
@@ -89,7 +89,7 @@ Use explicit diagnostics or on-demand technical detail for supporting explanatio
 - **`r`:** rescan the static SSH configuration. This does not probe host connectivity.
 - **Esc:** cancel a pending connection, or return to the current connection when one exists.
 
-The add-target form uses Tab/Shift+Tab, Up/Down, or Enter to move between fields. `Ctrl+S` saves; Enter on the last field also saves. Esc cancels. The form starts with file-content and process-control permissions set to `no`.
+The add-target form uses Tab/Shift+Tab, Up/Down, or Enter to move between fields. `Ctrl+S` saves; Enter on the last field also saves. Esc cancels. The form starts with file-content and process-control permissions set to `no`; the observation grants above are configured in the profile document.
 
 The form supports one native filesystem root and one exact systemd/system unit with explicit actions. Use the profile document for multiple roots, multiple units, certificates, trust files, or other supported connection fields. Saving stores paths and policy, not private-key contents or authentication secrets. Existing private-directory requirements still apply.
 
@@ -97,15 +97,30 @@ The form supports one native filesystem root and one exact systemd/system unit w
 
 ### 1 · Overview
 
-Use Tab/Shift+Tab to cycle **Summary**, **CPUs**, **Mounts**, and **Disks**. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles selected facts, and `d` toggles diagnostic context. `[`/`]` scrolls detail. Esc leaves diagnostics first, then closes selected detail, then clears the loaded-row search. Enter finishes typing a search.
+Use Tab/Shift+Tab to cycle **Summary**, **CPUs**, **Memory**, **Pressure**, **Mounts**, **Disks**, **Drives**, **ZFS**, **Sensors**, and **Groups**. When the tabs do not fit the terminal, the tab row shows the ones around the active tab, with `‹` and `›` marking tabs to the left and right. `/` searches loaded rows, `r` or `Ctrl+R` refreshes, Enter toggles selected facts, and `d` toggles diagnostic context. `[`/`]` scrolls detail. Esc leaves diagnostics first, then closes selected detail, then clears the loaded-row search. Enter finishes typing a search.
 
-Summary places a full-width CPU panel with real utilization history and per-core bars above Memory and compact Host/Load facts. At 80 × 24, Host and Load share one lower card; at 120 × 40, they use separate tight cards beside Memory. Default Host facts are hostname, OS/architecture, kernel, and uptime. Swap occupies one compact row. `d` exposes technical identity, source, delivery, sequence, observation time, and coverage rather than ordinary chrome.
+Summary places a full-width CPU panel with real utilization history and per-core bars above Memory and compact Host/Load facts. At 80 × 24, Host and Load share one lower card; at 120 × 40, they use separate tight cards beside Memory. Default Host facts are hostname, OS/architecture, kernel, uptime, and clock synchronization. Swap occupies one compact row. `d` exposes technical identity, source, delivery, sequence, observation time, and coverage rather than ordinary chrome.
 
 Some wire scalars do not distinguish unreported zero from measured zero. Read the interpretation and limitation text rather than treating every zero as a measurement. Native clock skew can also affect displayed age.
 
 CPU and memory charts each retain at most **120 real samples**, using actual broker observation timestamps and lazily allocated Overview-only storage. They add no polling, RPC, or subscription. The initial CPU delta is undefined, not zero. Gaps, invalid native values, and source/session/subscription changes reset affected history. No history is prefilled, and nothing is extrapolated before the first observation or after the latest.
 
 CPU percentages need consecutive valid counters; load averages are not percentages. Mount observations grant no file-browsing authority. Disk counters marked `Σ` are cumulative, not per-second rates.
+
+The broker's newer host observations are read-only and need no extra launch grant. Every one keeps three states apart: a measured value (including a measured `0`), `unavailable (absent)` when the broker did not report it, and an unsupported or denied source. None is drawn as zero.
+
+- **Pressure** lists memory pressure (the macOS level, or Linux PSI memory stall time `some`/`full`), host CPU pressure (Linux PSI `some` as 10 s / 60 s / 300 s percentages plus cumulative stall time; `full` is undefined for host CPU), and cumulative swap-in and swap-out bytes. Stall times and swap bytes are cumulative counters since boot, not rates. On Linux it also shows the memory, I/O and IRQ PSI files (IRQ from Linux 5.18, `full` only) and **Stall in interval**: the share of wall time stalled since the previous collection. Select a row and press `d` for its meaning.
+- **Memory** (Linux) breaks memory down from `/proc/meminfo`: free, buffers, page cache, swap cache, dirty and writeback, anonymous, mapped, shared memory, reclaimable and unreclaimable slab, kernel stacks, page tables, unevictable, the commit limit and committed memory, transparent and preallocated huge pages. Below are the `/proc/vmstat` counters: OOM kills since boot and in the last interval (host and cgroup `memory.max` kills alike), major faults, swap in/out, background (kswapd) and direct reclaim, allocation stalls and refaults. Rates come from the broker SDK between two collections of the same boot; the first collection shows `sampling ?`, and a reset counter, another boot or an uncertain interval shows `no rate`, never `0`. An older broker or another platform shows `not reported`.
+- **Summary** adds the kernel **clock**: synchronized or not, the leap-second state, the offset, maximum and estimated error the time daemon last handed the kernel, the frequency correction and the TAI offset. The values come from a read-only `adjtimex` call; an older broker or a failed read shows `not reported`.
+- **CPUs** has a two-line topology header (logical CPUs, physical cores, performance levels) and, for the selected CPU, its package, die, cluster and core identifiers. A missing identifier shows `unknown`; it is not core `0`.
+- **Groups** lists Linux cgroup v2 resource groups (containers, VMs, services) below a root you choose, and needs the console grant `resource_groups` (below). Press `o`, type a relative path such as `system.slice`, `machine.slice` or `qemu.slice` (`.` is the top), and Enter; the view reads two levels below it, at most 512 groups, and refreshes live. Group names are shown relative to the root you chose (the root itself is `.`) and, when too long, cut in the middle so both ends stay visible; Enter shows the full path. Columns are CPU cores (the broker SDK's rate from two reads of the same group, `sampling ?` until then; a group the watch does not resend because nothing changed shows `0.00` once later whole collections have passed, and a stalled stream keeps its last value and shows its age in the title), throttled/total CPU periods, memory against its limit, OOM kills and tasks. At 512 groups the view says so and asks for a narrower root. `CPU quota unlimited` with throttled periods means the group has no limit of its own; a parent group can throttle it. Enter shows each section: CPU time and quota, memory peak, `high`, `low`, `min`, `max` and swap limits, hierarchical OOM events, task limit and fork failures, per-device block I/O, and CPU, memory and I/O pressure. Every value keeps its state: `unlimited` is a limit of `max`, while `controller disabled`, `pressure disabled`, `missing`, `denied`, `malformed` and `failed` name why a value is absent. None of them is drawn as `0`. I/O rows are block I/O submitted by the group's tasks per device; stacked devices each count the same I/O, so rows must not be summed, and ZFS, network storage and kernel-thread I/O are not counted. A group removed and recreated under the same path is a new group with no inherited rate. Linux with cgroup v2 at `/sys/fs/cgroup` only; other targets show the broker's error.
+- **Disks** adds a host-wide **I/O pressure** header (Linux PSI; absent elsewhere) and a **Queue** column: the average number of requests in the queue or in service over the last interval (`?` until a second collection). The selected disk shows cumulative read and write request time, in-flight I/O, and, on Linux, the device number, merged reads and writes, weighted queue time, discards and flushes with their rates and mean time per request. Flushes are absent for partitions and device-mapper, md, zvol and NVMe multipath devices, which the kernel does not count. Under `d` the timing source is shown because its meaning differs between Linux diskstats and Darwin IOKit. Absent timing is `unavailable (absent)`, not `0 ms`.
+- **Disk details** (location internal or external, SSD or HDD, virtual disk, and verified local mount points with their capacity) come from a separate unary read that needs the **device-details** grant below. Without it, the selected disk says `not granted` instead of guessing. Volume capacities are per filesystem and must not be added together.
+- **Drives** (Linux) lists each enclosure (drive shelf or backplane) with its slots, then the physical drives: model, transport, identity strength (WWN, serial, path only, kernel name) and every block device that presents the drive. It needs the **drive-topology** grant. The tab reads once when it opens and `r` reads again; nothing polls. A two-line header states the collection policy and what was read. **Collection is passive by default:** the broker reads sysfs only and sends no command to any device, so slots carry kernel and HBA numbers but no enclosure status. A slot without status says why: enclosure queries not granted, or an enclosure family the broker refuses because it is reported to reset on SES queries. Read-only SES status, indicators and labels need the separate **enclosure-queries** grant; the console never turns it on itself. A slot names a drive only under the broker's join rule, and its detail names the evidence: the enclosure's own SAS address, kernel and HBA agreeing, or the HBA's number only. `no OS device` means the enclosure reports an installed drive this host does not present; another host sharing the shelf may. Serial numbers and WWNs are sensitive.
+- **ZFS** (Linux, OpenZFS) shows the ARC cache (size, target, minimum and maximum, data and metadata, the evictable and reclaimable part, hit ratio over the last interval, second-level cache, throttles) and one row per imported pool with its kernel state. The header reminds that `MemAvailable` does not count the ARC. Pool configuration and devices are not read here. A host without the zfs module shows `Not available on this host`.
+- **Sensors** (Linux hwmon) lists temperature, fan, voltage, power and current channels with value, limits, raised alarms and the access class (`cpu`, `bus`, `firmware`, `device`). Only status `ok` carries a value; `not read` (drivetemp would spin up a sleeping disk), `timed out`, `busy`, `denied`, `unavailable`, `malformed` and `no value` say why there is none. Chips other than CPU sensors are read at most once per 30 s for the whole broker; the detail shows how old the read is. An alarm or limit the driver does not provide shows `—`, not `none`.
+
+A tab whose probe the connected broker does not know shows `Not supported by this broker` instead of an error or an empty table; update the bundled broker. A facility the host lacks, such as ZFS or hwmon, shows `Not available on this host`.
 
 ### 2 · Processes
 
@@ -125,18 +140,29 @@ At 80 × 24, the default is one dense forest table; Enter opens a full-width res
 | Space | Fold/unfold a branch in tree mode. |
 | `d` | Toggle technical diagnostics; Esc returns to the resource inspector. |
 | `[` / `]` | Scroll selected technical detail. |
+| `o` | Show only one Linux control group and the groups below it, such as `lxc/201` or `qemu.slice/300.scope`; an empty entry clears the filter. |
 | `r` | Resynchronize from a new baseline. |
 | Esc | Leave diagnostics first; otherwise clear an active filter or close detail. |
 | `t` | Request a TERM confirmation, if separately authorized. |
 | `K` | Request a KILL confirmation, if separately authorized. |
+| `f` / `n` / `h` | Open files / connections / threads of the selected lifetime; needs `process_inventory`. |
 
 Enter in search mode keeps the filter and stops typing; Esc clears it. The table formats visible rows, while collapse and selection track stable process identities.
 
-CPU% is **100 × logical cores used**: one fully used logical core is 100%, and multithreaded work may exceed 100%. Broker derives requested portable rates from consecutive native cumulative counters and monotonic native-read timestamps. The first sample, reset, missing counter, or discontinuity remains unknown. macOS restricts task metrics for protected or other-user processes; the console does not elevate privileges or turn denials into zero.
+CPU% is **100 × logical cores used**: one fully used logical core is 100%, and multithreaded work may exceed 100%. Broker derives requested portable rates from consecutive native cumulative counters and monotonic native-read timestamps. The first sample, reset, missing counter, or discontinuity remains unknown (`—`), and the summary line counts such processes as `N without CPU`. The broker keeps two samples of each lifetime and measures against one 250 ms to 30 s older, so a fresh watch right after another one already has values. macOS restricts task metrics for protected or other-user processes; the console does not elevate privileges or turn denials into zero.
+
+The control group filter (`o`) is applied by the broker on Linux; the summary line names it. The console also checks every returned process: a broker built before the filter ignores it and returns all processes, and the pane then says `Not supported by this broker` instead of showing them as members. On macOS and Windows the broker refuses the filter.
 
 RSS is native resident bytes, not macOS Activity Monitor's physical footprint and not a percentage of host memory. The inspector retains at most **60 numeric samples for the selected verified lifetime**, not process snapshots or a full-fleet history. Graphs show real observations only, with gaps for missing metrics. CPU axes expand above 100%; RSS scales against the selected observed peak. Sorting preserves selection identity; Home jumps to the highest-ranked row.
 
-Selected detail explicitly asks for executable, arguments, cgroup, and cumulative read/write bytes. It does not collect environment variables. The preview is bounded, and inaccessible fields remain unavailable. Arguments can contain secrets despite terminal escaping; inspect disposable or appropriate targets, and do not assume screenshots or recordings are safe to share. Working directory, descriptor lists, and memory maps are not supplied by this process schema.
+Selected detail explicitly asks for executable, arguments, cgroup, and cumulative read/write bytes. It does not collect environment variables.
+
+Two further reads are independent launch grants, off by default and unrelated to `process_control`. Each applies only to the selected, lifetime-qualified process after Enter or a key press; moving the selection requests nothing.
+
+- **`process_detail`** (`--process-detail` with `--local`): Enter also reads the broker's verified-lifetime detail and shows it under `d`. It lists executable, user and system CPU time, virtual and resident memory, page faults, disk I/O, Linux proportional (PSS) and private resident memory, Darwin footprint and wakeups, the Linux **namespaces** (nested PID chain, the inode of each namespace type, UID/GID maps; a type the process may not read says `denied by the OS`, an unset map says `unset (identity)`), and the Linux cgroup **limits** (memory current, max and limit events; CPU quota and throttled periods; task count and maximum). Cgroup values describe the group, not this process. Every value carries its own status: `denied by the OS`, `unsupported on this platform`, `unavailable (native error)` or `absent (not reported)` are all distinct from a measured `0`, and `unlimited` is distinct from an absent limit.
+- **`process_inventory`** (`--process-inventory` with `--local`): `f` lists open files (including Unix sockets, and on Linux device numbers, the filesystem's device, the anonymous-inode class such as `eventfd` or `kvm-vm`, and the interface attached to a TUN/TAP descriptor; a number the kernel did not report is omitted, never shown as `0:0`), `n` lists the process's TCP and UDP connections, and `h` lists its threads. The result opens in diagnostics and is bounded to 150 shown rows. The status line states the row count, whether the broker truncated or skipped rows, and whether visibility was partial. An empty or partial list is not proof that nothing is open. Without the grant, the keys explain which grant is missing and send no request.
+
+Open-file paths and socket addresses can be sensitive; the console escapes and bounds them, retains them only for the selected process, and clears them when the selection changes. The preview is bounded, and inaccessible fields remain unavailable. Arguments can contain secrets despite terminal escaping; inspect disposable or appropriate targets, and do not assume screenshots or recordings are safe to share. Working directory, descriptor lists, and memory maps are not supplied by this process schema.
 
 Process actions require all of the following: `process_control: true`, an available native control capability, a current committed baseline, a qualified selected lifetime, and native permission. Type the **exact phrase shown** and press Enter to submit. Esc cancels before submission. TERM is signal 15; KILL is signal 9. The UI does not infer permission from a service grant, act on PID alone, or retry an uncertain result automatically. A successful signal request does not prove that the process exited.
 
@@ -206,9 +232,15 @@ Launchd's public API is deprecated and its dictionaries are unstable. Readable s
 | Tab | Explicitly focus details; Tab or Esc returns directly to the list. |
 | `d` | Toggle separate diagnostics for coverage, source, limitations, manager generation, and full last-operation evidence; no remote read. |
 | `R`, `Ctrl+R`, F5 | Refresh observations. |
+| `u` | Switch between the service list and **units**: every loaded systemd service **and timer** with a Kind column. Linux systemd only; elsewhere the broker's error is shown. |
+| `p` | Show current process membership of the selected service (needs `service_processes`). Details focus shows the result. |
 | `s` / `x` | Request start / stop for supported, separately granted systemd units only. |
 | `r` / `l` | Request restart / unit reload for supported, separately granted systemd units only. **Lowercase `r` is not refresh.** |
 | Esc | Return to the list and invalidate inspection, or cancel confirmation. |
+
+After a verified inspection, the inspector also shows the native result, main-process exit status and wait code, when the unit became active and last changed, and its invocation ID, each as `—` when the manager did not report it. On a systemd host Enter also reads the selected unit's properties (type, triggers, next elapse for timers, `Requires`/`Wants`, limitations); Tab shows them. A main PID is an observed association, not a process lifetime. Timers can be inspected but not controlled. The units list is event-driven, so a quiet host sends nothing; the console therefore asks the broker a cheap question every 10 seconds. `LIVE · quiet` means the broker answers but nothing changed; `NO RESPONSE` means it has not answered for 30 seconds. After an accepted restart, the operation evidence reports a separate **Recovery** observation (running, failed again, timed out, unavailable, or not requested); it is not the job outcome and does not promise future health. Launchd rows show the historical native wait status as `Exit status`, not as an exit code.
+
+**Service processes** (`p`) need the independent `service_processes` grant (`--service-processes` with `--local`). The read names exactly one service (in the units list it also pins the observed manager generation) and lists member names, cumulative CPU and resident memory. For systemd it also shows the cgroup's own CPU and memory charge, which is not the sum of the members. Launchd membership covers the main process only. The result states `PARTIAL` and its limits when evidence was incomplete. Members are not process-control targets: this grant never authorizes a signal. The result shows how long ago it was read, and it is cleared when the selected service changes state or restarts. Without the grant, a one-line `Not granted: service_processes` notice appears in the toolbar.
 
 Arrows keep selecting units after Enter. Only explicitly focused detail uses navigation keys for scrolling; its exit cue stays visible while loading. Numeric view switching and global help remain available in passive inspection and diagnostics. Search and action confirmation still capture input. Ordinary detail uses aligned native facts and explicit sampled/verified state. Launchd shows sampled state, PID, label, and reported scope, without inventing systemd dependencies or control grants. Supported control inspection adds verified state, load/PID, manager/scope, dependency counts, description, and granted actions. `d` reveals supporting diagnostics without granting authority. A displayed main PID never authorizes process control.
 
@@ -330,6 +362,8 @@ Storage-quarantined receipts explicitly show unknown target/native/verification/
 
 Tab/Shift+Tab cycles **Interfaces**, **Routes**, **Neighbors**, and **Sockets**. `/`, `r`/`Ctrl+R`, Enter, `d`, Esc, and `[`/`]` behave as in Overview. Enter shows aligned selected native facts; `d` adds technical source/coverage context without a new probe. Framed tables keep optional detail below at 80 × 24 or beside the list at 120 × 40.
 
+Interface details separate link health from traffic. Link state, link speed (reported capacity, not throughput), RX/TX errors and RX/TX drops come from the interface record; each shows `unavailable (absent)` when not reported. On Linux the **Link** column names the relation of each interface: a bond and its mode, a bridge, a VLAN and its parent, a member of a bond or bridge (`in vmbr0`), or the link type (`veth`, `tun`). The State column shows `no link` when an administratively up interface has no carrier. The detail adds the carrier and how often it changed (a rising count is a flapping link), duplex, the link error classes (CRC, frame, length, missed, carrier, collisions and others) with the classes that rose in the last interval, and bond, bond member, bridge, bridge port and VLAN facts. When the broker marks the counters themselves unavailable, the table and details say `unavailable` instead of showing zero totals. Interface kind (Wi-Fi, Ethernet, loopback, bridge, tunnel) comes from the separate **device-details** read below; without that grant the selected interface says `not granted`.
+
 Native sources include Linux netlink/SOCK_DIAG, Darwin routing/sysctl and accessible libproc socket data, and Windows IP Helper/socket tables. Actual capability and coverage govern what appears. Administrative interface state is not proof of connectivity. Cumulative counters are not rates; socket ownership and namespace visibility can be incomplete. Polling may miss short-lived sockets. This pane does not capture packets, change routes, run reachability probes, or claim that an empty socket table proves no connections exist.
 
 ### 7 · Identity
@@ -340,16 +374,26 @@ These are bounded local-account and effective-credential observations, not a dir
 
 ### 8 · Capabilities
 
-Tab/Shift+Tab cycles **Probes**, **Fields**, and **Runtime**. Select a probe before moving to Fields to inspect its typed payload schema. Enter opens compact status, reason, and selected facts. `d` adds source, supported operations, privilege/dependency reasons, limitations, and collection context. The shared observation keys apply.
+Tab/Shift+Tab cycles **Probes**, **Fields**, **Runtime**, **Policies**, and **Policy records**. Select a probe before moving to Fields to inspect its typed payload schema. Enter opens compact status, reason, and selected facts. `d` adds source, supported operations, privilege/dependency reasons, limitations, and collection context. The shared observation keys apply.
+
+**Policies** manages the broker's [collection policies](https://github.com/omniviewdev/systems-broker/blob/main/docs/collection-policies.md): YAML files that describe records read from local Ceph admin sockets or files. A loaded policy lives only in this session: it ends when you disconnect, and the console never loads one by itself.
+
+- `v` asks for the path of a local policy file and validates it, first as the broker compiles it and then with the connected broker; `l` validates and loads it. Problems are listed at the top with the file, line and column (`policy.yaml:16:7`), their code and message; Enter shows the whole line. Nothing loads while a problem remains. Warnings, such as a command rate above half of a Ceph socket's budget of 30 commands per minute, are listed too and do not stop a load.
+- The two-line header states the session lifetime and what the launch grant permits. Each grant source is a row: kind, path globs, owners, data classes, and whether sensitive data (`read_sensitive`) is granted.
+- Each loaded record type is a row with its policy, version, capability state, warnings, and the limitations of the last collection you watched (for example `command_budget` or `sensitive_omitted`). `u` unloads the selected policy after a `y` confirmation; its record views end at once.
+- Tab from a record type row opens **Policy records**, which watches that record type live. Its columns come from the record type: labels, column order and hidden fields from the policy's `display` hints, units (bytes, durations, times, percent) from its fields. A value the source did not report reads `not reported`, never `0`; a sensitive field without the grant reads `omitted (sensitive)`. The header names the record type and the codes of the last collection's limitations; Enter then `d` lists them in full.
+
+Loading needs the `collection_grants` launch grant (below). Without it, Policies says `Not granted` and only validates. A broker that predates policies is shown as `Not supported by this broker`.
 
 Compiled support is not runtime availability. A probe can be unavailable because of policy, OS support, missing native facilities, namespace restrictions, or native permission. Field presence also matters: an optional absent value differs from zero, while some ordinary scalars cannot express that distinction. Runtime metadata describes the negotiated source and coverage; it is not a synthetic all-green compatibility report.
 
 ### 9 · Diagnostics
 
-Tab/Shift+Tab cycles **Health**, **History**, and **Trace**. The shared observation keys apply.
+Tab/Shift+Tab cycles **Health**, **History**, **Trace**, and **Logs**. The shared observation keys apply, except in Logs, which has its own keys.
 
 - **Health** reports broker runtime/collection facts such as goroutines, heap, allocations, GC, and available native RSS. It is not a health check for every application on the host.
 - **History** reads broker-retained **diagnostic batches**, not process/file/service action history or a system audit log. Open Health first to obtain a committed, source-qualified token. The console requests retained history without starting collection, from the beginning of that source, and loads at most 128 batches or 1 MiB. An evicted baseline or real resynchronization requirement is shown rather than skipped. History is bounded, in memory, and lost with the broker session.
+- **Logs** shows the broker's native log sources (journal, kernel, one systemd unit, or macOS unified log) and needs the independent **logs** grant: `logs: true` in a profile, or `--logs` with `--local`. Log messages can contain secrets and are read under the broker's own OS identity, so the grant is off by default and applies to the whole session. Without it, the view explains how to enable it and reads nothing. Enter follows the selected source live; `H` reads up to 15 minutes of bounded history for the journal or one systemd unit; its limits come from the broker's log capability record, and the view says `history limits unknown` if that record cannot be read; `r` rediscovers sources; Up/Down/Page Up/Page Down scroll and End returns to the newest; Esc stops following. Discovery can be `PARTIAL`, a source can be unavailable with a stated reason and remediation, and an empty window is not proof that no events occurred. Following keeps at most 500 entries and does not resume after a lease ends or the connection drops: the view says the retained entries are stale. Messages are escaped, clipped to 1 KiB, and never written to disk. Entries the broker shortened or could not render as text say so. History is a finite sample, not a replay checkpoint, and does not continue into a later follow.
 - **Trace** is capability inventory only. The console's profiles contain **no explicit tracing grant**, so it does not request lifecycle events or activate eBPF, Endpoint Security, or ETW. A capability is not operator consent. No events are fabricated when access is unavailable.
 
 ## Profiles and separate grants
@@ -476,6 +520,27 @@ These fields authorize different operations:
 - `service_grants` uses exact `systemd`/`system`, exact canonical unit names, and lowercase action strings: `start`, `stop`, `restart`, `reload`. No glob or implicit unit is allowed. The console maps these strings to the broker's typed policy; do not paste the broker's encoded/numeric launch-policy envelope into this file.
 - `process_control: true` authorizes lifetime-qualified process actions subject to native capability and permission. It is a session-wide boolean, **not** a per-process allowlist. It does not authorize arbitrary commands.
 
+The observation grants below are independent of each other and of `process_control`. Each defaults to `false` and does not widen another.
+
+| Profile field | `--local` flag | Authorizes |
+| --- | --- | --- |
+| `process_detail` | `--process-detail` | Verified-lifetime detail for the selected process (Processes, Enter). |
+| `process_inventory` | `--process-inventory` | Open files, connections and threads for the selected process (Processes, `f` `n` `h`). |
+| `service_processes` | `--service-processes` | Process membership of one selected service (Services, `p`). |
+| `logs` | `--logs` | Native log discovery, history and live messages (Diagnostics, Logs); messages may contain secrets. |
+| `resource_groups` | `--resource-groups` | Reading Linux cgroup v2 resource groups below a chosen root (Overview > Groups). The broker has no launch permission for this; the grant gates the console read, and the console sends nothing without it. |
+| `device_details` | `--device-details` | Disk location and medium, verified local mount points, and interface kind (Overview > Disks, Network > Interfaces). |
+| `drive_topology` | `--drive-topology` | Physical drives with serial numbers and WWNs, enclosures and slots from sysfs (Overview > Drives). Sends no command to any device. |
+| `collection_grants` | `--collection-grants FILE` | Collection policies of the session may read the sources the named grants file lists (Capabilities > Policies). The file uses the broker's format: `sources:` entries with `kind` (`ceph_admin_socket` or `file`), `path_globs`, `owners`, `data_classes` (`read`, `read_sensitive`, `read_expensive`) and an optional `min_interval`. A profile names the file by its absolute path. The console reads and validates it when the session starts, with line numbers on errors, and never writes or widens it. Grant `read_sensitive` only when object names and configuration values may be read. |
+| `enclosure_queries` | `--enclosure-queries` | Read-only SES diagnostic commands to enclosure processors for slot status, indicators and labels. **Requires `drive_topology`**; a profile or command line with only this grant is refused. Some enclosure modules are reported to stall on these commands and reset, dropping their disks; the broker refuses the known families even with this grant. Grant it only for enclosures known to tolerate SES queries. |
+
+The broker also has an application-icon grant. The console draws no process icons, so it never requests it. These fields and flags are read when a session starts; they cannot widen an already-launched broker. Flags require explicit `--local`:
+
+```sh
+./systems-console --local --process-detail --process-inventory
+./systems-console --local --service-processes --logs
+```
+
 Remove any grant you do not need. A service action still requires an exact fresh inspection and confirmation. A process action still requires the shown exact phrase. Neither elevates privileges, and neither implies the other. Changing the file affects a new connection; it does not broaden an already-launched broker's authority.
 
 Command-line filesystem/process grants are deliberately local-only:
@@ -565,7 +630,7 @@ Owner setup, private state/socket requirements, non-root execution, the exact re
 
 ### Supported authentication
 
-The in-process SSH client supports explicit private keys and certificates, usable identities from a local agent, `IdentitiesOnly` filtering, encrypted-key passphrase prompts, passwords, and keyboard-interactive challenges such as MFA. Prompts stay inside the terminal UI; passwords, passphrases, and challenge answers are not saved in profiles. Esc cancels an authentication prompt.
+The in-process SSH client supports explicit private keys and certificates, usable identities from a local agent, `IdentitiesOnly` filtering, encrypted-key passphrase prompts, passwords, and keyboard-interactive challenges such as MFA. Prompts stay inside the terminal UI; passwords, passphrases, and challenge answers are not saved in profiles. Esc cancels an authentication prompt. A long error at the bottom of the screen takes up to four lines so it can be read to its end.
 
 Local authority files, trust stores, and agent endpoints must satisfy the platform's ownership/access checks. Refusal is a safety boundary, not an invitation to make credentials broadly readable. Hardware security-key private files and external key-provider programs are unsupported; usable keys already loaded in an agent can still work. Agent forwarding is not enabled.
 
@@ -585,7 +650,18 @@ Discovery reads the selected config and bounded ordered `Include` files. It list
 
 Supported selected semantics include hostname/user/port, identity and certificate files, identity-agent selection, identities-only, known-host files, host-key aliases, strict host-key checking, and bounded `ProxyJump`. Native `ProxyJump` supports at most **four hops**, with authentication and host verification for each hop and the target. A config field accepting more references does not raise that session limit.
 
-Relative Includes use the user's `.ssh` directory, or `/etc/ssh` when the selected root file is exactly `/etc/ssh/ssh_config`; they do **not** become relative to every included file. Use explicit absolute paths when that distinction matters.
+Relative Includes in your own file use your `.ssh` directory; relative Includes in the system file resolve against `/etc/ssh`; they do **not** become relative to every included file. Use explicit absolute paths when that distinction matters.
+
+### What changed with the shared SSH packages
+
+SSH targets, configuration, authentication, routes and trust now come from the broker's shared packages (`sshtarget`, `sshconfig`, `sshauth`, `sshroute`), not from code inside the console. Your profile file keeps its format; nothing needs editing. User-visible differences:
+
+- **System configuration.** With no `--ssh-config` (or empty `ssh_config`), aliases come from `~/.ssh/config` and then the system `ssh_config`, first value winning, as OpenSSH does. That includes distributions that ship the system file elsewhere (for example Fedora and openSUSE: `/usr/etc/ssh/ssh_config` when `/etc/ssh/ssh_config` is absent or a dangling link). An explicit `--ssh-config` path is read alone, as with `ssh -F`.
+- **Canonical host names.** Host names are compared in one canonical form: lowercase, no trailing dot, IP literals in canonical form, IPv4-mapped IPv6 written as IPv4. A different key for a host recorded in a plain line is always reported as changed, whatever the spelling. A hashed record matches only the exact name it hashed, so a hashed entry made for another spelling shows the host as unknown.
+- **Clearer errors.** A failed hop names itself and what it was doing (connecting, authenticating, opening the next channel). After a successful host check, an authentication failure also lists likely causes, such as an expired or not-yet-valid user certificate or an identity skipped by policy.
+- **Connection loss.** The route sends keepalives; a server that stops answering ends the session instead of hanging.
+- **Credentials.** Agent connections and prompt budgets live only for the dial and are released as soon as the connection is established or has failed. Prompts name the hop they belong to.
+- **Imported aliases** also carry cipher, MAC, key-exchange and host-key algorithm restrictions and `HashKnownHosts` from the SSH configuration. Saved profiles do not store them.
 
 Unsupported security-affecting settings fail visibly. There is no `ProxyCommand`, `KnownHostsCommand`, `Match exec`, shell transport fallback, connection sharing, agent forwarding, port forwarding, external provider invocation, or background host probe. A matching unsupported directive is not silently ignored. Create a narrow manual profile when the imported configuration cannot be represented faithfully; do not remove protective SSH settings simply to suppress an error.
 
@@ -619,7 +695,7 @@ Current acceptance boundaries:
 - Recorded console verification includes `make check`, native Darwin arm64 and Linux arm64 race suites with zero-issue golden lint, Windows arm64 cross-platform golden analysis, six built target archives, and a real extracted Darwin arm64 archive session that committed native host metrics, quit, and removed its staged broker. Other archive targets were built, not runtime-tested. See the [acceptance ledger](acceptance.md) for the exact scope.
 - Package acceptance includes actual complete effect reviews at **120 × 40** and **80 × 24**, then a separately typed **120 × 40** Console fixture upgrade to 3.0.0. The job visibly reached `APPLYING`, native exit **0**, complete drainage, and `VERIFIED`; **1 B discarded/truncated** and **Effects unknown: true** remain explicit.
 - Separate SDK evidence covers an owned fixture upgrade to 2.0.0 after initiating-client closure and owner-listener restart, with the same worker/native operation retained. Neither result settles the earlier indeterminate, still-fenced case or certifies native Linux package execution, casks, other managers, or performance. See [native package acceptance](acceptance.md#native-package-management-owned-fixture-acceptance).
-- Hosted CI is configured, not claimed to have passed. It needs an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. These private development artifacts are not a claim of a public stable release.
+- Hosted CI is configured, not claimed to have passed. These development artifacts are not a release.
 
 For current source-pinned broker evidence and native caveats, see [platform support](https://github.com/omniviewdev/systems-broker/blob/main/docs/platform-support.md). On a real target, inspect Capabilities and each pane's source/coverage text rather than assuming the source matrix guarantees availability.
 
@@ -651,6 +727,8 @@ Closing a session cancels display/collection work and closes the transient Broke
 | No file roots | SSH and saved profiles require configured grants. Explicit `--local` supplies Home/Working directory unless replaced by `--root` or disabled by `--no-filesystem`. Reconnect after changing grants. |
 | File preview denied | Check the root's `read_content` grant, native support, and permission. Default `--local` roots permit previews; explicit `--root` needs `--read-content`. Metadata alone does not grant bytes. |
 | MORE or restart-required file state | Use `n` for the next page or `r` for an explicit restart. Loaded filtering does not inspect unseen names. |
+| `not granted` in Processes, Services, Logs, Disks or Interfaces | The view names the missing grant. Add the profile field (or `--local` flag) from the grants table and reconnect. Nothing was requested. |
+| `unavailable (absent)` | The broker did not report that value; it is not zero. Check the selected row's `d` evidence and the probe's capability. |
 | Service action unavailable | Launchd control is not implemented. For systemd, Enter to inspect the exact unit, then check separate action grants and native permission. Never substitute a main-PID signal. |
 | Service outcome unknown | Do not automatically retry. Inspect native state again; the first submission may already have had effects. |
 | Unsupported package inventory | Check dpkg/APK database access or Homebrew prefix discovery and metadata access. Only an absent default dpkg database selects APK; denial/malformed evidence does not. No package command or RPM/Windows fallback runs. |
@@ -666,4 +744,4 @@ Closing a session cancels display/collection work and closes the transient Broke
 | `RESOURCE_EXHAUSTED` on operation admission | The connection reserves receive-window and request bytes before admitting work. Close or consume owned operations; do not treat exhaustion as missing native data or silently retry. |
 | Terminal size warning | Enlarge the terminal. Confirmations remain unavailable until their safety context can be shown. |
 
-For design sources, see [research](research.md). For build commands, unsigned artifact integrity, and private-repository access, see [packaging](packaging.md).
+For design sources, see [research](research.md). For build commands, CI, and unsigned artifact integrity, see [packaging](packaging.md).

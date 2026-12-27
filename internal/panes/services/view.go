@@ -89,9 +89,15 @@ func (m *Model) listView() string {
 	}
 	content := m.table.View(m.theme, &m.rows)
 	title := "Received services"
+	if m.unitMode {
+		title = "Service units · services and timers"
+	}
 	switch m.metadata.GetSource() {
 	case sourceSystemdSystemBus:
 		title = "Loaded units"
+		if m.unitMode {
+			title = "Loaded units · services and timers"
+		}
 	case sourceDarwinLaunchd:
 		title = "Launchd labels"
 	}
@@ -163,8 +169,13 @@ func (m *Model) toolbar() string {
 	case !m.live && m.observed <= 0:
 		badges = append(badges, m.theme.Accent.Render("READING"))
 	case !m.live || m.observed <= 0 || now.Before(time.Unix(0, m.observed)) ||
-		now.Sub(time.Unix(0, m.observed)) > staleObservationIntervals*watchIntervalMS*time.Millisecond:
+		!m.unitMode && now.Sub(time.Unix(0, m.observed)) > staleObservationIntervals*watchIntervalMS*time.Millisecond:
 		badges = append(badges, m.theme.Warning.Render("STALE"))
+	case m.unresponsive(now):
+		badges = append(badges, m.theme.Danger.Render("NO RESPONSE"))
+	case m.unitMode && now.Sub(time.Unix(0, m.observed)) > staleObservationIntervals*watchIntervalMS*time.Millisecond:
+		// Event-driven: no change for a while, but the broker still answers.
+		badges = append(badges, m.theme.Success.Render("LIVE · quiet"))
 	default:
 		badges = append(badges, m.theme.Success.Render("LIVE"))
 	}
@@ -248,6 +259,9 @@ func (m *Model) inspectorSummary() []string {
 	native := row.native
 	state, substate, load := native.GetActiveState(), native.GetSubState(), native.GetLoadState()
 	pid, evidence := observedPID(native.GetMainPid()), "sampled"
+	if row.unit != nil {
+		pid = "not in the unit list · Enter reads it"
+	}
 	if inspection := m.inspection; inspection != nil && native.GetManager() != managerLaunchd {
 		state, substate, load = optionalText(
 			inspection.ActiveState,
@@ -260,6 +274,9 @@ func (m *Model) inspectorSummary() []string {
 	}
 	lines := make([]string, 0, detailLineCapacity)
 	lines = append(lines, m.stateDescription(state, evidence))
+	if row.unit != nil {
+		lines = append(lines, ui.Description(m.theme, "Kind", knownLabel(row.unit.GetKind())))
+	}
 	if row.scope == "" {
 		lines = append(lines, ui.DescriptionWarning(m.theme, "Scope", labelUnknown))
 	} else {
@@ -273,6 +290,7 @@ func (m *Model) inspectorSummary() []string {
 	substateLabel := "Substate"
 	if native.GetManager() == managerLaunchd {
 		substateLabel = "Last exit"
+		lines = append(lines, ui.Description(m.theme, "Exit status", launchdExit(native)))
 	}
 	if substate == "" || substate == labelUnknown {
 		lines = append(lines, ui.DescriptionWarning(m.theme, substateLabel, labelUnknown))
@@ -291,6 +309,7 @@ func (m *Model) inspectorSummary() []string {
 	if dependencies := reportedDependencyCounts(native); dependencies != "" {
 		lines = append(lines, ui.Description(m.theme, "Links", dependencies))
 	}
+	lines = append(lines, m.inspectionFacts()...)
 	if description := native.GetDescription(); description != "" {
 		width := max(1, m.layout().inspectorWidth-frameBorderSize)
 		lines = m.appendDescriptionLines(lines, "About", description, width)
@@ -349,7 +368,7 @@ func (m *Model) inspectorActions(width int) []string {
 	}
 	var actions strings.Builder
 	actions.Grow(inspectorActionCapacity)
-	actions.WriteString("↵ Inspect")
+	actions.WriteString("↵ Inspect   p Procs   u Units")
 	if m.inspection != nil {
 		if len(m.inspection.GetAllowedActions()) == 0 {
 			actions.WriteString("   Read-only")
@@ -448,6 +467,7 @@ func (m *Model) detailLines() []string {
 		lines = m.appendDescriptionLines(lines, label, row.native.GetName(), width)
 	}
 	lines = append(lines, m.inspectorSummary()...)
+	lines = append(lines, m.auxLines()...)
 	return lines[:min(len(lines), maxDetailLines)]
 }
 
@@ -555,6 +575,7 @@ func (m *Model) executionLines() []string {
 		"Outcome: "+outcomeName(result.GetOutcome()),
 		"Native job: "+knownLabel(result.GetJob()),
 		"Native result: "+knownLabel(result.GetNativeResult()),
+		"Recovery: "+recoveryText(result.GetRecovery())+" (separate from the job outcome; no future-health claim)",
 		"No automatic retry. Enter obtains fresh state and grants before another operation.",
 	)
 	if after := result.GetAfter(); after != nil {

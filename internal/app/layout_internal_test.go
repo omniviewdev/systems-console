@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/omniviewdev/systems-console/internal/sshauth"
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
 )
 
 func TestCompactTrustDialogPreservesFullFingerprint(t *testing.T) {

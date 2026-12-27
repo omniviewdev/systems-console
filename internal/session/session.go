@@ -10,17 +10,21 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
+	"github.com/omniviewdev/systems-broker/pkg/sshroute"
+
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
 
 	"github.com/omniviewdev/systems-console/internal/config"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
 const (
@@ -38,9 +42,9 @@ type Session struct {
 	cancel    context.CancelFunc
 	broker    *client.Client
 	server    *config.Server
-	route     *sshRoute
+	route     *sshroute.Conn
+	grants    *policyv1alpha1.CollectionGrants
 	localDir  string
-	auth      []io.Closer
 	epoch     uint64
 	closeOnce sync.Once
 }
@@ -67,6 +71,9 @@ func Open(
 	if err := packagecontrol.ValidatePolicy(snapshot.PackageManagement); err != nil {
 		return nil, fmt.Errorf("session: invalid package management authority: %w", err)
 	}
+	if snapshot.EnclosureQueries && !snapshot.DriveTopology {
+		return nil, errors.New("session: enclosure_queries requires drive_topology")
+	}
 	grants, err := serviceGrants(snapshot.ServiceGrants)
 	if err != nil {
 		return nil, err
@@ -77,6 +84,12 @@ func Open(
 	}
 	owned, cancel := context.WithCancel(ctx)
 	s := &Session{ctx: owned, cancel: cancel, server: snapshot, epoch: epoch}
+	if snapshot.CollectionGrants != "" {
+		if s.grants, err = config.LoadCollectionGrants(snapshot.CollectionGrants); err != nil {
+			cancel()
+			return nil, fmt.Errorf("session: %w", err)
+		}
+	}
 	if snapshot.Local {
 		err = s.openLocal(&launch, grants)
 	} else {
@@ -104,6 +117,10 @@ func (s *Session) Epoch() uint64 { return s.epoch }
 // Server returns the owned immutable launch snapshot; callers must not mutate it.
 func (s *Session) Server() *config.Server { return s.server }
 
+// CollectionGrants returns the launch grant of collection policies, or nil when the profile grants none.
+// Callers must not mutate it.
+func (s *Session) CollectionGrants() *policyv1alpha1.CollectionGrants { return s.grants }
+
 // Close cancels work and releases the broker, authentication handles, and SSH route.
 // Repeated or concurrent calls return the same cleanup result.
 func (s *Session) Close() error {
@@ -124,9 +141,6 @@ func (s *Session) Close() error {
 		if s.route != nil {
 			s.closeErr = errors.Join(s.closeErr, s.route.Close())
 		}
-		for _, closer := range slices.Backward(s.auth) {
-			s.closeErr = errors.Join(s.closeErr, closer.Close())
-		}
 		if s.localDir != "" {
 			s.closeErr = errors.Join(s.closeErr, os.RemoveAll(s.localDir))
 		}
@@ -146,15 +160,40 @@ func (s *Session) openLocal(settings *launchSettings, grants []servicecontrol.Gr
 	}
 	s.localDir = executable.cleanupDir
 	s.broker, err = client.Local(s.ctx, executable.path, &client.LocalOptions{
-		FilesystemRoots:     s.server.FilesystemRoots,
-		ServiceGrants:       grants,
-		PackageManagement:   s.server.PackageManagement,
-		AllowProcessControl: s.server.ProcessControl,
+		FilesystemRoots:       s.server.FilesystemRoots,
+		ServiceGrants:         grants,
+		PackageManagement:     s.server.PackageManagement,
+		AllowProcessControl:   s.server.ProcessControl,
+		AllowProcessDetail:    s.server.ProcessDetail,
+		AllowProcessInventory: s.server.ProcessInventory,
+		AllowServiceProcesses: s.server.ServiceProcesses,
+		AllowLogs:             s.server.Logs,
+		AllowDeviceDetails:    s.server.DeviceDetails,
+		AllowDriveTopology:    s.server.DriveTopology,
+		AllowEnclosureQueries: s.server.EnclosureQueries,
+		CollectionGrants:      s.grants,
 	})
+	if s.ctx.Err() == nil && endedBeforeHandshake(err) {
+		options := "its launch options"
+		if flags := s.server.LaunchFlags(); len(flags) != 0 {
+			options = strings.Join(flags, " ")
+		}
+		return fmt.Errorf("session: local broker %q exited before the handshake; it may be older than this "+
+			"console and not know %s (the broker SDK discards its error output, so its own reason is not shown): %w",
+			executable.path, options, err)
+	}
 	if err != nil {
 		return fmt.Errorf("session: starting local broker %q: %w", executable.path, err)
 	}
 	return nil
+}
+
+// endedBeforeHandshake reports a broker whose output ended, or whose input closed, before it answered the
+// handshake: the process exited, for example on a command-line flag it does not know.
+func endedBeforeHandshake(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) ||
+		errors.Is(err, os.ErrClosed) ||
+		errors.Is(err, syscall.EPIPE)
 }
 
 func newEpoch() (uint64, error) {

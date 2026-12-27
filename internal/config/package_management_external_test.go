@@ -53,7 +53,7 @@ func checkPackageManagementPolicyPersistence(t *testing.T, policy packagecontrol
 	t.Helper()
 	settings := profileSettings()
 	settings.Servers[0].PackageManagement = policy
-	path := filepath.Join(t.TempDir(), "private", "config.json")
+	path := filepath.Join(privateTempDir(t), "private", "config.json")
 	if err := config.Save(path, &settings); err != nil {
 		t.Fatal(err)
 	}

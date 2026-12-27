@@ -5,7 +5,7 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 ## Source and toolchain
 
 - Standalone module: `github.com/omniviewdev/systems-console`, Go **1.27.4**.
-- Real pinned dependency: `github.com/omniviewdev/systems-broker` at immutable `v0.1.1-0.20261116084010-bf5ed8db0ace`; earlier evidence below retains its own preceding Broker checkpoint.
+- Pinned dependency: `github.com/omniviewdev/systems-broker` at the version that [`go.mod`](../go.mod) names, with checksums in `go.sum`. Evidence below was recorded against earlier Broker commits of the archived private repository; those commit names do not exist in the public repository.
 - Console core milestone: `ea64f5b`; native package capture checkpoint: `f68526b`. Historical checks below retain their original scope.
 - No production module replacements or neighboring workspace. The temporary integration workspace was removed; standalone immutable-dependency checks passed.
 - Golden maratori configuration, golangci-lint **v2.15.0**, performance checks and field alignment enabled. No new rule exceptions or `nolint` directives were added during cleanup. Private-state tests use the baseline's existing conventional `_internal_test.go` allowance.
@@ -23,7 +23,7 @@ Acceptance means observed behavior, not a compiled interface, a configured workf
 
 
 The repository's `make check` also passed with its own pinned lint tool: format check, zero-issue golden lint, all race suites, three packaging tests, and native build. The offline PTY harness initially misclassified the short interval between terminal EOF and child reaping as a shutdown timeout; waiting for the child after EOF fixed the harness. No application shutdown change was needed.
-Hosted CI is configured, not claimed to have passed. It requires an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private broker dependency. Do not upload an administrator's broad token or interpret a private development checkpoint as a public release.
+Hosted CI is configured, not claimed to have passed. It needs no secret. Do not read a development checkpoint as a release.
 
 ## Native management dependency proof
 

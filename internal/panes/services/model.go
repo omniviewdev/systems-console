@@ -61,6 +61,8 @@ type stamp struct {
 type serviceSDK interface {
 	InstanceID() string
 	Watch(context.Context, *v1.Request) (*client.Subscription, error)
+	Call(context.Context, *v1.Request) (*v1.Batch, error)
+	ServiceProcesses(context.Context, *v1.ServiceProcessesRequest) (*v1.ServiceProcessesSnapshot, error)
 	ServiceInspect(context.Context, *v1.ServiceControlInspectRequest) (*v1.ServiceControlInspectResult, error)
 	ServiceExecute(context.Context, *v1.ServiceControlExecuteRequest) (*v1.ServiceControlExecuteResult, error)
 }
@@ -68,49 +70,57 @@ type serviceSDK interface {
 // Model owns one active services subscription and all confirmation authority.
 // Observation PIDs never become process-control references.
 type Model struct {
-	ctx             context.Context
-	sdk             serviceSDK
-	theme           *ui.Theme
-	table           *ui.Table
-	cancel          context.CancelFunc
-	subscription    *client.Subscription
-	watchCancel     context.CancelFunc
-	committed       *client.View
-	pendingMetadata *v1.Metadata
-	metadata        *v1.Metadata
-	inspectCancel   context.CancelFunc
-	inspection      *v1.ServiceControlInspectResult
-	confirm         *confirmation
-	execution       *executionReport
-	host            string
-	status          string
-	notice          string
-	observationErr  string
-	inspectionKey   string
-	search          textinput.Model
-	rows            serviceRows
-	width           int
-	height          int
-	session         sessionEpoch
-	view            viewEpoch
-	watch           watchEpoch
-	observed        int64
-	sequence        uint64
-	lost            uint64
-	detailOffset    int
-	inspectID       requestID
-	executeID       requestID
-	syncState       v1.SyncState
-	inspectAction   v1.ServiceControlAction
-	observationCode v1.Code
-	active          bool
-	live            bool
-	gap             bool
-	details         bool
-	diagnostics     bool
-	inspectPending  bool
-	executing       bool
-	launchdTable    bool
+	ctx              context.Context
+	sdk              serviceSDK
+	theme            *ui.Theme
+	table            *ui.Table
+	cancel           context.CancelFunc
+	subscription     *client.Subscription
+	watchCancel      context.CancelFunc
+	committed        *client.View
+	pendingMetadata  *v1.Metadata
+	metadata         *v1.Metadata
+	inspectCancel    context.CancelFunc
+	inspection       *v1.ServiceControlInspectResult
+	confirm          *confirmation
+	execution        *executionReport
+	echoAt           time.Time
+	echoOK           time.Time
+	host             string
+	status           string
+	notice           string
+	observationErr   string
+	inspectionKey    string
+	search           textinput.Model
+	aux              auxState
+	rows             serviceRows
+	width            int
+	height           int
+	session          sessionEpoch
+	view             viewEpoch
+	watch            watchEpoch
+	observed         int64
+	sequence         uint64
+	lost             uint64
+	detailOffset     int
+	inspectID        requestID
+	auxID            requestID
+	executeID        requestID
+	syncState        v1.SyncState
+	inspectAction    v1.ServiceControlAction
+	observationCode  v1.Code
+	active           bool
+	live             bool
+	gap              bool
+	details          bool
+	diagnostics      bool
+	inspectPending   bool
+	executing        bool
+	launchdTable     bool
+	unitTable        bool
+	unitMode         bool
+	echoPending      bool
+	serviceProcesses bool // the profile's independent grant for one selected service's membership
 }
 
 var _ pane.Pane = (*Model)(nil)
@@ -128,33 +138,36 @@ func New(theme *ui.Theme) *Model {
 	model := &Model{
 		theme:  theme,
 		search: search,
-		table:  newServiceTable(false),
+		table:  newServiceTable(false, false),
 		status: "No connected host",
 	}
 	model.Resize(defaultPaneWidth, defaultPaneHeight)
 	return model
 }
 
-func newServiceTable(launchd bool) *ui.Table {
-	identity, detail, detailWidth := "Service", "Substate", subColumnWidth
+func newServiceTable(launchd, units bool) *ui.Table {
+	identity, detail, detailWidth, last := "Service", "Substate", subColumnWidth, "PID"
 	if launchd {
 		identity, detail, detailWidth = "Label", "Scope", scopeColumnWidth
+	}
+	if units {
+		identity, last = "Unit", "Kind"
 	}
 	return ui.NewTable(
 		ui.Column{Title: identity},
 		ui.Column{Title: "State", Width: stateColumnWidth},
 		ui.Column{Title: detail, Width: detailWidth},
-		ui.Column{Title: "PID", Width: pidColumnWidth},
+		ui.Column{Title: last, Width: pidColumnWidth},
 	)
 }
 
 func (m *Model) syncNativeTable() {
 	launchd := m.metadata.GetSource() == sourceDarwinLaunchd
-	if launchd == m.launchdTable {
+	if launchd == m.launchdTable && m.unitMode == m.unitTable {
 		return
 	}
-	m.launchdTable = launchd
-	m.table = newServiceTable(launchd)
+	m.launchdTable, m.unitTable = launchd, m.unitMode
+	m.table = newServiceTable(launchd, m.unitMode)
 	m.resizeTable()
 }
 
@@ -179,6 +192,8 @@ func (m *Model) Bind(connection *session.Session) tea.Cmd {
 	m.syncNativeTable()
 	// Keep the last exact-host outcome, especially uncertainty caused by leaving this pane.
 	m.observed, m.sequence, m.lost = 0, 0, 0
+	m.unitMode = false
+	m.invalidateAux()
 	m.gap, m.details, m.diagnostics = false, false, false
 	m.notice, m.observationErr = "", ""
 	m.observationCode = v1.Code_OK
@@ -190,6 +205,7 @@ func (m *Model) Bind(connection *session.Session) tea.Cmd {
 	m.session = sessionEpoch(connection.Epoch())
 	m.ctx, m.cancel = context.WithCancel(connection.Context())
 	m.sdk = connection.Client()
+	m.serviceProcesses = connection.Server() != nil && connection.Server().ServiceProcesses
 	m.host = hostLabel(connection.Server())
 	m.active = true
 	return tea.Batch(dispose, m.startWatch("Loading services…"), ageCmd(m.ctx, m.stamp()))
@@ -231,6 +247,12 @@ func (m *Model) Help() []pane.HelpBinding {
 		{Keys: "/", Action: "Filter received services", Group: helpGroupObservation},
 		{Keys: "R", Action: "Refresh observations", Group: helpGroupObservation},
 		{Keys: "d", Action: "Toggle diagnostics; Esc/Tab returns to list", Group: helpGroupObservation},
+		{Keys: "u", Action: "Switch between services and systemd units/timers (Linux)", Group: helpGroupObservation},
+		{
+			Keys:   "p",
+			Action: "Process membership of the selected service; needs service_processes",
+			Group:  helpGroupObservation,
+		},
 	}
 	if row := m.selected(); m.metadata.GetSource() == sourceDarwinLaunchd ||
 		(row != nil && row.native.GetManager() == managerLaunchd) {
@@ -263,15 +285,24 @@ func (m *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		command := m.watchBatch(&event)
 		return m, command
 	case inspectMsg:
-		m.inspected(&event)
+		command := m.inspected(&event)
+		return m, command
+	case unitDetailMsg:
+		m.unitDetailArrived(&event)
+		return m, nil
+	case processesMsg:
+		m.processesArrived(&event)
 		return m, nil
 	case executeMsg:
 		command := m.executed(&event)
 		return m, command
 	case ageMsg:
 		if m.accepts(event.stamp) {
-			return m, ageCmd(m.ctx, event.stamp)
+			return m, tea.Batch(ageCmd(m.ctx, event.stamp), m.echoCommand())
 		}
+		return m, nil
+	case echoMsg:
+		m.echoed(&event)
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.Resize(event.Width, event.Height)
@@ -325,6 +356,10 @@ func (m *Model) keyUpdate(key string) (bool, tea.Cmd) {
 	case "s", "x", "r", "l":
 		m.diagnostics = false
 		return true, m.requestAction(actionForKey(key))
+	case "u":
+		return true, m.toggleUnits()
+	case "p":
+		return true, m.requestProcesses()
 	case "R", "ctrl+r", "f5":
 		if m.active {
 			return true, m.startWatch("Refreshing services…")

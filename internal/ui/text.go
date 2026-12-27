@@ -65,6 +65,22 @@ func Clip(value string, width int) string {
 	return ansi.Truncate(value, width, "…")
 }
 
+// ClipMiddle fits value in width cells, keeping its start and its end around an ellipsis.
+func ClipMiddle(value string, width int) string {
+	total := ansi.StringWidth(value)
+	if total <= width {
+		return value
+	}
+	const shortest = 3
+	if width < shortest {
+		return Clip(value, width)
+	}
+	const halves = 2
+	tail := (width - 1) / halves
+	head := width - 1 - tail
+	return ansi.Truncate(value, head, "") + "…" + ansi.TruncateLeft(value, total-tail, "")
+}
+
 // Bytes formats a byte count with explicit binary units.
 func Bytes(value uint64) string {
 	const base = uint64(1024)

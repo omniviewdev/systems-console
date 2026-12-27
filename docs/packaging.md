@@ -17,7 +17,7 @@ make release VERSION=v0.1.0 # All six console archives and dependency-source arc
 
 These are explicit developer build commands. They may fetch pinned Go modules when the cache is incomplete. For an offline build, first populate both module graphs in a trusted connected build environment: run `go mod download` in this console repository, resolve the broker with `go list -mod=readonly -m -f '{{.Dir}}' github.com/omniviewdev/systems-broker`, then run `go mod download` in that returned module directory. Preserve the resulting Go module cache and install the pinned tools before disconnecting. Set `GOPROXY=off` and `GOSUMDB=off` in the disconnected build environment to forbid network fallback. Existing module checksums remain the integrity baseline; do not disable verification when initially populating the cache.
 
-The console has no protobuf source. Buf format/lint/generated-code verification, broker race tests, and broker native acceptance remain checks of the **broker repository**, not fabricated console protobuf targets. Console CI runs format-diff, golden lint, race tests, packaging tests, and a native build on Linux, Darwin, and Windows. Cross-compilation does not establish native runtime coverage.
+The console has no protobuf source. Buf format/lint/generated-code verification, broker race tests, and broker native acceptance remain checks of the **broker repository**, not fabricated console protobuf targets. Console CI runs format-diff, golden lint, `go vet`, race tests, packaging tests, and a native build on Linux, Darwin, and Windows. Cross-compilation does not establish native runtime coverage.
 
 `make clean` removes only the two directly built console executable names. It deliberately preserves archives, broker artifacts, tools, recordings, and unrelated files under `dist/`. Each packaging invocation deletes only its own temporary staging directory. Rebuilding brokers replaces only the named new artifacts and metadata; older versioned broker binaries remain untouched. Remove obsolete archives or broker versions explicitly after confirming they are no longer needed.
 
@@ -83,11 +83,11 @@ Equivalent JSON fields are `artifact_dir` and `manifest`. `--broker /absolute/pa
 
 SSH target authentication and host-key trust remain explicit runtime concerns. An offline bundle is not permission to skip known-host verification or enroll an unknown key automatically. Do not ship private keys, credentials, host profiles, or known-host state inside release archives.
 
-## CI private dependency access
+## Continuous integration
 
-Both workflows require the repository secret **`SYSTEMS_BROKER_READ_TOKEN`**. Configure an organization-approved fine-grained token with **read-only Contents access to the private `omniviewdev/systems-broker` repository** and any required SSO authorization. The default console `GITHUB_TOKEN` does not automatically read another private repository. Do not grant write access or use an administrator's broad token.
+`ci.yml` runs on GitHub-hosted Linux, macOS and Windows runners for every push and pull request: module download, golden lint and format check, `go vet`, `make test packaging-test` with the race detector, and `make build`. Each job has a time limit. It needs no secret. The broker is a public Go module, so `go mod download` fetches it through the Go module proxy and checks it against `go.sum` and the checksum database, like every other dependency.
 
-Workflows use `GOPRIVATE=github.com/omniviewdev/*`, disable Git terminal prompts, and disable shared Go caches. `scripts/ci-auth.py` writes temporary runner-only HTTPS credentials without echoing the token or placing it in Git URLs. It refuses to replace existing credential files. An always-run cleanup removes only unchanged credential files created by that invocation. Fork pull requests without the secret cannot resolve the private dependency; do not weaken authentication or use `pull_request_target` to execute untrusted code with the token.
+Workflows have read-only `contents` permission, pin each action to a commit, keep no Git credentials after checkout, disable Git terminal prompts, and disable shared Go caches. A pull request from a fork runs with the same read-only token and no secrets. Do not use `pull_request_target` to run code of a pull request.
 
 The manual **Build offline release bundles** workflow accepts a validated version label, runs console checks, builds all six consoles and brokers, then retains unsigned bundles and checksum records as workflow artifacts. It does not publish a release automatically.
 

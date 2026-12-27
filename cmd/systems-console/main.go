@@ -46,6 +46,7 @@ type arguments struct {
 	manifest          string
 	broker            string
 	connect           string
+	collectionGrants  string
 	roots             rootFlags
 	packageManagement packagecontrol.Policy
 	local             bool
@@ -53,6 +54,14 @@ type arguments struct {
 	readContent       bool
 	observeMetadata   bool
 	process           bool
+	processDetail     bool
+	processInventory  bool
+	serviceProcesses  bool
+	logs              bool
+	resourceGroups    bool
+	deviceDetails     bool
+	driveTopology     bool
+	enclosureQueries  bool
 	noMouse           bool
 	version           bool
 }
@@ -98,6 +107,25 @@ func parseArguments(args []string) (*arguments, error) {
 		"allow metadata observation within explicit --local roots",
 	)
 	flags.BoolVar(&options.process, "process-control", false, "allow lifetime-qualified --local process actions")
+	flags.BoolVar(&options.processDetail, "process-detail", false,
+		"allow --local reads of one verified process lifetime's detail (executable, memory, cgroup limits)")
+	flags.BoolVar(&options.processInventory, "process-inventory", false,
+		"allow --local open files, connections and threads for one verified process lifetime")
+	flags.BoolVar(&options.serviceProcesses, "service-processes", false,
+		"allow --local process membership for one selected native service")
+	flags.BoolVar(&options.logs, "logs", false,
+		"allow --local native log discovery, history and live messages (messages may contain secrets)")
+	flags.BoolVar(&options.resourceGroups, "resource-groups", false,
+		"allow --local reads of Linux cgroup v2 resource groups below a root you choose")
+	flags.BoolVar(&options.deviceDetails, "device-details", false,
+		"allow --local disk location and medium, verified mount points and interface kind")
+	flags.BoolVar(&options.driveTopology, "drive-topology", false,
+		"allow --local physical drives (serial numbers, WWNs), enclosures and slots from sysfs; no device commands")
+	flags.BoolVar(&options.enclosureQueries, "enclosure-queries", false,
+		"allow --local read-only SES commands to enclosure processors (needs --drive-topology; "+
+			"some enclosures are reported to reset on them)")
+	flags.StringVar(&options.collectionGrants, "collection-grants", "",
+		"allow --local collection policies to read the sources this grants file lists (broker format)")
 	addPackageFlags(flags, &options.packageManagement)
 	flags.BoolVar(&options.noMouse, "no-mouse", false, "disable terminal mouse reporting")
 	flags.BoolVar(&options.version, "version", false, "print build information without starting a terminal")
@@ -179,6 +207,12 @@ func localServer(options *arguments) (*config.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	grantsPath := options.collectionGrants
+	if grantsPath != "" {
+		if grantsPath, err = filepath.Abs(grantsPath); err != nil {
+			return nil, fmt.Errorf("resolve --collection-grants: %w", err)
+		}
+	}
 	return &config.Server{
 		ID:                "command-line-local",
 		Name:              "Local host",
@@ -186,6 +220,15 @@ func localServer(options *arguments) (*config.Server, error) {
 		Broker:            options.broker,
 		FilesystemRoots:   roots,
 		ProcessControl:    options.process,
+		ProcessDetail:     options.processDetail,
+		ProcessInventory:  options.processInventory,
+		ServiceProcesses:  options.serviceProcesses,
+		Logs:              options.logs,
+		ResourceGroups:    options.resourceGroups,
+		DeviceDetails:     options.deviceDetails,
+		DriveTopology:     options.driveTopology,
+		EnclosureQueries:  options.enclosureQueries,
+		CollectionGrants:  grantsPath,
 		PackageManagement: options.packageManagement,
 	}, nil
 }

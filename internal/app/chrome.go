@@ -47,6 +47,30 @@ func (model *Model) footer(width int) string {
 	return chromeLine(left, model.theme.Dim.Render("? Help"), width)
 }
 
+// maxErrorLines bounds how much of the screen one error may take.
+const maxErrorLines = 4
+
+// errorLines wraps an error that does not fit the footer line; a short error returns nil.
+// The last line leaves room for the Help hint.
+func (model *Model) errorLines(width int) []string {
+	if model.err == "" || width <= 0 {
+		return nil
+	}
+	hint := ansi.StringWidth("? Help") + chromeGap
+	text := ui.Safe(model.err)
+	if ansi.StringWidth(text) <= width-hint {
+		return nil
+	}
+	lines := strings.Split(ansi.Wrap(text, width, ""), "\n")
+	if len(lines) > maxErrorLines {
+		lines = append(lines[:maxErrorLines-1], ui.Clip(strings.Join(lines[maxErrorLines-1:], " "), width-hint))
+	}
+	if ansi.StringWidth(lines[len(lines)-1]) > width-hint {
+		lines = append(lines, "")
+	}
+	return lines
+}
+
 func chromeLine(left, right string, width int) string {
 	right = ui.Clip(right, width)
 	left = ui.Clip(left, max(0, width-ansi.StringWidth(right)-chromeGap))

@@ -15,9 +15,10 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 
+	"github.com/omniviewdev/systems-broker/pkg/sshauth"
+
 	"github.com/omniviewdev/systems-console/internal/config"
 	"github.com/omniviewdev/systems-console/internal/session"
-	"github.com/omniviewdev/systems-console/internal/sshauth"
 )
 
 type gatedPrompter struct {
@@ -71,7 +72,7 @@ func TestOpenOwnsAuthorityAcrossAuthenticationPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	writeRelease(t, directory, []byte("not executed by the capture fixture"))
 	settings := config.Settings{ArtifactDir: directory}
 	prompter := &gatedPrompter{prompt: make(chan sshauth.Prompt, 1), release: make(chan struct{}), answer: passphrase}
@@ -92,7 +93,7 @@ func TestOpenOwnsAuthorityAcrossAuthenticationPrompt(t *testing.T) {
 		}
 	case err = <-result:
 		t.Fatalf("Open ended before its authentication prompt: %v", err)
-	case <-time.After(transportTestTimeout):
+	case <-time.After(transportTimeout(t)):
 		t.Fatal("Open did not request the encrypted key passphrase")
 	}
 	// The prompt establishes that Open has taken its snapshot. Mutations occur
@@ -120,17 +121,20 @@ func TestOpenOwnsAuthorityAcrossAuthenticationPrompt(t *testing.T) {
 		}
 	case err = <-result:
 		t.Fatalf("Open failed before the captured launch: %v", err)
-	case <-time.After(transportTestTimeout):
+	case <-time.After(transportTimeout(t)):
 		t.Fatal("authenticated target did not receive its launch command")
 	}
 	cancel()
 	select {
 	case err = <-result:
 		_, structured := errors.AsType[*bootstrap.Error](err)
-		if !errors.Is(err, context.Canceled) || !structured {
+		// Canceled before the launch request left, or after it: then the broker may already run,
+		// and the shared transport reports ErrOutcomeUnknown instead of a plain cancellation.
+		ended := errors.Is(err, context.Canceled) || errors.Is(err, bootstrap.ErrOutcomeUnknown)
+		if !ended || !structured {
 			t.Fatalf("cancellation must retain structured bootstrap stage: %v", err)
 		}
-	case <-time.After(transportTestTimeout):
+	case <-time.After(transportTimeout(t)):
 		t.Fatal("bootstrap transfer did not stop after cancellation")
 	}
 	awaitFixture(t, fixture.done, nil, "capture fixture closure")

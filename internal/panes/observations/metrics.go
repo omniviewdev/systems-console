@@ -34,6 +34,7 @@ const (
 	zeroUnknownText     = "0 / unknown"
 	samplingText        = "sampling ?"
 	absentText          = "unavailable (absent)"
+	invalidNativeText   = "invalid native value"
 )
 
 type metricValue struct {
@@ -42,15 +43,10 @@ type metricValue struct {
 }
 
 func hostMetrics() []string {
-	return []string{
+	return append([]string{
 		hostLabel, "Platform", "Kernel", "Logical CPUs", "CPU busy", "Memory total", "Memory available",
 		"Memory used", swapTotalLabel, swapFreeLabel, "Load 1m", "Load 5m", "Load 15m", bootLabel, monotonicClockLabel,
-	}
-}
-
-func hostCells(row *observationRow, rates map[uint32]float64, cells []string) {
-	cells[0] = row.metric
-	cells[1] = hostMetric(row.metric, row.record.GetHost(), rates).text
+	}, labels(clockMetrics())...)
 }
 
 func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricValue {
@@ -70,7 +66,7 @@ func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricVa
 	case "Logical CPUs":
 		return metricValue{
 			text:           reportedNumber(uint64(host.GetLogicalCpus())),
-			interpretation: "Visible logical indices; not physical topology",
+			interpretation: "Visible logical indices; physical topology is on the CPUs tab when the broker reports it",
 		}
 	case "CPU busy":
 		return metricValue{
@@ -124,6 +120,9 @@ func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricVa
 			text:           reportedSeconds(host.GetMonotonicNs()),
 			interpretation: "Native monotonic clock; suspend semantics vary",
 		}
+	}
+	if value, ok := pressureMetric(metric, host); ok {
+		return value
 	}
 	return metricValue{text: unknownText, interpretation: "No native field"}
 }
@@ -212,7 +211,7 @@ func optionalLoad(host *v1.Host, name protoreflect.Name) string {
 	}
 	value := message.Get(field).Float()
 	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return "invalid native value"
+		return invalidNativeText
 	}
 	return strconv.FormatFloat(value, 'f', 2, 64)
 }

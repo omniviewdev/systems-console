@@ -21,6 +21,8 @@ const (
 	capabilitiesProbeID = "capabilities"
 	processControlID    = "process.control"
 	noActiveSession     = "no active session"
+	noSelectionText     = "No selection"
+	noBaselineText      = "No current baseline"
 	keyEnter            = "enter"
 	keyEscape           = "esc"
 )
@@ -75,6 +77,7 @@ type Model struct {
 	cancelView       context.CancelFunc
 	cancelDetail     context.CancelFunc
 	cancelAction     context.CancelFunc
+	cancelInventory  context.CancelFunc
 	rowIndex         map[string]int
 	lastReceived     time.Time
 	watchStatus      string
@@ -86,6 +89,11 @@ type Model struct {
 	notice           string
 	sourceGeneration string
 	detailLines      []string
+	inventoryLines   []string
+	inventoryKey     string
+	inventoryStatus  string
+	inventoryName    string
+	cgroup           cgroupFilter
 	search           textinput.Model
 	confirmInput     textinput.Model
 	rows             processRows
@@ -95,6 +103,7 @@ type Model struct {
 	detailStamp      messageStamp
 	actionStamp      messageStamp
 	inputStamp       messageStamp
+	inventoryStamp   messageStamp
 	sessionEpoch     uint64
 	viewEpoch        uint64
 	requestID        uint64
@@ -109,12 +118,15 @@ type Model struct {
 	detailHeight     int
 	detailWidth      int
 	detailOffset     int
+	cpuMissing       int
 	order            SortOrder
 	active           bool
 	loading          bool
 	committed        bool
 	continuous       bool
 	profileControl   bool
+	profileDetail    bool
+	profileInventory bool
 	nativeControl    bool
 	searching        bool
 	detailsOpen      bool
@@ -157,6 +169,8 @@ func (model *Model) Bind(selected *session.Session) tea.Cmd {
 	}
 	model.broker, model.sessionContext, model.sessionEpoch = selected.Client(), selected.Context(), selected.Epoch()
 	model.profileControl = selected.Server() != nil && selected.Server().ProcessControl
+	model.profileDetail = selected.Server() != nil && selected.Server().ProcessDetail
+	model.profileInventory = selected.Server() != nil && selected.Server().ProcessInventory
 	if previousEpoch != model.sessionEpoch {
 		model.resetData()
 	}
@@ -194,7 +208,7 @@ func (model *Model) Resize(width, height int) {
 
 // CapturesInput prevents global navigation from consuming search or confirmation text.
 func (model *Model) CapturesInput() bool {
-	return model.active && (model.searching || model.confirmation != nil)
+	return model.active && (model.searching || model.confirmation != nil || model.cgroup.editing)
 }
 
 // Update handles only private asynchronous messages or active-pane input.
@@ -211,6 +225,9 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model, nil
 	case detailMsg:
 		model.applyDetail(&event)
+		return model, nil
+	case inventoryMsg:
+		model.applyInventory(&event)
 		return model, nil
 	case signalMsg:
 		model.applySignal(&event)
@@ -258,7 +275,7 @@ func (model *Model) startView() tea.Cmd {
 		capabilityWork = capabilitiesCommand(model.viewContext, model.broker, model.capsStamp)
 	}
 	return tea.Batch(
-		openWatchCommand(model.viewContext, model.broker, model.watchStamp),
+		openWatchCommand(model.viewContext, model.broker, model.watchStamp, model.cgroup.subtree),
 		capabilityWork,
 		clockCommand(model.viewContext, model.watchStamp),
 	)
@@ -279,6 +296,7 @@ func (model *Model) resetData() {
 	model.diagnostics = false
 	model.history = resourceHistory{}
 	model.sourceGeneration = ""
+	model.cpuMissing = 0
 }
 
 func (model *Model) nextStamp() messageStamp {
@@ -335,6 +353,7 @@ func (model *Model) wideLayout() bool {
 func (model *Model) installForest(records []*v1.Record) {
 	old, selected := model.forest, model.table.Selected()
 	model.forest = BuildForest(records)
+	model.cpuMissing = missingCPU(records)
 	preferred := selected
 	if _, exists := model.forest.byKey[selected]; selected != "" && !exists {
 		for preferred != "" {

@@ -36,12 +36,16 @@ type disposedMsg struct {
 
 type clockMsg struct{ stamp messageStamp }
 
-func openWatchCommand(ctx context.Context, broker *client.Client, stamp messageStamp) tea.Cmd {
+func openWatchCommand(ctx context.Context, broker *client.Client, stamp messageStamp, subtree string) tea.Cmd {
+	request := &v1.Request{
+		Probe: processProbeID, Operation: v1.Operation_WATCH,
+		IntervalMs: processIntervalMS, Fields: []string{"cpu_cores"},
+	}
+	if subtree != "" {
+		request.Filter = &v1.Filter{CgroupSubtree: subtree}
+	}
 	return func() tea.Msg {
-		subscription, err := broker.Watch(ctx, &v1.Request{
-			Probe: processProbeID, Operation: v1.Operation_WATCH,
-			IntervalMs: processIntervalMS, Fields: []string{"cpu_cores"},
-		})
+		subscription, err := broker.Watch(ctx, request)
 		return watchOpenedMsg{stamp: stamp, subscription: subscription, err: err}
 	}
 }
@@ -82,6 +86,11 @@ func (model *Model) watchOpened(message *watchOpenedMsg) tea.Cmd {
 	if message.err != nil {
 		model.loading, model.continuous = false, false
 		model.watchStatus = "Watch unavailable: " + errorText(message.err)
+		if remote, ok := errors.AsType[*client.Error](message.err); ok && model.cgroup.subtree != "" &&
+			remote.Code == v1.Code_UNSUPPORTED {
+			model.watchStatus = "Control group filter not supported here: " + safeFact(remote.Message) +
+				" · o clears it"
+		}
 		return disposeSubscription(message.subscription, message.stamp)
 	}
 	model.subscription = message.subscription
@@ -113,6 +122,9 @@ func (model *Model) watchBatch(message *watchBatchMsg) tea.Cmd {
 		if batch.GetLost() > 0 {
 			model.lost += min(batch.GetLost(), math.MaxUint64-model.lost)
 			return model.requireResync(message, "known loss="+strconv.FormatUint(batch.GetLost(), 10))
+		}
+		if model.cgroup.filterIgnoredBy(batch) {
+			return model.rejectIgnoredFilter(message)
 		}
 		if err := model.sdkView.Apply(batch); err != nil {
 			return model.requireResync(message, batch.GetKind().String()+": "+errorText(err))
@@ -148,6 +160,19 @@ func (model *Model) applyWatchBatch(batch *v1.Batch) bool {
 	model.intervalMS = batch.GetIntervalMs()
 	model.lastReceived = time.Now()
 	return changed
+}
+
+// rejectIgnoredFilter stops a watch whose broker returned a process outside the requested group: such a
+// broker predates the selector, and none of its records is shown as a member.
+func (model *Model) rejectIgnoredFilter(message *watchBatchMsg) tea.Cmd {
+	model.loading, model.continuous = false, false
+	model.cgroup.ignored = true
+	model.watchStatus = filterIgnored
+	model.subscription = nil
+	model.resetData()
+	model.clearDetail()
+	model.clearConfirmation()
+	return disposeSubscription(message.subscription, message.stamp)
 }
 
 func (model *Model) requireResync(message *watchBatchMsg, reason string) tea.Cmd {

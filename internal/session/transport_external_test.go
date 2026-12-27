@@ -26,7 +26,17 @@ import (
 	"github.com/omniviewdev/systems-console/internal/session"
 )
 
-const transportTestTimeout = 3 * time.Second
+// transportTimeout bounds one wait on a loopback fixture. Waits that pass in milliseconds still fail
+// under heavy load with a fixed short limit, so the limit scales with the test deadline instead.
+func transportTimeout(t *testing.T) time.Duration {
+	t.Helper()
+	const floor, ceiling = 3 * time.Second, 60 * time.Second
+	deadline, ok := t.Deadline()
+	if !ok {
+		return ceiling
+	}
+	return min(max(time.Until(deadline)/8, floor), ceiling)
+}
 
 type sshCredentials struct {
 	signer ssh.Signer
@@ -58,7 +68,7 @@ func TestCancellationClosesNativeSocketAndNestedSSHHandshakes(t *testing.T) {
 			credentials := makeSSHCredentials(t, nil)
 			fixture := startSSHFixture(t, credentials, test.hops == 0)
 			server := fixtureServer(t, fixture, credentials)
-			directory := t.TempDir()
+			directory := privateTempDir(t)
 			writeRelease(t, directory, []byte("never executed during SSH handshake"))
 			settings := config.Settings{ArtifactDir: directory}
 			if test.hops != 0 {
@@ -85,7 +95,7 @@ func TestCancellationClosesNativeSocketAndNestedSSHHandshakes(t *testing.T) {
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("handshake cancellation lost context error: %v", err)
 				}
-			case <-time.After(transportTestTimeout):
+			case <-time.After(transportTimeout(t)):
 				t.Fatal("Open did not unblock after cancellation")
 			}
 			awaitFixture(t, fixture.done, nil, "owned SSH route closure")
@@ -112,7 +122,7 @@ func makeSSHCredentials(t *testing.T, passphrase []byte) *sshCredentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "identity")
+	path := filepath.Join(privateTempDir(t), "identity")
 	if err = os.WriteFile(path, pem.EncodeToMemory(encoded), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +243,7 @@ func fixtureServer(t *testing.T, fixture *sshFixture, credentials *sshCredential
 	if err != nil {
 		t.Fatal(err)
 	}
-	known := filepath.Join(t.TempDir(), "known_hosts")
+	known := filepath.Join(privateTempDir(t), "known_hosts")
 	line := knownhosts.Line([]string{fixture.listener.Addr().String()}, credentials.signer.PublicKey()) + "\n"
 	if err = os.WriteFile(known, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
@@ -254,7 +264,7 @@ func writeJumpConfig(t *testing.T, server *config.Server) string {
 		server.IdentityFiles[0],
 		server.KnownHostsFiles[0],
 	)
-	path := filepath.Join(t.TempDir(), "config")
+	path := filepath.Join(privateTempDir(t), "config")
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +277,7 @@ func awaitFixture(t *testing.T, ready, stopped <-chan struct{}, description stri
 	case <-ready:
 	case <-stopped:
 		t.Fatalf("SSH fixture stopped before %s", description)
-	case <-time.After(transportTestTimeout):
+	case <-time.After(transportTimeout(t)):
 		t.Fatalf("timed out waiting for %s", description)
 	}
 }

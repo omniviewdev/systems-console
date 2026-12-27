@@ -4,6 +4,7 @@ import (
 	"context"
 
 	tea "charm.land/bubbletea/v2"
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 type inputMsg struct {
@@ -43,10 +44,17 @@ func (model *Model) input(message tea.Msg) tea.Cmd {
 		if model.confirmation != nil {
 			return model.confirmationKey(event)
 		}
+		if model.cgroup.editing {
+			return model.cgroupKey(event)
+		}
 		if model.searching {
 			return model.searchKey(event)
 		}
 		if model.diagnostics && model.diagnosticKey(event.String()) {
+			return nil
+		}
+		if event.String() == "o" {
+			model.startCgroupEdit()
 			return nil
 		}
 		return model.processKey(event)
@@ -74,6 +82,12 @@ func (model *Model) processKey(message tea.KeyPressMsg) tea.Cmd {
 		return wrapInputCommand(model.viewContext, model.inputStamp, model.search.Focus())
 	case keyEnter:
 		return model.requestDetail()
+	case "f":
+		return model.requestInventory(v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES, "open files")
+	case "n":
+		return model.requestInventory(v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS, "connections")
+	case "h":
+		return model.requestInventory(v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS, "threads")
 	case "space":
 		model.toggleCollapse()
 	case "r":

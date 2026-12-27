@@ -19,6 +19,7 @@ const (
 	maxRetainedBytes   = 8 << 20
 	maxRecordBytes     = 64 << 10
 	maxFieldBytes      = 4096
+	policyPayloadField = "broker.v1.Record.payload"
 	maxMetadataBytes   = 32 << 10
 	maxHistoryBytes    = 1 << 20
 	maxMessageDepth    = 8
@@ -136,7 +137,8 @@ func boundedValue(field protoreflect.FieldDescriptor, value protoreflect.Value, 
 		return len(value.String()) <= maxFieldBytes
 	}
 	if field.Kind() == protoreflect.BytesKind {
-		return len(value.Bytes()) <= maxFieldBytes
+		// A policy record is one encoded message; the whole record is already within maxRecordBytes.
+		return len(value.Bytes()) <= maxFieldBytes || field.FullName() == policyPayloadField
 	}
 	if field.Kind() == protoreflect.MessageKind {
 		return boundedFields(value.Message(), depth+1)
@@ -150,8 +152,25 @@ func (model *Model) start(preserve bool) tea.Cmd {
 		return dispose
 	}
 	view := model.current()
+	if command, started := model.startPolicyView(view.mode, dispose); started {
+		return command
+	}
 	if view.probe == "" {
 		model.status = "Unsupported observation destination"
+		return dispose
+	}
+	if view.mode == logRows {
+		return tea.Batch(dispose, model.startLogs())
+	}
+	model.groups.reset()
+	model.health = healthState{}
+	if view.mode == driveRows {
+		return model.startDrives(dispose, preserve)
+	}
+	if view.mode == groupRows && !model.groupsGranted() {
+		model.rows, model.metadata, model.loading = observationRows{model: model}, nil, false
+		model.table.Sync(&model.rows)
+		model.status = groupNotGranted
 		return dispose
 	}
 	ctx, cancel := context.WithCancel(model.session.Context())
@@ -177,33 +196,53 @@ func (model *Model) start(preserve bool) tea.Cmd {
 	if view.probe == probeCapabilities {
 		request.IntervalMs = capabilityIntervalMS
 	}
+	if view.mode == groupRows {
+		request.Filter = &v1.Filter{ResourceGroups: model.groupSelection()}
+		request.Fields = groupFields()
+	}
 	if view.mode == historyRows {
-		model.history = nil
-		model.historyBytes = 0
-		if model.historyToken.SourceGeneration == "" {
-			cancel()
-			model.loading = false
-			model.status = "History unavailable · Health sample required"
+		if !model.prepareHistory(request, cancel) {
 			return dispose
 		}
-		cancel()
-		ctx, cancel = context.WithTimeout(model.session.Context(), historyTimeout)
-		model.cancel, model.view.ctx = cancel, ctx
-		request.Operation = v1.Operation_HISTORY
-		request.InstanceId = model.historyToken.InstanceID
-		request.SourceGeneration = model.historyToken.SourceGeneration
-		// Zero means the start of this source, not a request to skip evicted
-		// history. A real RESYNC_REQUIRED is shown without hiding the gap.
-		request.AfterSequence = 0
-		request.IntervalMs = 0
-		model.status = "Reading retained diagnostics history; not starting collection"
+		ctx = model.view.ctx
 	}
 	broker, stamp := model.session.Client(), model.stamp()
 	open := func() tea.Msg {
 		stream, err := broker.Watch(ctx, request)
 		return openedMsg{stamp: stamp, stream: stream, err: err}
 	}
-	return tea.Batch(dispose, open)
+	return tea.Batch(dispose, open, model.startDevices())
+}
+
+func (model *Model) startLogs() tea.Cmd {
+	model.rows, model.metadata, model.loading = observationRows{}, nil, false
+	model.table.Sync(&model.rows)
+	model.status = "Native logs"
+	return model.logs.Bind(model.session)
+}
+
+// prepareHistory turns the request into a bounded read of retained diagnostics history and
+// replaces the view context with a timed one. It reports false when no Health token exists.
+func (model *Model) prepareHistory(request *v1.Request, cancel context.CancelFunc) bool {
+	model.history = nil
+	model.historyBytes = 0
+	cancel()
+	if model.historyToken.SourceGeneration == "" {
+		model.loading = false
+		model.status = "History unavailable · Health sample required"
+		return false
+	}
+	ctx, timeout := context.WithTimeout(model.session.Context(), historyTimeout)
+	model.cancel, model.view.ctx = timeout, ctx
+	request.Operation = v1.Operation_HISTORY
+	request.InstanceId = model.historyToken.InstanceID
+	request.SourceGeneration = model.historyToken.SourceGeneration
+	// Zero means the start of this source, not a request to skip evicted
+	// history. A real RESYNC_REQUIRED is shown without hiding the gap.
+	request.AfterSequence = 0
+	request.IntervalMs = 0
+	model.status = "Reading retained diagnostics history; not starting collection"
+	return true
 }
 
 func receive(ctx context.Context, stream *client.Subscription, stamp messageStamp) tea.Cmd {
@@ -236,6 +275,13 @@ func (model *Model) install(batch *v1.Batch) {
 	if model.current().probe == probeHostMetrics {
 		model.updateCPU(records)
 	}
+	if model.current().mode == groupRows {
+		model.updateGroupCPU(records, batch)
+	}
+	if model.current().mode == policyRecordRows {
+		model.notePolicyLimitations(batch)
+	}
+	model.updateHealth(records, batch)
 	if model.current().probe == probeDiagnostics {
 		if token, err := model.view.state.ResumeToken(); err == nil {
 			model.historyToken = token
@@ -254,6 +300,7 @@ func batchContext(batch *v1.Batch) *v1.Batch {
 		CollectionStartUnixNano: batch.GetCollectionStartUnixNano(),
 		CollectionEndUnixNano:   batch.GetCollectionEndUnixNano(),
 		IntervalMs:              batch.GetIntervalMs(), SourceType: batch.GetSourceType(),
+		IoPressure: proto.CloneOf(batch.GetIoPressure()),
 	}
 }
 

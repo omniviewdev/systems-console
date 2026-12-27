@@ -66,7 +66,7 @@ func checkFormFilesystemConsent(t *testing.T, connection string, content, observ
 	model.form[fieldName].SetValue("Explicit consent fixture")
 	model.form[fieldConnection].SetValue(connection)
 	model.form[fieldHost].SetValue("fixture.invalid")
-	root := t.TempDir()
+	root := privateTempDir(t)
 	model.form[fieldRoot].SetValue(root)
 	if content {
 		model.form[fieldRead].SetValue("yes")
@@ -113,7 +113,7 @@ func TestFormObservationRequiresExactConsentAndRoot(t *testing.T) {
 			model.form[fieldConnection].SetValue("local")
 			model.form[fieldObserve].SetValue(test.value)
 			if test.root {
-				model.form[fieldRoot].SetValue(t.TempDir())
+				model.form[fieldRoot].SetValue(privateTempDir(t))
 			}
 			if _, err := model.formServer(); err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("form accepted absent or ambiguous observation consent: %v", err)

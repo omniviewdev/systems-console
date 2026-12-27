@@ -17,7 +17,7 @@ import (
 func TestSaveCreatesProtectedOwnerOnlyWindowsACLs(t *testing.T) {
 	t.Parallel()
 
-	base := t.TempDir()
+	base := privateTempDir(t)
 	path := filepath.Join(base, "first", "second", "config.json")
 	settings := profileSettings()
 	if err := config.Save(path, &settings); err != nil {
@@ -36,7 +36,7 @@ func TestSaveCreatesProtectedOwnerOnlyWindowsACLs(t *testing.T) {
 func TestSaveAndLoadRejectWindowsEveryoneWriteACL(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "private", "config.json")
+	path := filepath.Join(privateTempDir(t), "private", "config.json")
 	settings := profileSettings()
 	if err := config.Save(path, &settings); err != nil {
 		t.Fatal(err)

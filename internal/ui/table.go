@@ -20,6 +20,10 @@ const (
 type Column struct {
 	Title string
 	Width int
+	// Min is the least width of a flexible column (Width 0); other columns shrink first.
+	Min int
+	// Middle clips an over-long cell in the middle, so both its start and its end stay visible.
+	Middle bool
 }
 
 // Rows exposes typed data without eagerly formatting every record.
@@ -28,6 +32,12 @@ type Rows interface {
 	Len() int
 	Key(int) string
 	Cells(int, []string)
+}
+
+// DangerRows is implemented by rows that can report a fault. The table draws such a row in the danger
+// colour, also when it is selected, so a fault is visible in the list itself.
+type DangerRows interface {
+	Danger(index int) bool
 }
 
 // Table stores navigation, not the complete formatted dataset.
@@ -60,20 +70,25 @@ func (table *Table) Resize(width, height int) {
 	table.width = min(max(0, width), maxTableWidth)
 	table.height = min(max(0, height), maxTableHeight)
 	available := max(0, table.width-max(0, len(table.columns)-1)*tableGap)
-	fixed, flexible := 0, 0
+	fixed, flexible, reserved := 0, 0, 0
 	for _, column := range table.columns {
 		if column.Width == 0 {
 			flexible++
+			reserved += max(1, column.Min)
 		} else {
 			fixed += max(1, column.Width)
 		}
 	}
+	// Fixed columns give way before a flexible column falls below its minimum.
+	space := max(0, available-reserved)
 	for index, column := range table.columns {
 		switch {
-		case fixed+flexible > available:
-			table.widths[index] = max(1, max(1, column.Width)*available/max(1, fixed+flexible))
+		case column.Width == 0 && fixed+reserved > available:
+			table.widths[index] = max(1, min(max(1, column.Min), available))
 		case column.Width == 0:
-			table.widths[index] = max(1, (available-fixed)/max(1, flexible))
+			table.widths[index] = max(1, max(column.Min, (available-fixed)/max(1, flexible)))
+		case fixed+reserved > available:
+			table.widths[index] = max(1, max(1, column.Width)*space/max(1, fixed))
 		default:
 			table.widths[index] = max(1, column.Width)
 		}
@@ -178,6 +193,7 @@ func (table *Table) View(theme *Theme, rows Rows) string {
 	out.WriteByte('\n')
 	out.WriteString(theme.Dim.Render(strings.Repeat("─", table.width)))
 	end := min(rows.Len(), table.offset+max(0, table.height-tableHeaderLines))
+	marked, canMark := rows.(DangerRows)
 	for index := table.offset; index < end; index++ {
 		for cell := range table.scratch {
 			table.scratch[cell] = ""
@@ -185,9 +201,15 @@ func (table *Table) View(theme *Theme, rows Rows) string {
 		rows.Cells(index, table.scratch)
 		line := table.line()
 		out.WriteByte('\n')
-		if index == table.cursor {
+		danger := canMark && marked.Danger(index)
+		switch {
+		case index == table.cursor && danger:
+			out.WriteString(theme.Selected.Foreground(theme.Danger.GetForeground()).Render(line))
+		case index == table.cursor:
 			out.WriteString(theme.Selected.Render(line))
-		} else {
+		case danger:
+			out.WriteString(theme.Danger.Render(line))
+		default:
 			out.WriteString(theme.Text.Render(line))
 		}
 	}
@@ -201,7 +223,12 @@ func (table *Table) line() string {
 		if index != 0 {
 			out.WriteString("  ")
 		}
-		cell := Clip(Safe(value), table.widths[index])
+		cell := Safe(value)
+		if table.columns[index].Middle {
+			cell = ClipMiddle(cell, table.widths[index])
+		} else {
+			cell = Clip(cell, table.widths[index])
+		}
 		out.WriteString(cell)
 		out.WriteString(strings.Repeat(" ", max(0, table.widths[index]-ansi.StringWidth(cell))))
 	}

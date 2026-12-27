@@ -63,3 +63,48 @@ func TestHugeTerminalAndDatasetFormatOnlyBoundedVisibleRows(t *testing.T) {
 		}
 	}
 }
+
+func TestClipMiddleKeepsBothEnds(t *testing.T) {
+	t.Parallel()
+	if got := ui.ClipMiddle("abcdefghij", 6); got != "abc…ij" {
+		t.Errorf("ClipMiddle = %q", got)
+	}
+	if got := ui.ClipMiddle("short", 10); got != "short" {
+		t.Errorf("a fitting value changed: %q", got)
+	}
+	table := ui.NewTable(ui.Column{Title: "Name", Min: 12, Middle: true}, ui.Column{Title: "Value", Width: 30})
+	table.Resize(30, 3) // fixed 30 + gap cannot fit: the name still keeps its minimum.
+	rows := &namedRows{}
+	view := table.View(ui.NewTheme(true, true), rows)
+	if !strings.Contains(view, "…ing-7") {
+		t.Errorf("the name lost its end:\n%s", view)
+	}
+}
+
+type namedRows struct{}
+
+func (*namedRows) Len() int                    { return 1 }
+func (*namedRows) Key(int) string              { return "0" }
+func (*namedRows) Cells(_ int, cells []string) { cells[0], cells[1] = "a-very-long-name-ending-7", "v" }
+
+type faultRows struct{ countingRows }
+
+func (*faultRows) Danger(index int) bool { return index%2 == 1 }
+
+// A row that reports a fault is drawn in the danger colour, selected or not; other rows are not.
+func TestDangerRowsUseTheDangerColour(t *testing.T) {
+	t.Parallel()
+	const danger = "255;133;148" // the dark theme's danger colour
+	rows := &faultRows{countingRows{count: 4}}
+	table := ui.NewTable(ui.Column{Title: "SLOT", Width: 0})
+	table.Resize(20, 6)
+	for _, selected := range []int{0, 1} {
+		table.SetIndex(selected, rows)
+		lines := strings.Split(table.View(ui.NewTheme(true, false), rows), "\n")[2:]
+		for index, line := range lines {
+			if got := strings.Contains(line, danger); got != (index%2 == 1) {
+				t.Errorf("selected %d: row %d danger colour %v: %q", selected, index, got, line)
+			}
+		}
+	}
+}

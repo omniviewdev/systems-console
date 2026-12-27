@@ -19,7 +19,7 @@ const (
 	helpGroupSorting    = "Sorting"
 	helpGroupInspector  = "Inspector"
 	helpGroupMetrics    = "Metrics"
-	diagnosticBaseLines = 25
+	diagnosticBaseLines = 27
 )
 
 // View formats only visible rows and one bounded selected-process inspector.
@@ -70,7 +70,7 @@ func (model *Model) summaryLine() string {
 	if model.width < fullSummaryWidth {
 		left = "Loaded " + strconv.Itoa(model.forest.Len()) + " · shown " + strconv.Itoa(model.rows.Len())
 	}
-	left += " · " + model.orderBadge()
+	left += " · " + model.orderBadge() + model.cgroupBadge() + model.missingCPUText()
 	badge := "LIVE"
 	switch {
 	case model.syncState == v1.SyncState_SYNC_RESYNC_REQUIRED:
@@ -101,6 +101,9 @@ func (model *Model) footerLine() string {
 	position := "—"
 	if model.rows.Len() > 0 {
 		position = strconv.Itoa(model.table.Index()+1) + "/" + strconv.Itoa(model.rows.Len())
+	}
+	if model.cgroup.editing {
+		return joinLine(model.cgroupPrompt(), "", model.width)
 	}
 	if model.searching || model.actionStatus != "" {
 		return joinLine(model.searchLine(), "", model.width)
@@ -181,18 +184,29 @@ func (model *Model) controlsText() string {
 	return "Signals enabled"
 }
 
+func (model *Model) grantText(granted bool, field string) string {
+	if granted {
+		return "granted · requested only for the selected lifetime"
+	}
+	return "not granted · profile " + field
+}
+
 func (model *Model) emptyText() string {
 	switch {
 	case model.forest.Len() != 0:
 		return "No matches"
+	case model.cgroup.ignored:
+		return filterIgnored
 	case model.loading:
 		return "Loading processes…"
 	case !model.committed:
 		return "No snapshot"
 	case !model.continuous:
-		return "No current baseline"
+		return noBaselineText
 	case !model.metadata.GetEnumerationComplete() || model.forest.ignored != 0:
 		return "No visible processes · coverage unknown"
+	case model.cgroup.subtree != "":
+		return "No processes in control group " + ui.Safe(model.cgroup.subtree)
 	default:
 		return "No processes in scope"
 	}
@@ -214,7 +228,7 @@ func (model *Model) searchLine() string {
 	if model.watchStatus != "" {
 		return model.theme.Dim.Render(ui.Safe(model.watchStatus))
 	}
-	return model.theme.Dim.Render("c CPU · m RSS · T tree · d info · Enter detail · ? help")
+	return model.theme.Dim.Render("c CPU · m RSS · T tree · o cgroup · d info · Enter detail · ? help")
 }
 
 // Help is shown only by the root's on-demand help overlay.
@@ -224,12 +238,22 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "PgUp / PgDn", Action: "Page through processes", Group: helpGroupNavigation},
 		{Keys: "/", Action: "Filter by name, PID, user ID, or state", Group: helpGroupNavigation},
 		{Keys: "Space", Action: "Fold or unfold a verified tree branch", Group: helpGroupNavigation},
+		{
+			Keys:   "o",
+			Action: "Show only one Linux control group and below, such as lxc/201; empty clears",
+			Group:  helpGroupNavigation,
+		},
 		{Keys: "c / m", Action: "Global CPU / resident-memory order, highest first", Group: helpGroupSorting},
 		{Keys: "p / N", Action: "PID / name order, lowest first", Group: helpGroupSorting},
 		{Keys: "s", Action: "Reverse the current order; unknown values stay last", Group: helpGroupSorting},
 		{Keys: "T", Action: "Switch between verified tree and global order", Group: helpGroupSorting},
 		{Keys: "d", Action: "Toggle diagnostics without loading sensitive detail", Group: helpGroupInspector},
 		{Keys: "Enter", Action: "Explicitly load sensitive detail; d reveals its contents", Group: helpGroupInspector},
+		{
+			Keys:   "f / n / h",
+			Action: "Open files / connections / threads of the selected lifetime; needs process_inventory",
+			Group:  helpGroupInspector,
+		},
 		{Keys: "[ / ]", Action: "Scroll diagnostics", Group: helpGroupInspector},
 		{Keys: "Esc", Action: "Close diagnostics or clear the filter", Group: helpGroupInspector},
 		{Keys: "r", Action: "Resync the process watch", Group: "Watch"},
@@ -247,6 +271,11 @@ func (model *Model) Help() []pane.HelpBinding {
 		{
 			Keys:   "— / ·",
 			Action: "Unavailable value / missing graph sample; history is selected-only",
+			Group:  helpGroupMetrics,
+		},
+		{
+			Keys:   "without CPU",
+			Action: "Processes whose CPU needs a second sample of their lifetime (250 ms–30 s apart); never 0%",
 			Group:  helpGroupMetrics,
 		},
 	}
@@ -272,7 +301,7 @@ func (model *Model) detailView() []string {
 func (model *Model) inspectorLines() []string {
 	row := model.selectedRow()
 	if row == nil {
-		return []string{"No selection"}
+		return []string{noSelectionText}
 	}
 	if !model.diagnostics {
 		return model.selectedResourceLines(row)
@@ -334,6 +363,7 @@ func (model *Model) diagnosticLines(row *TreeRow) []string {
 			process,
 		),
 	)
+	lines = append(lines, model.inventoryBlock()...)
 	if model.detailsOpen {
 		lines = append(lines, ui.Description(model.theme, "Detail", knownText(model.detailStatus)))
 		lines = append(lines, model.detailLines...)
@@ -346,7 +376,7 @@ func (model *Model) diagnosticLines(row *TreeRow) []string {
 		ui.Description(
 			model.theme,
 			"CPU%",
-			cpuText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
+			cpuValueText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
 		),
 		ui.Description(model.theme, "User", knownText(process.GetUserId())+" · group "+knownText(process.GetGroupId())),
 		ui.Description(model.theme, "Parent", parentText(process)),
@@ -365,6 +395,8 @@ func (model *Model) diagnosticLines(row *TreeRow) []string {
 		ui.Description(model.theme, "Coverage", model.coverageText()),
 		ui.DescriptionWarning(model.theme, "Limits", model.limitationsText()),
 		ui.Description(model.theme, "Authority", model.controlsText()),
+		ui.Description(model.theme, "Detail", model.grantText(model.profileDetail, "process_detail")),
+		ui.Description(model.theme, "Inventory", model.grantText(model.profileInventory, "process_inventory")),
 		"[O] orphan · [C] cycle · [?] identity unavailable · [A] filter ancestor",
 		"Parent edges use complete lifetimes, including zero start tokens; never PID alone.",
 		"Filter reveals verified ancestors without changing saved folds.",
