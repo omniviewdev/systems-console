@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -357,5 +358,78 @@ func TestUnchangedArcCountersMeanNoLookups(t *testing.T) {
 	}
 	if got := hitRatio(&model.health.rates, ratioOverall); got != "no lookups in the interval" {
 		t.Errorf("unchanged ARC = %q", got)
+	}
+}
+
+// A failed slot and the drive it names are flagged in the list itself, in the danger colour, before anyone
+// opens the detail of the slot.
+func TestFailedSlotsAndTheirDrivesAreFlaggedInTheList(t *testing.T) {
+	t.Parallel()
+	records := driveFixture(v1.EnclosureRead_ENCLOSURE_READ_COMPLETE)
+	named := records[2].GetDriveSlot()
+	named.Status, named.PredictedFailure = v1.ElementStatus_ELEMENT_STATUS_OK, new(true)
+	pulled := records[1].GetDriveSlot()
+	pulled.Occupancy, pulled.Status = v1.SlotOccupancy_SLOT_OCCUPANCY_NO_OS_DEVICE, v1.ElementStatus_ELEMENT_STATUS_CRITICAL
+	pulled.FaultSensed = new(true)
+	model := PresentForTest(pane.Overview, 6, records, &v1.Batch{Metadata: &v1.Metadata{}})
+	model.Resize(160, 40)
+	list := ansi.Strip(model.View().Content)
+	for _, want := range []string{
+		"critical · fault sensed · no OS device", "predicted failure · occupied",
+		"predicted failure · sdb",
+	} {
+		if !strings.Contains(list, want) {
+			t.Errorf("list does not say %q:\n%s", want, list)
+		}
+	}
+	flagged := map[string]bool{}
+	for index := range model.rows.Len() {
+		if model.rows.Danger(index) {
+			flagged[model.rows.at(index).record.GetId()] = true
+		}
+	}
+	if len(flagged) != 3 || !flagged["drive/wwn:naa.5000c500a1b2c3e1"] || flagged[shelf] {
+		t.Errorf("danger rows = %v", flagged)
+	}
+}
+
+// Rates name the interval they average over, so a value after a pause of the machine is read as such.
+func TestRatesNameTheirInterval(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		want string
+		span time.Duration
+	}{
+		{"2.5 s", 2500 * time.Millisecond},
+		{"5 s", 5 * time.Second},
+		{"59 s", 59 * time.Second},
+		{"10 min", 10 * time.Minute},
+		{"2 h 5 min", 2*time.Hour + 5*time.Minute},
+	} {
+		if got := spanText(test.span); got != test.want {
+			t.Errorf("spanText(%v) = %q, want %q", test.span, got, test.want)
+		}
+	}
+	model := New(nil, pane.Overview)
+	model.active = 2
+	first, second := hostBatch(1_000_000_000, 1_001_000_000, 100), hostBatch(601_000_000_000, 601_001_000_000, 160)
+	model.updateHealth(first.GetRecords(), first)
+	model.updateHealth(second.GetRecords(), second)
+	model.rebuild(second.GetRecords())
+	for index := range model.rows.items {
+		row := &model.rows.items[index]
+		if row.metric == "Major faults" {
+			if got := model.rows.hostValue(row).text; !strings.HasSuffix(got, "over 10 min") {
+				t.Errorf("major faults after a 10 min gap = %q", got)
+			}
+		}
+		if row.metric == "Free" && strings.Contains(model.rows.hostValue(row).text, "over") {
+			t.Error("a gauge names an interval")
+		}
+	}
+	disk := diskDetailText(&v1.Disk{Name: "sda", WeightedIoTimeNs: new(uint64(1))},
+		&healthRates{sampled: true, interval: 5 * time.Second, Disks: []observation.DiskHealthRate{{Name: "sda"}}})
+	if !strings.Contains(disk, "over 5 s") {
+		t.Errorf("disk rates without their interval:\n%s", disk)
 	}
 }

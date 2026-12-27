@@ -2,6 +2,7 @@ package observations
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -26,6 +27,8 @@ type healthMetric struct {
 	value   func(host *v1.Host, health *healthRates) string
 	label   string
 	meaning string
+	// rate marks a value measured between two collections; it names the interval it averages over.
+	rate bool
 }
 
 // healthRates holds the SDK's rates between the last two collections, and whether a previous
@@ -33,7 +36,9 @@ type healthMetric struct {
 type healthRates struct {
 	observation.NodeHealthRates
 
-	sampled bool
+	// interval is the time between the midpoints of the two collections; zero when unknown.
+	interval time.Duration
+	sampled  bool
 	// arcIdle and demandIdle mark ARC counters that did not move between the two collections.
 	arcIdle, demandIdle bool
 }
@@ -159,23 +164,35 @@ func hugePages(host *v1.Host, _ *healthRates) string {
 
 func vmstatMetrics() []healthMetric {
 	return []healthMetric{
-		{label: "OOM kills", meaning: "Processes killed by the kernel out-of-memory killer since boot, for host " +
-			"memory and for a group's memory.max alike; the change is over the last interval", value: oomKills},
-		{label: "Major faults", meaning: "Page faults that needed a read from disk or swap", value: majorFaults},
 		{
-			label: "Swap in rate", meaning: "Bytes read from swap per second over the last interval",
+			label: "OOM kills",
+			rate:  true,
+			meaning: "Processes killed by the kernel out-of-memory killer since boot, for host " +
+				"memory and for a group's memory.max alike; the change is over the last interval",
+			value: oomKills,
+		},
+		{
+			label:   "Major faults",
+			rate:    true,
+			meaning: "Page faults that needed a read from disk or swap",
+			value:   majorFaults,
+		},
+		{
+			label: "Swap in rate", rate: true, meaning: "Bytes read from swap per second over the last interval",
 			value: func(host *v1.Host, r *healthRates) string {
 				return r.counterBytes(host.SwapInBytes != nil, r.SwapInBytesPerSecond)
 			},
 		},
 		{
-			label: "Swap out rate", meaning: "Bytes written to swap per second over the last interval",
+			label: "Swap out rate", rate: true, meaning: "Bytes written to swap per second over the last interval",
 			value: func(host *v1.Host, r *healthRates) string {
 				return r.counterBytes(host.SwapOutBytes != nil, r.SwapOutBytesPerSecond)
 			},
 		},
 		{
-			label: "Reclaim background", meaning: "Pages scanned and freed per second by kswapd, the background " +
+			label: "Reclaim background",
+			rate:  true,
+			meaning: "Pages scanned and freed per second by kswapd, the background " +
 				"reclaimer; this is normal under memory use",
 			value: func(host *v1.Host, r *healthRates) string {
 				vmstat := host.GetVmstat()
@@ -188,7 +205,9 @@ func vmstatMetrics() []healthMetric {
 			},
 		},
 		{
-			label: "Reclaim direct", meaning: "Pages scanned and freed per second by tasks that had to reclaim " +
+			label: "Reclaim direct",
+			rate:  true,
+			meaning: "Pages scanned and freed per second by tasks that had to reclaim " +
 				"before an allocation could succeed; these tasks stall",
 			value: func(host *v1.Host, r *healthRates) string {
 				vmstat := host.GetVmstat()
@@ -201,7 +220,7 @@ func vmstatMetrics() []healthMetric {
 			},
 		},
 		{
-			label: "Allocation stalls", meaning: "Allocations that entered direct reclaim, per second",
+			label: "Allocation stalls", rate: true, meaning: "Allocations that entered direct reclaim, per second",
 			value: func(host *v1.Host, r *healthRates) string {
 				vmstat := host.GetVmstat()
 				if vmstat == nil {
@@ -386,8 +405,13 @@ func psiMetrics() []healthMetric {
 			meaning: "Linux PSI for interrupt handling (Linux 5.18 and later); only the full line exists",
 			value:   func(host *v1.Host, _ *healthRates) string { return pressureText(host.GetIrqPressure(), true) },
 		},
-		{label: "Stall in interval", meaning: "Share of wall time stalled over the last interval, from the " +
-			"cumulative PSI totals: CPU some, memory some/full, I/O some/full, IRQ full", value: stallShares},
+		{
+			label: "Stall in interval",
+			rate:  true,
+			meaning: "Share of wall time stalled over the last interval, from the " +
+				"cumulative PSI totals: CPU some, memory some/full, I/O some/full, IRQ full",
+			value: stallShares,
+		},
 	}
 }
 
@@ -423,6 +447,29 @@ func labels(metrics []healthMetric) []string {
 		out = append(out, metric.label)
 	}
 	return out
+}
+
+// over names the interval a rate averages over, such as " · over 5 s"; empty before a second collection.
+func (rates *healthRates) over() string {
+	if rates == nil || !rates.sampled || rates.interval <= 0 {
+		return ""
+	}
+	return " · over " + spanText(rates.interval)
+}
+
+// spanText is a short duration for people: tenths below ten seconds, then seconds, minutes, hours.
+func spanText(span time.Duration) string {
+	const shortSpan = 10 * time.Second
+	switch {
+	case span < shortSpan:
+		return strings.TrimSuffix(strconv.FormatFloat(span.Seconds(), 'f', 1, 64), ".0") + " s"
+	case span < time.Minute:
+		return strconv.Itoa(int(span.Round(time.Second).Seconds())) + " s"
+	case span < time.Hour:
+		return strconv.Itoa(int(span.Round(time.Minute).Minutes())) + " min"
+	}
+	rounded := span.Round(time.Minute)
+	return strconv.Itoa(int(rounded.Hours())) + " h " + strconv.Itoa(int(rounded%time.Hour/time.Minute)) + " min"
 }
 
 // counter formats the rate of a counter only when the kernel reports it; a counter the kernel does not

@@ -229,13 +229,79 @@ func (rows *observationRows) driveCells(row *observationRow, cells []string) {
 		cells[0], cells[1] = slotIndent+slotName(row.record), "slot"
 		cells[2] = occupancyShort(slot.GetOccupancy())
 		cells[3] = rows.slotSummary(slot)
+		if alarms := slotAlarms(slot); len(alarms) != 0 {
+			cells[2] = alarms[0]
+			cells[3] = strings.Join(alarms, " · ") + " · " + occupancyShort(slot.GetOccupancy()) + " · " + cells[3]
+		}
 	case *v1.Record_PhysicalDrive:
 		drive := driveRef(value.PhysicalDrive)
 		cells[0] = optionalText(drive.Model != nil, drive.GetModel())
 		cells[1] = transportName(drive.GetTransport())
 		cells[2] = strengthName(drive.GetStrength())
 		cells[3] = drivePaths(value.PhysicalDrive)
+		if alarms := slotAlarms(rows.slotByDrive[drive.GetKey()]); len(alarms) != 0 {
+			cells[2] = alarms[0]
+			cells[3] = strings.Join(alarms, " · ") + " · " + cells[3]
+		}
 	}
+}
+
+// slotAlarms lists the SES conditions of a slot that need a person: a failed status and the fault,
+// predicted-failure and device-off indicators. A slot without SES status has none to list.
+func slotAlarms(slot *v1.DriveSlot) []string {
+	var alarms []string
+	switch slot.GetStatus() {
+	case v1.ElementStatus_ELEMENT_STATUS_CRITICAL:
+		alarms = append(alarms, "critical")
+	case v1.ElementStatus_ELEMENT_STATUS_UNRECOVERABLE:
+		alarms = append(alarms, "unrecoverable")
+	case v1.ElementStatus_ELEMENT_STATUS_NONCRITICAL:
+		alarms = append(alarms, "noncritical")
+	case v1.ElementStatus_ELEMENT_STATUS_UNSPECIFIED, v1.ElementStatus_ELEMENT_STATUS_UNSUPPORTED,
+		v1.ElementStatus_ELEMENT_STATUS_OK, v1.ElementStatus_ELEMENT_STATUS_NOT_INSTALLED,
+		v1.ElementStatus_ELEMENT_STATUS_UNKNOWN, v1.ElementStatus_ELEMENT_STATUS_NOT_AVAILABLE,
+		v1.ElementStatus_ELEMENT_STATUS_NO_ACCESS, v1.ElementStatus_ELEMENT_STATUS_RESERVED:
+	}
+	for _, flag := range []struct {
+		name string
+		set  bool
+	}{
+		{"fault sensed", slot.GetFaultSensed()},
+		{"fault requested", slot.GetFaultRequested()},
+		{"predicted failure", slot.GetPredictedFailure()},
+		{"device off", slot.GetDeviceOff()},
+	} {
+		if flag.set {
+			alarms = append(alarms, flag.name)
+		}
+	}
+	return alarms
+}
+
+// Danger marks a slot with an SES alarm, and the drive such a slot names, for the list's danger colour.
+func (rows *observationRows) Danger(index int) bool {
+	row := rows.at(index)
+	if row.mode != driveRows {
+		return false
+	}
+	if slot := row.record.GetDriveSlot(); slot != nil {
+		return len(slotAlarms(slot)) != 0
+	}
+	if drive := row.record.GetPhysicalDrive(); drive != nil {
+		return len(slotAlarms(rows.slotByDrive[driveRef(drive).GetKey()])) != 0
+	}
+	return false
+}
+
+// slotsByDrive indexes the slots that name a drive, so a drive row shows its slot's alarms.
+func slotsByDrive(items []observationRow) map[string]*v1.DriveSlot {
+	slots := make(map[string]*v1.DriveSlot)
+	for index := range items {
+		if slot := items[index].record.GetDriveSlot(); slot.GetDriveKey() != "" {
+			slots[slot.GetDriveKey()] = slot
+		}
+	}
+	return slots
 }
 
 func enclosureName(enclosure *v1.Enclosure) string {
@@ -592,26 +658,15 @@ func (model *Model) slotStatus(text *detailText, slot *v1.DriveSlot) {
 		tone = detailWarning
 	}
 	text.addTone("Status", enumWord(slot.GetStatus().String(), "ELEMENT_STATUS_"), tone)
-	var indicators []string
-	for _, flag := range []struct {
-		name string
-		set  bool
-	}{
-		{"identify", slot.GetIdentify()},
-		{"fault sensed", slot.GetFaultSensed()},
-		{"fault requested", slot.GetFaultRequested()},
-		{"predicted failure", slot.GetPredictedFailure()},
-		{"device off", slot.GetDeviceOff()},
-	} {
-		if flag.set {
-			indicators = append(indicators, flag.name)
-		}
+	alarms := slotAlarms(slot)
+	if slot.GetIdentify() {
+		text.add("Identify", "locate indicator on")
 	}
-	if len(indicators) == 0 {
-		text.add("Indicators", "none set")
+	if len(alarms) == 0 {
+		text.add("Alarms", "none")
 		return
 	}
-	text.addTone("Indicators", strings.Join(indicators, ", "), detailDanger)
+	text.addTone("Alarms", strings.Join(alarms, ", "), detailDanger)
 }
 
 // statusMissing explains a slot without SES status from its enclosure's processors.
@@ -655,6 +710,9 @@ func (model *Model) physicalDriveDetails(text *detailText, drive *v1.PhysicalDri
 	text.add("Identity", strengthName(identity.GetStrength())+": "+strengthMeaning(identity.GetStrength()))
 	text.add("Transport", transportName(identity.GetTransport()))
 	text.add("Slot", model.slotOf(identity.GetKey()))
+	if alarms := slotAlarms(model.rows.slotByDrive[identity.GetKey()]); len(alarms) != 0 {
+		text.addTone("Alarms", strings.Join(alarms, ", ")+" (reported by the enclosure for its slot)", detailDanger)
+	}
 	for _, path := range drive.GetPaths() {
 		text.add("Path", ui.Safe(path.GetBlockDevice())+" · "+model.blockSummary(path.GetBlockDevice())+" · "+
 			optionalText(path.State != nil, path.GetState()))

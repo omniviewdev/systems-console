@@ -231,8 +231,8 @@ func arcDetails(text *detailText, arc *v1.ZfsArc, health *healthRates) {
 	)
 	text.measurement("Evictable", optionalBytesPresent(arc.EvictableBytes != nil, arc.GetEvictableBytes()))
 	text.measurement("Reclaimable", reclaimable(arc))
-	text.measurement("Hit ratio", hitRatio(health, ratioOverall))
-	text.measurement("Demand data", hitRatio(health, ratioDemandData))
+	text.measurement("Hit ratio", hitRatio(health, ratioOverall)+health.over())
+	text.measurement("Demand data", hitRatio(health, ratioDemandData)+health.over())
 	text.measurement(
 		"Hits / misses",
 		optionalCount(

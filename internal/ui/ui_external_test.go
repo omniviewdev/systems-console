@@ -86,3 +86,25 @@ type namedRows struct{}
 func (*namedRows) Len() int                    { return 1 }
 func (*namedRows) Key(int) string              { return "0" }
 func (*namedRows) Cells(_ int, cells []string) { cells[0], cells[1] = "a-very-long-name-ending-7", "v" }
+
+type faultRows struct{ countingRows }
+
+func (*faultRows) Danger(index int) bool { return index%2 == 1 }
+
+// A row that reports a fault is drawn in the danger colour, selected or not; other rows are not.
+func TestDangerRowsUseTheDangerColour(t *testing.T) {
+	t.Parallel()
+	const danger = "255;133;148" // the dark theme's danger colour
+	rows := &faultRows{countingRows{count: 4}}
+	table := ui.NewTable(ui.Column{Title: "SLOT", Width: 0})
+	table.Resize(20, 6)
+	for _, selected := range []int{0, 1} {
+		table.SetIndex(selected, rows)
+		lines := strings.Split(table.View(ui.NewTheme(true, false), rows), "\n")[2:]
+		for index, line := range lines {
+			if got := strings.Contains(line, danger); got != (index%2 == 1) {
+				t.Errorf("selected %d: row %d danger colour %v: %q", selected, index, got, line)
+			}
+		}
+	}
+}

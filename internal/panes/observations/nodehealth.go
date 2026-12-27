@@ -1,8 +1,10 @@
 package observations
 
 import (
+	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/observation"
@@ -10,6 +12,7 @@ import (
 
 const (
 	queueDepthWidth = 7
+	halves          = 2
 	deviceNameWidth = 10
 	linkRoleWidth   = 16
 	depthPrecision  = 2
@@ -58,8 +61,30 @@ func (model *Model) updateHealth(records []*v1.Record, batch *v1.Batch) {
 	}
 	if previous != nil {
 		model.health.rates.markIdleArc(previous.ZFS, sample.ZFS)
+		model.health.rates.interval = collectionInterval(previous, cut)
 	}
 	model.health.previous = sample
+}
+
+// collectionInterval is the time between the midpoints of the previous and the current collection of one
+// probe, as the SDK measures it; zero when either window is unknown or time did not advance.
+func collectionInterval(previous *observation.NodeHealthSample, cut *observation.ProbeCut) time.Duration {
+	for _, old := range [...]*observation.ProbeCut{previous.Host, previous.Disks, previous.Interfaces, previous.ZFS} {
+		if old == nil || old.Probe != cut.Probe || old.CaptureEndNs == 0 || cut.CaptureEndNs == 0 {
+			continue
+		}
+		before := old.CaptureStartNs/halves + old.CaptureEndNs/halves
+		after := cut.CaptureStartNs/halves + cut.CaptureEndNs/halves
+		if after <= before {
+			return 0
+		}
+		elapsed := after - before
+		if elapsed > math.MaxInt64 {
+			return 0
+		}
+		return time.Duration(elapsed)
+	}
+	return 0
 }
 
 // sameCollection reports a batch that belongs to a collection already sampled.
@@ -154,20 +179,20 @@ func diskHealthDetails(text *detailText, disk *v1.Disk, health *healthRates) {
 	if disk.WeightedIoTimeNs != nil {
 		queue = floatText(rate.QueueDepth, depthPrecision, " requests in the interval")
 	}
-	text.measurement("Queue avg", queue)
+	text.measurement("Queue avg", queue+health.over())
 	discards := notByKernelText
 	if disk.Discards != nil {
 		discards = health.rateCount(rate.DiscardsPerSecond, "") + " · " +
 			health.counterBytes(disk.DiscardBytes != nil, rate.DiscardBytesPerSecond) + " · " +
 			latency(disk.DiscardTimeNs != nil, rate.DiscardsPerSecond, rate.DiscardSeconds)
 	}
-	text.measurement("Discard/s", discards)
+	text.measurement("Discard/s", discards+health.over())
 	flushes := notByKernelText
 	if disk.Flushes != nil {
 		flushes = health.rateCount(rate.FlushesPerSecond, "") + " · " +
 			latency(disk.FlushTimeNs != nil, rate.FlushesPerSecond, rate.FlushSeconds)
 	}
-	text.measurement("Flush/s", flushes)
+	text.measurement("Flush/s", flushes+health.over())
 }
 
 func nanosText(value *uint64, suffix string) string {
@@ -353,7 +378,7 @@ func errorDetails(
 		" · missed "+strconv.FormatUint(counters.GetRxMissedErrors(), 10)+
 		" · carrier "+strconv.FormatUint(counters.GetTxCarrierErrors(), 10)+
 		" · collisions "+strconv.FormatUint(counters.GetCollisions(), 10))
-	text.measurement("Error Δ", errorChanges(health, rate))
+	text.measurement("Error Δ", errorChanges(health, rate)+health.over())
 	nohandler := absentText
 	if counters.RxNohandler != nil {
 		nohandler = strconv.FormatUint(counters.GetRxNohandler(), 10)

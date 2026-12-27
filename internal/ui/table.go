@@ -34,6 +34,12 @@ type Rows interface {
 	Cells(int, []string)
 }
 
+// DangerRows is implemented by rows that can report a fault. The table draws such a row in the danger
+// colour, also when it is selected, so a fault is visible in the list itself.
+type DangerRows interface {
+	Danger(index int) bool
+}
+
 // Table stores navigation, not the complete formatted dataset.
 // Call Sync only when data changes; View formats visible rows only.
 type Table struct {
@@ -187,6 +193,7 @@ func (table *Table) View(theme *Theme, rows Rows) string {
 	out.WriteByte('\n')
 	out.WriteString(theme.Dim.Render(strings.Repeat("─", table.width)))
 	end := min(rows.Len(), table.offset+max(0, table.height-tableHeaderLines))
+	marked, canMark := rows.(DangerRows)
 	for index := table.offset; index < end; index++ {
 		for cell := range table.scratch {
 			table.scratch[cell] = ""
@@ -194,9 +201,15 @@ func (table *Table) View(theme *Theme, rows Rows) string {
 		rows.Cells(index, table.scratch)
 		line := table.line()
 		out.WriteByte('\n')
-		if index == table.cursor {
+		danger := canMark && marked.Danger(index)
+		switch {
+		case index == table.cursor && danger:
+			out.WriteString(theme.Selected.Foreground(theme.Danger.GetForeground()).Render(line))
+		case index == table.cursor:
 			out.WriteString(theme.Selected.Render(line))
-		} else {
+		case danger:
+			out.WriteString(theme.Danger.Render(line))
+		default:
 			out.WriteString(theme.Text.Render(line))
 		}
 	}

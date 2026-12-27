@@ -65,8 +65,10 @@ type observationRows struct {
 	context *v1.Batch
 	rates   map[uint32]float64
 	health  *healthRates
-	items   []observationRow
-	visible []int
+	// slotByDrive maps a drive key to the slot that names it; only the Drives view sets it.
+	slotByDrive map[string]*v1.DriveSlot
+	items       []observationRow
+	visible     []int
 }
 
 func (rows *observationRows) Len() int { return len(rows.visible) }
@@ -306,6 +308,9 @@ func (model *Model) rebuild(records []*v1.Record) {
 	model.rows = observationRows{
 		model: model, items: items, context: model.metadata, rates: model.cpuRates, health: &model.health.rates,
 	}
+	if mode == driveRows {
+		model.rows.slotByDrive = slotsByDrive(items)
+	}
 	model.filter()
 }
 
@@ -346,7 +351,11 @@ func (rows *observationRows) hostValue(row *observationRow) metricValue {
 		if health == nil {
 			health = &healthRates{}
 		}
-		return metricValue{text: metric.value(host, health), interpretation: metric.meaning}
+		text := metric.value(host, health)
+		if metric.rate {
+			text += health.over()
+		}
+		return metricValue{text: text, interpretation: metric.meaning}
 	}
 	return hostMetric(row.metric, host, rows.rates)
 }
