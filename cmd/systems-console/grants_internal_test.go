@@ -93,21 +93,50 @@ func TestEveryBrokerLaunchPermissionHasAGrantOrAReasonToIgnoreIt(t *testing.T) {
 	}
 }
 
-type grantCase struct{ name, profile, flag string }
+type grantCase struct{ name, profile, flag, requires string }
 
 func allGrantCases() []grantCase {
 	cases := make([]grantCase, 0, len(config.LaunchGrants())+len(config.ConsoleGrants()))
 	for _, grant := range config.LaunchGrants() {
-		cases = append(cases, grantCase{grant.Broker, grant.Profile, grant.Flag})
+		cases = append(cases, grantCase{grant.Broker, grant.Profile, grant.Flag, grant.Requires})
 	}
 	for _, grant := range config.ConsoleGrants() {
-		cases = append(cases, grantCase{"console:" + grant.Profile, grant.Profile, grant.Flag})
+		cases = append(cases, grantCase{"console:" + grant.Profile, grant.Profile, grant.Flag, ""})
 	}
 	return cases
 }
 
+// flagOf returns the command-line flag of the grant with this profile field.
+func flagOf(t *testing.T, cases []grantCase, profile string) string {
+	t.Helper()
+	for _, grant := range cases {
+		if grant.profile == profile {
+			return grant.flag
+		}
+	}
+	t.Fatalf("no grant has the profile field %q", profile)
+	return ""
+}
+
+// grantArguments returns the flags that set a grant: its own and the flag of the grant it requires. A
+// grant that requires another must be refused alone.
+func grantArguments(t *testing.T, cases []grantCase, grant *grantCase) []string {
+	t.Helper()
+	const withRequirement = 3
+	arguments := make([]string, 0, withRequirement)
+	arguments = append(arguments, "--local", "--"+grant.flag)
+	if grant.requires == "" {
+		return arguments
+	}
+	if _, err := parseArguments(arguments); err == nil {
+		t.Errorf("%s: flag --%s accepted without the grant it requires", grant.name, grant.flag)
+	}
+	return append(arguments, "--"+flagOf(t, cases, grant.requires))
+}
+
 // TestGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag checks the profile field and flag of each grant,
-// broker launch permissions and console-only grants alike.
+// broker launch permissions and console-only grants alike. A grant that requires another is
+// refused alone and sets exactly both fields with both flags.
 func TestGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag(t *testing.T) {
 	t.Parallel()
 	cases := allGrantCases()
@@ -124,7 +153,7 @@ func TestGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag(t *testing.T) {
 		if grant.flag == "" {
 			continue
 		}
-		options, err := parseArguments([]string{"--local", "--" + grant.flag})
+		options, err := parseArguments(grantArguments(t, cases, &grant))
 		if err != nil {
 			t.Errorf("%s: flag --%s rejected: %v", grant.name, grant.flag, err)
 			continue
@@ -136,7 +165,8 @@ func TestGrantsAreOffByDefaultAndSetOnlyByTheirOwnFlag(t *testing.T) {
 		value := reflect.ValueOf(*server)
 		for _, other := range cases {
 			otherField, _ := jsonField(t, other.profile)
-			if got := value.FieldByName(otherField.Name).Bool(); got != (other.name == grant.name) {
+			want := other.name == grant.name || other.profile == grant.requires
+			if got := value.FieldByName(otherField.Name).Bool(); got != want {
 				t.Errorf("--%s sets %s to %v", grant.flag, other.profile, got)
 			}
 		}

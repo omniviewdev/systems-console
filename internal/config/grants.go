@@ -2,11 +2,13 @@ package config
 
 // LaunchGrant maps one broker launch permission to the console's explicit, default-off
 // profile field and command-line flag. Flag is empty when the broker's local launcher
-// cannot grant the permission, so only the profile field (SSH targets) exists.
+// cannot grant the permission, so only the profile field (SSH targets) exists. Requires names
+// the profile field of a grant that must be set too; the console never sets it implicitly.
 type LaunchGrant struct {
-	Broker  string
-	Profile string
-	Flag    string
+	Broker   string
+	Profile  string
+	Flag     string
+	Requires string
 }
 
 // ConsoleGrant is a default-off profile field and flag that gates a console read the broker has
@@ -30,6 +32,11 @@ func LaunchGrants() []LaunchGrant {
 		{Broker: "AllowProcessInventory", Profile: "process_inventory", Flag: "process-inventory"},
 		{Broker: "AllowServiceProcesses", Profile: "service_processes", Flag: "service-processes"},
 		{Broker: "AllowLogs", Profile: "logs", Flag: "logs"},
-		{Broker: "AllowDeviceDetails", Profile: "device_details"},
+		{Broker: "AllowDeviceDetails", Profile: "device_details", Flag: "device-details"},
+		{Broker: "AllowDriveTopology", Profile: "drive_topology", Flag: "drive-topology"},
+		{
+			Broker: "AllowEnclosureQueries", Profile: "enclosure_queries", Flag: "enclosure-queries",
+			Requires: "drive_topology",
+		},
 	}
 }

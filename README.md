@@ -72,17 +72,19 @@ Three compact chrome rows leave room for the machine: target/status, view tabs, 
 
 | View | At a glance |
 | --- | --- |
-| **Overview** | Real CPU/memory history, per-core bars, host facts, mounts, and disk counters. |
-| **Processes** | CPU/memory rankings or a lifetime-aware tree, with selected resource bars and real history. |
+| **Overview** | Real CPU/memory history, per-core bars, host facts and clock, memory detail and reclaim, pressure, mounts, disk counters and queue depth, physical drives and enclosure slots, ZFS cache and pools, hardware sensors, and control groups. |
+| **Processes** | CPU/memory rankings or a lifetime-aware tree, filtered by control group if you like, with selected resource bars and real history. |
 | **Files** | Natural Name order, bounded text/hex previews, cheap native hints or explicitly bounded Live directory updates. |
 | **Services** | Native service state; macOS launchd labels and scopes; separately granted Linux systemd actions. |
 | **Packages** | Installed, Available, Updates, Jobs, and Providers; offline inventory first, separate grants for management. |
-| **Network** | Interfaces, routes, neighbors, and sockets where available. |
+| **Network** | Interfaces with carrier, link errors, bonds, bridges and VLANs; routes, neighbors, and sockets where available. |
 | **Identity** | Local users, groups, and effective credentials. |
 | **Capabilities** | Available providers, typed fields, and native limitations. |
 | **Diagnostics** | Broker health, retained diagnostic history, and informational trace access. |
 
 Wide terminals put selection and detail side by side. At 80×24, panes keep compact tables and use drawers or focused inspectors where needed. Aligned fact cards separate labels, values, and warnings; technical provenance stays behind **`d`**. Overview keeps its real CPU/memory meters, while Processes adds selected lifetime identity and resource history. **`c`** ranks CPU, **`m`** ranks RSS, **`T`** toggles tree/global order, and **`p`** restores the PID tree.
+
+On a Proxmox or other Linux node, Overview reads what the host knows about its own health: memory beyond "used" (page cache, slab, dirty pages, OOM kills, reclaim), the ZFS ARC that `MemAvailable` leaves out and the state of each pool, temperatures, fans and voltages, link flaps and CRC errors, and the kernel clock. **Drives** maps physical drives to enclosure slots from sysfs only; read-only SES enclosure status is a separate grant the console never turns on by itself, and a slot without status says why. A newer tab on an older broker says `Not supported by this broker`; a host without ZFS or sensors says so too. None of these becomes a zero.
 
 In Services, Enter inspects without taking list focus; Tab explicitly focuses details, and Esc returns. macOS launchd labels and reported scopes stay read-only: **launchd control is not implemented**. Partial, stale, denied, unknown, and gap states remain visible rather than becoming healthy-looking zeroes. The [usage guide](docs/usage.md) has exact controls and metric scales. The recording above remains the Linux SSH demo.
 
@@ -167,7 +169,7 @@ Detailed [usage and security boundaries](docs/usage.md) explain grants, provider
 
 ## Status
 
-This is a private development integration, not a published stable release. The [acceptance ledger](docs/acceptance.md) records native and offline-bundle scenarios, checks, and their limits. Hosted CI is configured, not claimed to have passed; it requires an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private dependency. Cross-builds do not establish native acceptance.
+This is a private development integration, not a published stable release. The [acceptance ledger](docs/acceptance.md) records native and offline-bundle scenarios, checks, and their limits. While the repository is private, hosted CI is skipped and the Linux checks run on the organization's self-hosted runner ([CI private dependency access](docs/packaging.md#ci-private-dependency-access)); both need an organization-approved read-only `SYSTEMS_BROKER_READ_TOKEN` for the private dependency and fail with a clear message without it. Cross-builds do not establish native acceptance.
 
 Native package acceptance covers one owned macOS Homebrew formula, complete review at both terminal sizes, an actual typed Console upgrade, and SDK worker continuity across client closure and listener restart. An earlier indeterminate admission remains fenced and unchanged. This does not establish native Linux package execution, cask execution, another manager, or performance acceptance.
 
@@ -178,7 +180,7 @@ Native package acceptance covers one owned macOS Homebrew formula, complete revi
 - [Research](docs/research.md): original implementation, visual references, and licensing boundaries.
 - [Process monitor references](docs/research/process-monitor-ux.md): btop/ktop collection, resource scales, native permission limits, and visual design.
 - [Acceptance](docs/acceptance.md): observed proof and remaining platform limits.
-- Broker: [architecture](https://github.com/omniviewdev/systems-broker/blob/main/docs/architecture.md), [protocol](https://github.com/omniviewdev/systems-broker/blob/main/docs/protocol.md), [filesystem](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem.md), [service control](https://github.com/omniviewdev/systems-broker/blob/main/docs/service-control.md), [installed packages](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md), [package management](https://github.com/omniviewdev/systems-broker/blob/main/docs/package-management.md), [security](https://github.com/omniviewdev/systems-broker/blob/main/docs/security.md).
+- Broker: [architecture](https://github.com/omniviewdev/systems-broker/blob/main/docs/architecture.md), [protocol](https://github.com/omniviewdev/systems-broker/blob/main/docs/protocol.md), [probes and drive topology](https://github.com/omniviewdev/systems-broker/blob/main/docs/probes.md), [metrics](https://github.com/omniviewdev/systems-broker/blob/main/docs/metrics.md), [filesystem](https://github.com/omniviewdev/systems-broker/blob/main/docs/filesystem.md), [service control](https://github.com/omniviewdev/systems-broker/blob/main/docs/service-control.md), [installed packages](https://github.com/omniviewdev/systems-broker/blob/main/docs/packages.md), [package management](https://github.com/omniviewdev/systems-broker/blob/main/docs/package-management.md), [security](https://github.com/omniviewdev/systems-broker/blob/main/docs/security.md).
 - Management expansion: [Broker/SDK/frontend ownership](https://github.com/omniviewdev/systems-broker/blob/main/docs/server-management-architecture.md), [native roadmap and plans](https://github.com/omniviewdev/systems-broker/blob/main/docs/management-roadmap.md), and [sourced administration catalogue](https://github.com/omniviewdev/systems-broker/blob/main/docs/research/README.md). These distinguish implemented source contracts from remaining acceptance and proposed edits/advisory workflows.
 - Delivered management milestones: [implementation progress](https://github.com/omniviewdev/systems-broker/blob/main/docs/implementation-progress.md). Package inventory, catalogues, native update selection, proposals, and receipts use the shared SDK; native logic does not live in Tea models.
 

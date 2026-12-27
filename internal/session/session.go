@@ -66,10 +66,8 @@ func Open(
 	if err := packagecontrol.ValidatePolicy(snapshot.PackageManagement); err != nil {
 		return nil, fmt.Errorf("session: invalid package management authority: %w", err)
 	}
-	if snapshot.Local && snapshot.DeviceDetails {
-		return nil, errors.New(
-			"session: device_details requires an SSH target: the SDK's local launcher cannot grant it",
-		)
+	if snapshot.EnclosureQueries && !snapshot.DriveTopology {
+		return nil, errors.New("session: enclosure_queries requires drive_topology")
 	}
 	grants, err := serviceGrants(snapshot.ServiceGrants)
 	if err != nil {
@@ -155,6 +153,9 @@ func (s *Session) openLocal(settings *launchSettings, grants []servicecontrol.Gr
 		AllowProcessInventory: s.server.ProcessInventory,
 		AllowServiceProcesses: s.server.ServiceProcesses,
 		AllowLogs:             s.server.Logs,
+		AllowDeviceDetails:    s.server.DeviceDetails,
+		AllowDriveTopology:    s.server.DriveTopology,
+		AllowEnclosureQueries: s.server.EnclosureQueries,
 	})
 	if err != nil {
 		return fmt.Errorf("session: starting local broker %q: %w", executable.path, err)

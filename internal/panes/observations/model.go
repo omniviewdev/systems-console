@@ -64,6 +64,8 @@ type Model struct {
 	owner             *messageOwner
 	logs              *logs.Model
 	metadata          *v1.Batch
+	drives            driveState
+	health            healthState
 	previousHost      *v1.Host
 	cpuRates          map[uint32]float64
 	utilization       *utilizationSamples
@@ -153,9 +155,13 @@ func destinationViews(destination pane.ID) []subview {
 		return []subview{
 			{name: "Summary", probe: probeHostMetrics, mode: hostRows},
 			{name: "CPUs", probe: probeHostMetrics, mode: cpuRows},
+			{name: "Memory", probe: probeHostMetrics, mode: memoryRows},
+			{name: "Pressure", probe: probeHostMetrics, mode: pressureRows},
 			{name: "Mounts", probe: probeHostFilesystems, mode: mountRows},
 			{name: "Disks", probe: probeHostDisks, mode: diskRows},
-			{name: "Pressure", probe: probeHostMetrics, mode: pressureRows},
+			{name: "Drives", probe: probeDriveTopology, mode: driveRows},
+			{name: "ZFS", probe: probeHostZFS, mode: zfsRows},
+			{name: "Sensors", probe: probeHostSensors, mode: sensorRows},
 			{name: "Groups", probe: probeResourceGroups, mode: groupRows},
 		}
 	case pane.Network:
@@ -221,6 +227,7 @@ func (model *Model) Bind(connection *session.Session) tea.Cmd {
 	if model.historyToken.InstanceID != connection.Client().InstanceID() {
 		model.historyToken = client.ResumeToken{}
 	}
+	model.drives = driveState{}
 	return tea.Batch(dispose, model.start(false))
 }
 
@@ -230,6 +237,7 @@ func (model *Model) Close() tea.Cmd {
 	dispose := model.stop()
 	model.bound = false
 	model.session = nil
+	model.drives = driveState{}
 	model.clearView()
 	model.status = "Inactive; subscription closed"
 	return dispose
@@ -275,6 +283,9 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model, command
 	case detailsMsg:
 		model.acceptDevices(&event)
+		return model, nil
+	case drivesMsg:
+		model.acceptDrives(&event)
 		return model, nil
 	case logs.Msg:
 		_, command := model.logs.Update(event)
@@ -472,7 +483,7 @@ func (model *Model) acceptOpen(message openedMsg) tea.Cmd {
 	if message.err != nil {
 		model.loading = false
 		model.stale = model.rows.Len() > 0
-		model.status = "Unavailable: " + operationError(message.err)
+		model.status = model.failureStatus("Unavailable: ", message.err)
 		return model.stop()
 	}
 	model.stream = message.stream
@@ -498,7 +509,7 @@ func (model *Model) acceptBatch(message receivedMsg) tea.Cmd {
 				model.status = "History capped at 128 native batches; later retained batches not loaded"
 			}
 		} else {
-			model.status = "Unavailable; retained data stale: " + operationError(message.err)
+			model.status = model.failureStatus("Unavailable; retained data stale: ", message.err)
 			model.stale = model.rows.Len() > 0
 		}
 		return model.stop()
@@ -552,8 +563,37 @@ func (model *Model) emptyReason() string {
 	if model.metadata == nil {
 		return ui.Safe(model.status)
 	}
-	if model.current().mode == groupRows {
+	switch model.current().mode {
+	case groupRows:
 		return "No groups below " + ui.Safe(model.groupRoot()) + " · o chooses another root"
+	case zfsRows:
+		return "No ZFS cache or imported pool reported"
+	case sensorRows:
+		return "No sensor channel reported"
+	case driveRows:
+		return "No physical drive, enclosure or slot reported"
+	case hostRows, cpuRows, mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
+		identityRows, capabilityRows, schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows,
+		pressureRows, logRows, memoryRows:
 	}
 	return "No observed records"
+}
+
+const (
+	notSupportedPrefix = "Not supported by this broker: "
+	notOnHostPrefix    = "Not available on this host: "
+)
+
+// failureStatus separates a probe the connected broker does not know, and a facility the host lacks,
+// from a failed read. Neither of the first two is an error: an older broker or a host without ZFS or
+// hwmon is a normal state, and no empty table stands in for it.
+func (model *Model) failureStatus(prefix string, err error) string {
+	if client.IsUnknownProbe(err) {
+		return notSupportedPrefix + ui.Safe(model.current().probe) + " needs a newer broker"
+	}
+	if status, ok := errors.AsType[*client.Error](err); ok &&
+		(status.Code == v1.Code_NOT_FOUND || status.Code == v1.Code_UNSUPPORTED) {
+		return notOnHostPrefix + ui.Safe(status.Message)
+	}
+	return prefix + operationError(err)
 }

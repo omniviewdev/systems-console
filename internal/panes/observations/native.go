@@ -21,22 +21,6 @@ func mountCells(filesystem *v1.Filesystem, cells []string) {
 	}
 }
 
-func diskCells(disk *v1.Disk, cells []string) {
-	cells[0] = known(disk.GetName())
-	cells[1], cells[2] = reportedBytes(disk.GetReadBytes()), reportedBytes(disk.GetWriteBytes())
-	cells[3], cells[4] = reportedNumber(disk.GetReads()), reportedNumber(disk.GetWrites())
-}
-
-func interfaceCells(network *v1.Interface, cells []string) {
-	cells[0], cells[1] = known(network.GetName()), "down"
-	if network.GetUp() {
-		cells[1] = "up"
-	}
-	cells[2] = listPreview(network.GetAddresses(), addressPreviewCount)
-	cells[3] = interfaceCounter(network, network.GetRxBytes())
-	cells[4] = interfaceCounter(network, network.GetTxBytes())
-}
-
 // interfaceCounter keeps an explicitly unavailable counter distinct from a zero.
 func interfaceCounter(network *v1.Interface, value uint64) string {
 	if network.CountersAvailable != nil && !network.GetCountersAvailable() {

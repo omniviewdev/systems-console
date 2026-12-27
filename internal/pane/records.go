@@ -2,6 +2,8 @@ package pane
 
 const (
 	viewDisks      = "Disks"
+	viewDrives     = "Drives"
+	viewZFS        = "ZFS"
 	viewGroups     = "Groups"
 	viewLogs       = "Logs"
 	nameFilesystem = "filesystem"
@@ -20,7 +22,13 @@ type RecordView struct {
 func RecordViews() map[string]RecordView {
 	return map[string]RecordView{
 		"process":           {Pane: Processes, View: "Tree and selected inspector"},
-		"host":              {Pane: Overview, View: "Summary, CPUs, Pressure"},
+		"host":              {Pane: Overview, View: "Summary, CPUs, Memory, Pressure"},
+		"physical_drive":    {Pane: Overview, View: viewDrives},
+		"enclosure":         {Pane: Overview, View: viewDrives},
+		"drive_slot":        {Pane: Overview, View: viewDrives},
+		"zfs_pool":          {Pane: Overview, View: viewZFS},
+		"zfs_arc":           {Pane: Overview, View: viewZFS},
+		"sensor":            {Pane: Overview, View: "Sensors"},
 		nameFilesystem:      {Pane: Overview, View: "Mounts"},
 		"disk":              {Pane: Overview, View: viewDisks},
 		"disk_details":      {Pane: Overview, View: "Disks (selected device details, joined by name)"},
@@ -50,10 +58,13 @@ func ProbeViews() map[string]RecordView {
 		"diagnostics":               {Pane: Diagnostics, View: "Health, History"},
 		nameFilesystem:              {Pane: Files, View: "Roots, directories, previews"},
 		"filesystem.observe":        {Pane: Files, View: "Observation hints and Live names"},
-		"host.metrics":              {Pane: Overview, View: "Summary, CPUs, Pressure"},
+		"host.metrics":              {Pane: Overview, View: "Summary, CPUs, Memory, Pressure"},
 		"host.filesystems":          {Pane: Overview, View: "Mounts"},
 		"host.disks":                {Pane: Overview, View: viewDisks},
 		"host.disk-details":         {Pane: Overview, View: "Disks (device details)"},
+		"host.drive-topology":       {Pane: Overview, View: viewDrives},
+		"host.zfs":                  {Pane: Overview, View: viewZFS},
+		"host.sensors":              {Pane: Overview, View: "Sensors"},
 		"identity.current":          {Pane: Identity, View: "Context"},
 		"identity.groups":           {Pane: Identity, View: viewGroups},
 		"identity.users":            {Pane: Identity, View: "Users"},

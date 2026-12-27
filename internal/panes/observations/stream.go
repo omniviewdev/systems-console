@@ -158,6 +158,10 @@ func (model *Model) start(preserve bool) tea.Cmd {
 		return tea.Batch(dispose, model.startLogs())
 	}
 	model.groups.reset()
+	model.health = healthState{}
+	if view.mode == driveRows {
+		return model.startDrives(dispose, preserve)
+	}
 	if view.mode == groupRows && !model.groupsGranted() {
 		model.rows, model.metadata, model.loading = observationRows{model: model}, nil, false
 		model.table.Sync(&model.rows)
@@ -269,6 +273,7 @@ func (model *Model) install(batch *v1.Batch) {
 	if model.current().mode == groupRows {
 		model.updateGroupCPU(records, batch)
 	}
+	model.updateHealth(records, batch)
 	if model.current().probe == probeDiagnostics {
 		if token, err := model.view.state.ResumeToken(); err == nil {
 			model.historyToken = token

@@ -44,10 +44,17 @@ func (model *Model) input(message tea.Msg) tea.Cmd {
 		if model.confirmation != nil {
 			return model.confirmationKey(event)
 		}
+		if model.cgroup.editing {
+			return model.cgroupKey(event)
+		}
 		if model.searching {
 			return model.searchKey(event)
 		}
 		if model.diagnostics && model.diagnosticKey(event.String()) {
+			return nil
+		}
+		if event.String() == "o" {
+			model.startCgroupEdit()
 			return nil
 		}
 		return model.processKey(event)

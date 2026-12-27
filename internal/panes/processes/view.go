@@ -70,7 +70,7 @@ func (model *Model) summaryLine() string {
 	if model.width < fullSummaryWidth {
 		left = "Loaded " + strconv.Itoa(model.forest.Len()) + " · shown " + strconv.Itoa(model.rows.Len())
 	}
-	left += " · " + model.orderBadge()
+	left += " · " + model.orderBadge() + model.cgroupBadge() + model.missingCPUText()
 	badge := "LIVE"
 	switch {
 	case model.syncState == v1.SyncState_SYNC_RESYNC_REQUIRED:
@@ -101,6 +101,9 @@ func (model *Model) footerLine() string {
 	position := "—"
 	if model.rows.Len() > 0 {
 		position = strconv.Itoa(model.table.Index()+1) + "/" + strconv.Itoa(model.rows.Len())
+	}
+	if model.cgroup.editing {
+		return joinLine(model.cgroupPrompt(), "", model.width)
 	}
 	if model.searching || model.actionStatus != "" {
 		return joinLine(model.searchLine(), "", model.width)
@@ -192,6 +195,8 @@ func (model *Model) emptyText() string {
 	switch {
 	case model.forest.Len() != 0:
 		return "No matches"
+	case model.cgroup.ignored:
+		return filterIgnored
 	case model.loading:
 		return "Loading processes…"
 	case !model.committed:
@@ -200,6 +205,8 @@ func (model *Model) emptyText() string {
 		return noBaselineText
 	case !model.metadata.GetEnumerationComplete() || model.forest.ignored != 0:
 		return "No visible processes · coverage unknown"
+	case model.cgroup.subtree != "":
+		return "No processes in control group " + ui.Safe(model.cgroup.subtree)
 	default:
 		return "No processes in scope"
 	}
@@ -221,7 +228,7 @@ func (model *Model) searchLine() string {
 	if model.watchStatus != "" {
 		return model.theme.Dim.Render(ui.Safe(model.watchStatus))
 	}
-	return model.theme.Dim.Render("c CPU · m RSS · T tree · d info · Enter detail · ? help")
+	return model.theme.Dim.Render("c CPU · m RSS · T tree · o cgroup · d info · Enter detail · ? help")
 }
 
 // Help is shown only by the root's on-demand help overlay.
@@ -231,6 +238,11 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "PgUp / PgDn", Action: "Page through processes", Group: helpGroupNavigation},
 		{Keys: "/", Action: "Filter by name, PID, user ID, or state", Group: helpGroupNavigation},
 		{Keys: "Space", Action: "Fold or unfold a verified tree branch", Group: helpGroupNavigation},
+		{
+			Keys:   "o",
+			Action: "Show only one Linux control group and below, such as lxc/201; empty clears",
+			Group:  helpGroupNavigation,
+		},
 		{Keys: "c / m", Action: "Global CPU / resident-memory order, highest first", Group: helpGroupSorting},
 		{Keys: "p / N", Action: "PID / name order, lowest first", Group: helpGroupSorting},
 		{Keys: "s", Action: "Reverse the current order; unknown values stay last", Group: helpGroupSorting},
@@ -259,6 +271,11 @@ func (model *Model) Help() []pane.HelpBinding {
 		{
 			Keys:   "— / ·",
 			Action: "Unavailable value / missing graph sample; history is selected-only",
+			Group:  helpGroupMetrics,
+		},
+		{
+			Keys:   "without CPU",
+			Action: "Processes whose CPU needs a second sample of their lifetime (250 ms–30 s apart); never 0%",
 			Group:  helpGroupMetrics,
 		},
 	}
@@ -359,7 +376,7 @@ func (model *Model) diagnosticLines(row *TreeRow) []string {
 		ui.Description(
 			model.theme,
 			"CPU%",
-			cpuText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
+			cpuValueText(process)+" · RSS "+optionalBytes(process.GetRssBytes(), process.RssBytes != nil),
 		),
 		ui.Description(model.theme, "User", knownText(process.GetUserId())+" · group "+knownText(process.GetGroupId())),
 		ui.Description(model.theme, "Parent", parentText(process)),

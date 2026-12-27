@@ -26,7 +26,7 @@ const (
 	cpuCellGapWidth           = len(cpuCellGap)
 	memorySummaryLines        = 5
 	memoryPanelMaximumHeight  = memorySummaryLines + utilizationGraphMaximumHeight + panelBorderSize
-	hostSummaryLines          = 4
+	hostSummaryLines          = 5
 	hostPanelHeight           = hostSummaryLines + panelBorderSize
 	loadSummaryLines          = 4
 	loadPanelHeight           = loadSummaryLines + panelBorderSize
@@ -276,6 +276,7 @@ func (model *Model) hostDashboard(host *v1.Host, width, height int) string {
 			hostUptime(host, model.metadata.GetMetadata().GetObservedUnixNano()),
 			width,
 		),
+		model.metricLine(clockLabel, clockLabel, clockState(host, nil), width),
 	}
 	return strings.Join(lines[:min(len(lines), max(0, height))], "\n")
 }

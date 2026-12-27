@@ -25,9 +25,9 @@ const (
 )
 
 func pressureMetrics() []string {
-	return []string{
+	return append([]string{
 		memoryPressureLabel, memoryStallSomeLabel, memoryStallFullLabel, cpuPressureLabel, swapInLabel, swapOutLabel,
-	}
+	}, labels(psiMetrics())...)
 }
 
 // pressureMetric explains Linux PSI, macOS pressure level, and swap traffic. A nil

@@ -78,6 +78,7 @@ func TestEveryProbeTheBrokerAdvertisesHasAConsoleViewOrAReasonToIgnoreIt(t *test
 	broker := brokertest.Start(t, &client.LocalOptions{
 		AllowProcessControl: true, AllowProcessDetail: true, AllowProcessInventory: true,
 		AllowProcessIcons: true, AllowServiceProcesses: true, AllowLogs: true,
+		AllowDeviceDetails: true, AllowDriveTopology: true, AllowEnclosureQueries: true,
 	})
 	batch, err := broker.Call(t.Context(), &v1.Request{Probe: "capabilities", Operation: v1.Operation_LIST})
 	if err != nil {

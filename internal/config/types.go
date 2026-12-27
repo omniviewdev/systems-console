@@ -56,6 +56,13 @@ type Server struct {
 	ServiceProcesses bool `json:"service_processes"`
 	Logs             bool `json:"logs"`
 	DeviceDetails    bool `json:"device_details"`
+	// DriveTopology lets the broker list block topology, physical drives with serial numbers and
+	// WWNs, enclosures and slots from sysfs. It sends no command to any device.
+	DriveTopology bool `json:"drive_topology"`
+	// EnclosureQueries also lets the broker send read-only SES diagnostic commands to enclosure
+	// processors. Some enclosure modules are reported to reset on them. It requires DriveTopology
+	// and is never turned on by the console itself.
+	EnclosureQueries bool `json:"enclosure_queries"`
 	// ResourceGroups lets the console read Linux cgroup v2 groups below a root you choose.
 	// The broker has no launch grant for it; the console reads nothing without this field.
 	ResourceGroups bool `json:"resource_groups"`

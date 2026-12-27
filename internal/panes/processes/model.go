@@ -93,6 +93,7 @@ type Model struct {
 	inventoryKey     string
 	inventoryStatus  string
 	inventoryName    string
+	cgroup           cgroupFilter
 	search           textinput.Model
 	confirmInput     textinput.Model
 	rows             processRows
@@ -117,6 +118,7 @@ type Model struct {
 	detailHeight     int
 	detailWidth      int
 	detailOffset     int
+	cpuMissing       int
 	order            SortOrder
 	active           bool
 	loading          bool
@@ -206,7 +208,7 @@ func (model *Model) Resize(width, height int) {
 
 // CapturesInput prevents global navigation from consuming search or confirmation text.
 func (model *Model) CapturesInput() bool {
-	return model.active && (model.searching || model.confirmation != nil)
+	return model.active && (model.searching || model.confirmation != nil || model.cgroup.editing)
 }
 
 // Update handles only private asynchronous messages or active-pane input.
@@ -273,7 +275,7 @@ func (model *Model) startView() tea.Cmd {
 		capabilityWork = capabilitiesCommand(model.viewContext, model.broker, model.capsStamp)
 	}
 	return tea.Batch(
-		openWatchCommand(model.viewContext, model.broker, model.watchStamp),
+		openWatchCommand(model.viewContext, model.broker, model.watchStamp, model.cgroup.subtree),
 		capabilityWork,
 		clockCommand(model.viewContext, model.watchStamp),
 	)
@@ -294,6 +296,7 @@ func (model *Model) resetData() {
 	model.diagnostics = false
 	model.history = resourceHistory{}
 	model.sourceGeneration = ""
+	model.cpuMissing = 0
 }
 
 func (model *Model) nextStamp() messageStamp {
@@ -350,6 +353,7 @@ func (model *Model) wideLayout() bool {
 func (model *Model) installForest(records []*v1.Record) {
 	old, selected := model.forest, model.table.Selected()
 	model.forest = BuildForest(records)
+	model.cpuMissing = missingCPU(records)
 	preferred := selected
 	if _, exists := model.forest.byKey[selected]; selected != "" && !exists {
 		for preferred != "" {

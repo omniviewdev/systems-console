@@ -17,7 +17,7 @@ const (
 	probeInterfaceDetail  = "network.interface-details"
 	deviceDetailsTimeout  = 5 * time.Second
 	bitsPerKilobit        = 1000
-	deviceNotGrantedText  = "not granted: profile device_details (SSH targets only)"
+	deviceNotGrantedText  = "not granted: profile device_details (--device-details with --local)"
 	deviceNotReportedText = "no verified details for this device in the unary listing"
 )
 
@@ -60,7 +60,8 @@ func (model *Model) deviceProbe() string {
 	case interfaceRows:
 		return probeInterfaceDetail
 	case hostRows, cpuRows, mountRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
-		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows, groupRows:
+		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows, groupRows,
+		memoryRows, zfsRows, sensorRows, driveRows:
 		return ""
 	}
 	return ""

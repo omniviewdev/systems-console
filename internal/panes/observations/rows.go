@@ -32,6 +32,10 @@ const (
 	pressureRows
 	logRows
 	groupRows
+	memoryRows
+	zfsRows
+	sensorRows
+	driveRows
 )
 
 // Native identity is not a changing table index. Length-qualified components
@@ -60,6 +64,7 @@ type observationRows struct {
 	model   *Model
 	context *v1.Batch
 	rates   map[uint32]float64
+	health  *healthRates
 	items   []observationRow
 	visible []int
 }
@@ -75,16 +80,22 @@ func (rows *observationRows) Cells(index int, cells []string) {
 	switch row.mode {
 	case groupRows:
 		groupCells(row.record.GetResourceGroup(), rows.model, cells)
-	case hostRows, pressureRows:
-		hostCells(row, rows.rates, cells)
+	case hostRows, pressureRows, memoryRows:
+		cells[0], cells[1] = row.metric, rows.hostValue(row).text
+	case zfsRows:
+		zfsCells(row.record, rows.health, cells)
+	case sensorRows:
+		sensorCells(row.record.GetSensor(), cells)
+	case driveRows:
+		rows.driveCells(row, cells)
 	case cpuRows:
 		cpuCells(row, rows.rates, cells)
 	case mountRows:
 		mountCells(row.record.GetFilesystem(), cells)
 	case diskRows:
-		diskCells(row.record.GetDisk(), cells)
+		diskCells(row.record.GetDisk(), rows.health, cells)
 	case interfaceRows:
-		interfaceCells(row.record.GetInterface(), cells)
+		interfaceCells(row.record.GetInterface(), rows.linkRole(row.record.GetInterface()), cells)
 	case routeRows:
 		routeCells(row.record.GetRoute(), cells)
 	case neighborRows:
@@ -144,11 +155,13 @@ const (
 
 func columns(mode rowMode) []ui.Column {
 	switch mode {
-	case hostRows, diagnosticRows, metadataRows, pressureRows:
+	case hostRows, diagnosticRows, metadataRows, pressureRows, memoryRows:
 		return []ui.Column{
 			{Title: "Metric", Width: metricLabelWidth},
 			{Title: "Value", Width: 0},
 		}
+	case zfsRows, sensorRows, driveRows:
+		return nodeColumns(mode)
 	case cpuRows:
 		return []ui.Column{
 			{Title: "CPU", Width: cpuLabelWidth},
@@ -167,16 +180,18 @@ func columns(mode rowMode) []ui.Column {
 		}
 	case diskRows:
 		return []ui.Column{
-			{Title: "Device", Width: 0},
+			{Title: "Device", Width: 0, Min: deviceNameWidth},
 			{Title: "Read Σ", Width: diskByteWidth},
 			{Title: "Write Σ", Width: diskByteWidth},
 			{Title: "Reads Σ", Width: operationCountWidth},
 			{Title: "Writes Σ", Width: operationCountWidth},
+			{Title: "Queue", Width: queueDepthWidth},
 		}
 	case interfaceRows:
 		return []ui.Column{
 			{Title: interfaceLabel, Width: interfaceNameWidth},
 			{Title: stateLabel, Width: linkStateWidth},
+			{Title: "Link", Width: linkRoleWidth},
 			{Title: "Addresses", Width: 0},
 			{Title: "RX Σ", Width: byteCounterWidth},
 			{Title: "TX Σ", Width: byteCounterWidth},
@@ -254,6 +269,8 @@ func (model *Model) rebuild(records []*v1.Record) {
 			items = appendMetricRows(items, &base, hostMetrics())
 		case pressureRows:
 			items = appendMetricRows(items, &base, pressureMetrics())
+		case memoryRows:
+			items = appendMetricRows(items, &base, labels(memoryMetrics()))
 		case diagnosticRows:
 			items = appendMetricRows(items, &base, diagnosticMetrics())
 		case cpuRows:
@@ -277,23 +294,61 @@ func (model *Model) rebuild(records []*v1.Record) {
 				items = append(items, base)
 			}
 		case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
-			groupRows:
+			groupRows, zfsRows, sensorRows, driveRows:
 			items = append(items, base)
 		}
 	}
-	if mode == groupRows {
-		// Records arrive by object ID; a path order lets a parent precede its children.
-		slices.SortStableFunc(items, func(left, right observationRow) int {
-			return strings.Compare(left.record.GetResourceGroup().GetRef().GetPath(),
-				right.record.GetResourceGroup().GetRef().GetPath())
-		})
-	}
+	items = orderRows(mode, items)
 	if mode == metadataRows {
 		base := observationRow{key: rowKey{probe: probeCapabilities, resource: "envelope"}, mode: mode}
 		items = appendMetricRows(items, &base, metadataMetrics())
 	}
-	model.rows = observationRows{model: model, items: items, context: model.metadata, rates: model.cpuRates}
+	model.rows = observationRows{
+		model: model, items: items, context: model.metadata, rates: model.cpuRates, health: &model.health.rates,
+	}
 	model.filter()
+}
+
+// orderRows puts rows of one view in a reading order; records otherwise arrive by ID.
+func orderRows(mode rowMode, items []observationRow) []observationRow {
+	switch mode {
+	case groupRows:
+		// A path order lets a parent precede its children.
+		slices.SortStableFunc(items, func(left, right observationRow) int {
+			return strings.Compare(left.record.GetResourceGroup().GetRef().GetPath(),
+				right.record.GetResourceGroup().GetRef().GetPath())
+		})
+	case zfsRows:
+		// The cache first, then pools by name.
+		slices.SortStableFunc(items, func(left, right observationRow) int {
+			if (left.record.GetZfsArc() != nil) != (right.record.GetZfsArc() != nil) {
+				if left.record.GetZfsArc() != nil {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(left.record.GetZfsPool().GetName(), right.record.GetZfsPool().GetName())
+		})
+	case driveRows:
+		return driveOrder(items)
+	case hostRows, cpuRows, mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
+		identityRows, capabilityRows, schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows,
+		pressureRows, logRows, memoryRows, sensorRows:
+	}
+	return items
+}
+
+// hostValue reads one host metric row: a node health metric, else a classic host or pressure metric.
+func (rows *observationRows) hostValue(row *observationRow) metricValue {
+	host := row.record.GetHost()
+	if metric, found := healthMetricByLabel(row.metric); found {
+		health := rows.health
+		if health == nil {
+			health = &healthRates{}
+		}
+		return metricValue{text: metric.value(host, health), interpretation: metric.meaning}
+	}
+	return hostMetric(row.metric, host, rows.rates)
 }
 
 func appendMetricRows(rows []observationRow, base *observationRow, metrics []string) []observationRow {
@@ -310,8 +365,14 @@ func matchesPayload(mode rowMode, record *v1.Record) bool {
 		return false
 	}
 	switch mode {
-	case hostRows, cpuRows, pressureRows:
+	case hostRows, cpuRows, pressureRows, memoryRows:
 		return record.GetHost() != nil
+	case zfsRows:
+		return record.GetZfsArc() != nil || record.GetZfsPool() != nil
+	case sensorRows:
+		return record.GetSensor() != nil
+	case driveRows:
+		return record.GetPhysicalDrive() != nil || record.GetEnclosure() != nil || record.GetDriveSlot() != nil
 	case mountRows:
 		return record.GetFilesystem() != nil
 	case diskRows:
@@ -403,6 +464,15 @@ func (row *observationRow) matchesNative(query string) bool {
 	if value := record.GetResourceGroup(); value != nil {
 		return contains(query, value.GetRef().GetPath())
 	}
+	if value := record.GetSensor(); value != nil {
+		return contains(query, value.GetChip(), value.GetLabel(), value.GetDevicePath(), sensorKind(value.GetKind()))
+	}
+	if value := record.GetZfsPool(); value != nil {
+		return contains(query, value.GetName(), value.GetStateText())
+	}
+	if record.GetPhysicalDrive() != nil || record.GetEnclosure() != nil || record.GetDriveSlot() != nil {
+		return row.matchesDrive(query)
+	}
 	if value := record.GetFilesystem(); value != nil {
 		return contains(query, value.GetDevice(), value.GetMount(), value.GetType())
 	}
@@ -451,6 +521,12 @@ func payloadDescriptor(probe string) protoreflect.MessageDescriptor {
 	if name == "ServiceControlResult" {
 		return v1.File_broker_v1_service_control_proto.Messages().ByName(name)
 	}
+	if message := v1.File_broker_v1_node_health_proto.Messages().ByName(name); message != nil {
+		return message
+	}
+	if message := v1.File_broker_v1_drive_topology_proto.Messages().ByName(name); message != nil {
+		return message
+	}
 	return v1.File_api_proto_broker_v1_broker_proto.Messages().ByName(name)
 }
 
@@ -462,6 +538,12 @@ func payloadName(probe string) protoreflect.Name {
 		return "Filesystem"
 	case probeHostDisks:
 		return "Disk"
+	case probeHostSensors:
+		return sensorLabel
+	case probeHostZFS:
+		return "ZfsPool"
+	case probeDriveTopology:
+		return "PhysicalDrive"
 	case probeNetworkInterfaces:
 		return "Interface"
 	case probeNetworkRoutes:

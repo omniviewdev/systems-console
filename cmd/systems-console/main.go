@@ -58,6 +58,9 @@ type arguments struct {
 	serviceProcesses  bool
 	logs              bool
 	resourceGroups    bool
+	deviceDetails     bool
+	driveTopology     bool
+	enclosureQueries  bool
 	noMouse           bool
 	version           bool
 }
@@ -113,6 +116,13 @@ func parseArguments(args []string) (*arguments, error) {
 		"allow --local native log discovery, history and live messages (messages may contain secrets)")
 	flags.BoolVar(&options.resourceGroups, "resource-groups", false,
 		"allow --local reads of Linux cgroup v2 resource groups below a root you choose")
+	flags.BoolVar(&options.deviceDetails, "device-details", false,
+		"allow --local disk location and medium, verified mount points and interface kind")
+	flags.BoolVar(&options.driveTopology, "drive-topology", false,
+		"allow --local physical drives (serial numbers, WWNs), enclosures and slots from sysfs; no device commands")
+	flags.BoolVar(&options.enclosureQueries, "enclosure-queries", false,
+		"allow --local read-only SES commands to enclosure processors (needs --drive-topology; "+
+			"some enclosures are reported to reset on them)")
 	addPackageFlags(flags, &options.packageManagement)
 	flags.BoolVar(&options.noMouse, "no-mouse", false, "disable terminal mouse reporting")
 	flags.BoolVar(&options.version, "version", false, "print build information without starting a terminal")
@@ -206,6 +216,9 @@ func localServer(options *arguments) (*config.Server, error) {
 		ServiceProcesses:  options.serviceProcesses,
 		Logs:              options.logs,
 		ResourceGroups:    options.resourceGroups,
+		DeviceDetails:     options.deviceDetails,
+		DriveTopology:     options.driveTopology,
+		EnclosureQueries:  options.enclosureQueries,
 		PackageManagement: options.packageManagement,
 	}, nil
 }

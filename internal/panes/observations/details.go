@@ -52,7 +52,7 @@ func (text *detailText) measurement(label, value string) {
 	tone := detailNormal
 	switch value {
 	case unknownText, zeroUnknownText, unreportedText, samplingText, absentText, unavailableText,
-		"invalid native value", "unknown (absent)", "incomplete (explicit)":
+		invalidNativeText, "unknown (absent)", "incomplete (explicit)":
 		tone = detailWarning
 	}
 	if strings.HasPrefix(value, unavailableText) {
@@ -202,6 +202,8 @@ func detailTitle(row *observationRow) string {
 		return "Host · " + row.metric
 	case pressureRows:
 		return "Pressure · " + row.metric
+	case memoryRows, zfsRows, sensorRows, driveRows:
+		return nodeTitle(row)
 	case groupRows:
 		return "Resource group"
 	case cpuRows:
@@ -249,16 +251,22 @@ func detailTitle(row *observationRow) string {
 
 func (model *Model) rowDetails(text *detailText, row *observationRow) {
 	switch row.mode {
-	case hostRows, pressureRows:
-		metricDetails(text, row.metric, hostMetric(row.metric, row.record.GetHost(), model.cpuRates))
+	case hostRows, pressureRows, memoryRows:
+		metricDetails(text, row.metric, model.rows.hostValue(row))
+	case zfsRows:
+		zfsDetails(text, row.record, &model.health.rates)
+	case sensorRows:
+		sensorDetails(text, row.record.GetSensor(), model.metadata.GetMetadata().GetObservedUnixNano())
+	case driveRows:
+		model.driveDetails(text, row)
 	case cpuRows:
 		cpuDetails(text, row.cpu, row.record.GetHost(), model.cpuRates)
 	case mountRows:
 		mountDetails(text, row.record.GetFilesystem())
 	case diskRows:
-		diskDetails(text, row.record.GetDisk(), &model.devices)
+		diskDetails(text, row.record.GetDisk(), &model.devices, &model.health.rates)
 	case interfaceRows:
-		interfaceDetails(text, row.record.GetInterface(), &model.devices)
+		interfaceDetails(text, row.record.GetInterface(), &model.devices, &model.rows)
 	case routeRows:
 		routeDetails(text, row.record.GetRoute())
 	case neighborRows:
@@ -370,7 +378,7 @@ func mountDetails(text *detailText, filesystem *v1.Filesystem) {
 	)
 }
 
-func diskDetails(text *detailText, disk *v1.Disk, devices *deviceDetails) {
+func diskDetails(text *detailText, disk *v1.Disk, devices *deviceDetails, health *healthRates) {
 	text.add("Device", disk.GetName())
 	text.measurement("Read sum", reportedBytes(disk.GetReadBytes()))
 	text.measurement("Write sum", reportedBytes(disk.GetWriteBytes()))
@@ -379,6 +387,7 @@ func diskDetails(text *detailText, disk *v1.Disk, devices *deviceDetails) {
 	text.measurement("Read time", requestTime(disk.ReadTimeNs != nil, disk.GetReadTimeNs()))
 	text.measurement("Write time", requestTime(disk.WriteTimeNs != nil, disk.GetWriteTimeNs()))
 	text.measurement("In flight", optionalCount(disk.InFlight != nil, disk.GetInFlight()))
+	diskHealthDetails(text, disk, health)
 	devices.diskFacts(text, disk.GetName())
 	if !text.diagnostics() {
 		return
@@ -391,7 +400,7 @@ func diskDetails(text *detailText, disk *v1.Disk, devices *deviceDetails) {
 	text.measurement("I/O ms", reportedNumber(disk.GetIoTimeMs()))
 }
 
-func interfaceDetails(text *detailText, network *v1.Interface, devices *deviceDetails) {
+func interfaceDetails(text *detailText, network *v1.Interface, devices *deviceDetails, rows *observationRows) {
 	text.add(interfaceLabel, network.GetName())
 	if network.GetUp() {
 		text.addTone("Admin", "up (not connectivity)", detailSuccess)
@@ -401,6 +410,7 @@ func interfaceDetails(text *detailText, network *v1.Interface, devices *deviceDe
 	text.measurement("RX total", interfaceCounter(network, network.GetRxBytes()))
 	text.measurement("TX total", interfaceCounter(network, network.GetTxBytes()))
 	interfaceHealth(text, network)
+	rows.linkDetails(text, network)
 	devices.linkFacts(text, network)
 	if len(network.GetAddresses()) == 0 {
 		text.addTone("Addresses", "None reported", detailWarning)

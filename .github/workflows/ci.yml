@@ -14,6 +14,9 @@ concurrency:
 
 jobs:
   check:
+    # Hosted runners do not start for a private repository. While it is private,
+    # private-linux.yml runs the Linux checks on the self-hosted runner.
+    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:

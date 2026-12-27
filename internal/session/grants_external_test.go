@@ -43,7 +43,7 @@ func grantServer(t *testing.T, server *config.Server, profile string) {
 
 const launchAttempts = 5
 
-func localArguments(t *testing.T, profile string) string {
+func localArguments(t *testing.T, profiles ...string) string {
 	t.Helper()
 	directory := t.TempDir()
 	recorded := filepath.Join(directory, "argv")
@@ -53,7 +53,9 @@ func localArguments(t *testing.T, profile string) string {
 		t.Fatal(err)
 	}
 	server := config.Server{ID: "local", Name: "Local", Local: true, Broker: broker}
-	grantServer(t, &server, profile)
+	for _, profile := range profiles {
+		grantServer(t, &server, profile)
+	}
 	// A script written while another test forks can fail to start with "text file busy", because
 	// the child inherits the still-open write descriptor. That is a test-harness race, so retry.
 	for range launchAttempts {
@@ -69,7 +71,30 @@ func localArguments(t *testing.T, profile string) string {
 	return ""
 }
 
-// A local launch must give the broker exactly the one --allow-* argument of the profile field set.
+// requiredGrants holds the profile fields a grant needs and the broker permissions they name.
+type requiredGrants struct{ profiles, brokers []string }
+
+// withRequired returns a grant's own profile field and the one it requires, in launch order.
+func withRequired(t *testing.T, grant *config.LaunchGrant) requiredGrants {
+	t.Helper()
+	own := requiredGrants{profiles: []string{grant.Profile}, brokers: []string{grant.Broker}}
+	if grant.Requires == "" {
+		return own
+	}
+	for _, other := range config.LaunchGrants() {
+		if other.Profile == grant.Requires {
+			return requiredGrants{
+				profiles: append([]string{other.Profile}, own.profiles...),
+				brokers:  append([]string{other.Broker}, own.brokers...),
+			}
+		}
+	}
+	t.Fatalf("%s requires the unknown grant %q", grant.Profile, grant.Requires)
+	return requiredGrants{}
+}
+
+// A local launch must give the broker exactly the --allow-* arguments of the profile fields set:
+// the grant's own, and the one it requires.
 func TestLocalLaunchPassesEachGrantAsExactlyItsOwnArgument(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -81,26 +106,33 @@ func TestLocalLaunchPassesEachGrantAsExactlyItsOwnArgument(t *testing.T) {
 		}
 		t.Run(grant.Profile, func(t *testing.T) {
 			t.Parallel()
-			data := localArguments(t, grant.Profile)
+			required := withRequired(t, &grant)
+			data := localArguments(t, required.profiles...)
 			var allowed []string
 			for argument := range strings.FieldsSeq(data) {
 				if strings.HasPrefix(argument, "--allow-") {
 					allowed = append(allowed, argument)
 				}
 			}
-			if want := []string{"--" + kebab(grant.Broker)}; !slices.Equal(allowed, want) {
+			want := make([]string, 0, len(required.brokers))
+			for _, broker := range required.brokers {
+				want = append(want, "--"+kebab(broker))
+			}
+			if !slices.Equal(allowed, want) {
 				t.Fatalf("profile %s reached the broker as %v, want %v (argv %q)", grant.Profile, allowed, want, data)
 			}
 		})
 	}
 }
 
-func remoteCommand(t *testing.T, profile string) string {
+func remoteCommand(t *testing.T, profiles ...string) string {
 	t.Helper()
 	credentials := makeSSHCredentials(t, nil)
 	fixture := startSSHFixture(t, credentials, false)
 	server := fixtureServer(t, fixture, credentials)
-	grantServer(t, &server, profile)
+	for _, profile := range profiles {
+		grantServer(t, &server, profile)
+	}
 	directory := privateTempDir(t)
 	writeRelease(t, directory, []byte("not executed by the capture fixture"))
 	settings := config.Settings{ArtifactDir: directory}
@@ -139,8 +171,14 @@ func TestRemoteLaunchPassesEachGrantAsExactlyItsOwnArgument(t *testing.T) {
 	for _, grant := range config.LaunchGrants() {
 		t.Run(grant.Profile, func(t *testing.T) {
 			t.Parallel()
-			command := remoteCommand(t, grant.Profile)
-			if want := []string{snake(grant.Broker)}; !slices.Equal(enabledVariables(command), want) {
+			required := withRequired(t, &grant)
+			command := remoteCommand(t, required.profiles...)
+			want := make([]string, 0, len(required.brokers))
+			for _, broker := range required.brokers {
+				want = append(want, snake(broker))
+			}
+			if enabled := enabledVariables(command); !slices.Equal(slices.Sorted(slices.Values(enabled)),
+				slices.Sorted(slices.Values(want))) {
 				t.Fatalf(
 					"profile %s enabled deployment variables %v, want %v",
 					grant.Profile,

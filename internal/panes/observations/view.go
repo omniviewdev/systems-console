@@ -67,19 +67,25 @@ func (model *Model) layout() paneLayout {
 // hasSummary reports whether the active table has a two-line header over its rows.
 func (model *Model) hasSummary() bool {
 	mode := model.current().mode
-	return mode == mountRows || mode == cpuRows || mode == diskRows || mode == groupRows
+	return mode == mountRows || mode == cpuRows || mode == diskRows || mode == groupRows || mode == zfsRows ||
+		mode == driveRows
 }
 
 func (model *Model) tableSummary(width int) string {
-	mode := model.current().mode
-	if mode == cpuRows {
+	switch model.current().mode {
+	case cpuRows:
 		return model.topologyHeader(width)
-	}
-	if mode == diskRows {
+	case diskRows:
 		return model.ioPressureSummary(width)
-	}
-	if mode == groupRows {
+	case groupRows:
 		return model.groupHeader(width)
+	case zfsRows:
+		return model.zfsHeader(width)
+	case driveRows:
+		return model.driveHeader(width)
+	case hostRows, mountRows, interfaceRows, routeRows, neighborRows, socketRows, identityRows, capabilityRows,
+		schemaRows, metadataRows, diagnosticRows, historyRows, traceAccessRows, pressureRows, logRows,
+		memoryRows, sensorRows:
 	}
 	return model.mountSummary(width)
 }
@@ -139,20 +145,66 @@ func (model *Model) primaryView(layout paneLayout) string {
 	return ui.Frame(model.theme, model.viewTitle(), content, layout.width, layout.height)
 }
 
+// tabs shows every subview when they fit. Otherwise it shows a window that always holds the active
+// tab, with ‹ and › marking hidden tabs on either side, so a narrow terminal never hides the selection.
 func (model *Model) tabs() string {
 	if model.width < compactTabsMinimumWidth {
 		return model.theme.Accent.Render(model.current().name)
 	}
-	tabs := make([]string, 0, len(model.views))
-	for index, view := range model.views {
-		label := " " + view.name + " "
+	window := tabWindow(model.views, model.active, model.width)
+	first, last := window.first, window.last
+	tabs := make([]string, 0, last-first+tabMarkers)
+	if first > 0 {
+		tabs = append(tabs, model.theme.Dim.Render("‹"))
+	}
+	for index := first; index <= last; index++ {
+		label := " " + model.views[index].name + " "
 		if index == model.active {
 			tabs = append(tabs, model.theme.Selected.Render(label))
 		} else {
 			tabs = append(tabs, model.theme.Dim.Render(label))
 		}
 	}
+	if last < len(model.views)-1 {
+		tabs = append(tabs, model.theme.Dim.Render("›"))
+	}
 	return strings.Join(tabs, " ")
+}
+
+const tabMarkers = 2
+
+// tabRange is the first and last visible tab.
+type tabRange struct{ first, last int }
+
+// tabWindow returns the widest run of tabs around active that fits width, markers included.
+func tabWindow(views []subview, active, width int) tabRange {
+	if len(views) == 0 {
+		return tabRange{0, -1}
+	}
+	size := func(index int) int { return ansi.StringWidth(views[index].name) + tabMarkers + 1 }
+	used := size(active) - 1
+	first, last := active, active
+	for grew := true; grew; {
+		grew = false
+		markers := 0
+		if first > 0 {
+			markers += tabMarkers
+		}
+		if last < len(views)-1 {
+			markers += tabMarkers
+		}
+		if last < len(views)-1 && used+size(last+1)+markers <= width {
+			last++
+			used += size(last)
+			grew = true
+		}
+		if first > 0 && used+size(first-1)+markers <= width {
+			first--
+			used += size(first)
+			grew = true
+		}
+	}
+	return tabRange{first, last}
 }
 
 func (model *Model) viewTitle() string {
@@ -268,9 +320,9 @@ func (model *Model) ageBadge() string {
 func (model *Model) enumeratedView() bool {
 	switch model.current().mode {
 	case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
-		identityRows, capabilityRows, schemaRows, traceAccessRows, groupRows:
+		identityRows, capabilityRows, schemaRows, traceAccessRows, groupRows, zfsRows, sensorRows, driveRows:
 		return true
-	case hostRows, cpuRows, metadataRows, diagnosticRows, historyRows, pressureRows, logRows:
+	case hostRows, cpuRows, metadataRows, diagnosticRows, historyRows, pressureRows, logRows, memoryRows:
 		return false
 	}
 	return false
@@ -294,7 +346,11 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "↑/↓ · j/k", Action: "Select row", Group: helpGroupBrowse},
 		{Keys: "PgUp/PgDn · Home/End", Action: "Page or jump to first / last row", Group: helpGroupBrowse},
 		{Keys: "/", Action: "Search loaded rows", Group: helpGroupBrowse},
-		{Keys: "r / Ctrl+R", Action: "Refresh active dataset", Group: helpGroupBrowse},
+		{
+			Keys:   "r / Ctrl+R",
+			Action: "Refresh active dataset; Drives reads only here, never by itself",
+			Group:  helpGroupBrowse,
+		},
 		{Keys: "Enter", Action: "Toggle selected facts", Group: helpGroupInspect},
 		{Keys: "[ / ]", Action: "Scroll selected detail", Group: helpGroupInspect},
 		{Keys: "d", Action: "Toggle diagnostic context", Group: helpGroupInspect},
@@ -302,6 +358,17 @@ func (model *Model) Help() []pane.HelpBinding {
 			Keys:   "o",
 			Action: "Groups: choose the cgroup root to read below (needs resource_groups)",
 			Group:  helpGroupBrowse,
+		},
+		{Keys: "‹ / ›", Action: "More tabs to the left / right; Tab moves to them", Group: helpGroupBrowse},
+		{
+			Keys:   "Drives",
+			Action: "Physical drives and slots (needs drive_topology); SES status only with enclosure_queries",
+			Group:  helpGroupInspect,
+		},
+		{
+			Keys:   "? / — / sampling ?",
+			Action: "Rate needs a second collection / no value / not yet sampled; never a zero",
+			Group:  helpGroupInspect,
 		},
 		{Keys: "Esc", Action: "Back / close selected detail", Group: helpGroupInspect},
 		{Keys: "Enter", Action: "Finish search", Group: helpGroupSearch},

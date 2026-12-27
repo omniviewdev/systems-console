@@ -59,6 +59,8 @@ func (s *Session) openRemote(
 		AllowServiceProcesses: s.server.ServiceProcesses,
 		AllowLogs:             s.server.Logs,
 		AllowDeviceDetails:    s.server.DeviceDetails,
+		AllowDriveTopology:    s.server.DriveTopology,
+		AllowEnclosureQueries: s.server.EnclosureQueries,
 		BootstrapTimeout:      bootstrapTimeout, CleanupTimeout: cleanupTimeout,
 	}
 	stream, err := bootstrap.ConnectExec(s.ctx, &options)
