@@ -20,6 +20,10 @@ const (
 type Column struct {
 	Title string
 	Width int
+	// Min is the least width of a flexible column (Width 0); other columns shrink first.
+	Min int
+	// Middle clips an over-long cell in the middle, so both its start and its end stay visible.
+	Middle bool
 }
 
 // Rows exposes typed data without eagerly formatting every record.
@@ -60,20 +64,25 @@ func (table *Table) Resize(width, height int) {
 	table.width = min(max(0, width), maxTableWidth)
 	table.height = min(max(0, height), maxTableHeight)
 	available := max(0, table.width-max(0, len(table.columns)-1)*tableGap)
-	fixed, flexible := 0, 0
+	fixed, flexible, reserved := 0, 0, 0
 	for _, column := range table.columns {
 		if column.Width == 0 {
 			flexible++
+			reserved += max(1, column.Min)
 		} else {
 			fixed += max(1, column.Width)
 		}
 	}
+	// Fixed columns give way before a flexible column falls below its minimum.
+	space := max(0, available-reserved)
 	for index, column := range table.columns {
 		switch {
-		case fixed+flexible > available:
-			table.widths[index] = max(1, max(1, column.Width)*available/max(1, fixed+flexible))
+		case column.Width == 0 && fixed+reserved > available:
+			table.widths[index] = max(1, min(max(1, column.Min), available))
 		case column.Width == 0:
-			table.widths[index] = max(1, (available-fixed)/max(1, flexible))
+			table.widths[index] = max(1, max(column.Min, (available-fixed)/max(1, flexible)))
+		case fixed+reserved > available:
+			table.widths[index] = max(1, max(1, column.Width)*space/max(1, fixed))
 		default:
 			table.widths[index] = max(1, column.Width)
 		}
@@ -201,7 +210,12 @@ func (table *Table) line() string {
 		if index != 0 {
 			out.WriteString("  ")
 		}
-		cell := Clip(Safe(value), table.widths[index])
+		cell := Safe(value)
+		if table.columns[index].Middle {
+			cell = ClipMiddle(cell, table.widths[index])
+		} else {
+			cell = Clip(cell, table.widths[index])
+		}
 		out.WriteString(cell)
 		out.WriteString(strings.Repeat(" ", max(0, table.widths[index]-ansi.StringWidth(cell))))
 	}

@@ -267,7 +267,7 @@ func (model *Model) install(batch *v1.Batch) {
 		model.updateCPU(records)
 	}
 	if model.current().mode == groupRows {
-		model.updateGroupCPU(records)
+		model.updateGroupCPU(records, batch)
 	}
 	if model.current().probe == probeDiagnostics {
 		if token, err := model.view.state.ResumeToken(); err == nil {

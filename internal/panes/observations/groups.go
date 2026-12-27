@@ -1,12 +1,16 @@
 package observations
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/observation"
 
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
@@ -29,19 +33,21 @@ func groupFields() []string {
 	return []string{"cpu", "memory", "memory.events", "pids", "io", "pressure"}
 }
 
-// groupSample is the previous cumulative CPU reading of one group lifetime, keyed by object ID.
-type groupSample struct{ usageUsec, endNs uint64 }
-
+// groupState keeps the previous sample for the SDK's rate rules, and the cores it derived per group lifetime.
 type groupState struct {
-	previous map[uint64]groupSample
+	previous *observation.ResourceGroupSample
 	cores    map[uint64]float64
 	root     string
 	draft    string
-	editing  bool
+	// collection is the start of the newest collection seen on this stream, and completed the start of
+	// the last one known to be whole: every batch of a collection carries the same start, so a new
+	// start means the older collection has been delivered in full.
+	collection, completed uint64
+	editing               bool
 }
 
 func (state *groupState) reset() {
-	state.previous, state.cores = nil, nil
+	*state = groupState{root: state.root, draft: state.draft, editing: state.editing}
 }
 
 // groupRoot is the cgroup directory below which groups are listed.
@@ -106,25 +112,63 @@ func (model *Model) rootKey(event tea.KeyPressMsg) {
 	}
 }
 
-// updateGroupCPU derives CPU cores per group from cumulative usage over each group's own read window.
-// A reset counter, a replaced group (new object ID), or a missing window leaves the rate unknown.
-func (model *Model) updateGroupCPU(records []*v1.Record) {
-	next := make(map[uint64]groupSample, len(records))
-	cores := make(map[uint64]float64, len(records))
+// updateGroupCPU derives CPU cores per group with the SDK's rate rules (one group lifetime, each group's own read
+// window, no counter reset). A watch resends only groups whose record changed, so a group that was not resent
+// although a later whole collection finished used no CPU since its last read: that is 0.00, not a missing rate.
+// Without a later whole collection (a stalled stream, a chunk still on the way) a rate stays as it was.
+func (model *Model) updateGroupCPU(records []*v1.Record, batch *v1.Batch) {
+	state := &model.groups
+	if start := batch.GetCollectionStartMonotonicNs(); start > state.collection {
+		state.completed, state.collection = state.collection, start
+	}
+	current := &observation.ResourceGroupSample{Instance: batch.GetInstanceId()}
 	for _, record := range records {
-		group := record.GetResourceGroup()
-		if group == nil || group.GetCpu().UsageUsec == nil || group.ReadEndMonotonicNs == nil {
-			continue
-		}
-		id := group.GetRef().GetObjectId()
-		sample := groupSample{usageUsec: group.GetCpu().GetUsageUsec(), endNs: group.GetReadEndMonotonicNs()}
-		next[id] = sample
-		before, seen := model.groups.previous[id]
-		if seen && sample.usageUsec >= before.usageUsec && sample.endNs > before.endNs {
-			cores[id] = float64(sample.usageUsec-before.usageUsec) * microsPerNano / float64(sample.endNs-before.endNs)
+		if group := record.GetResourceGroup(); group != nil {
+			ref := group.GetRef()
+			current.HostID, current.BootID, current.Namespace = ref.GetHostId(), ref.GetBootId(), ref.GetNamespace()
+			current.Groups = append(current.Groups, group)
 		}
 	}
-	model.groups.previous, model.groups.cores = next, cores
+	slices.SortFunc(current.Groups, func(left, right *v1.ResourceGroup) int {
+		return cmp.Compare(left.GetRef().GetObjectId(), right.GetRef().GetObjectId())
+	})
+	cadence := time.Duration(batch.GetIntervalMs()) * time.Millisecond
+	rates := observation.ResourceGroupRates(state.previous, current, cadence)
+	cores := make(map[uint64]float64, len(rates))
+	for index := range rates {
+		rate, group := &rates[index], current.Groups[index]
+		switch {
+		case rate.CPUCores != nil:
+			cores[rate.ObjectID] = *rate.CPUCores
+		case !state.unchanged(group):
+			// A new lifetime, a reset counter or a gap has no rate to carry.
+		case state.idleSince(group):
+			cores[rate.ObjectID] = 0
+		default:
+			if carried, known := state.cores[rate.ObjectID]; known {
+				cores[rate.ObjectID] = carried
+			}
+		}
+	}
+	state.previous, state.cores = current, cores
+}
+
+// unchanged reports whether group is the same read as in the previous sample: a watch did not resend it.
+func (state *groupState) unchanged(group *v1.ResourceGroup) bool {
+	if state.previous == nil || group.ReadEndMonotonicNs == nil {
+		return false
+	}
+	id := group.GetRef().GetObjectId()
+	index, found := slices.BinarySearchFunc(state.previous.Groups, id, func(old *v1.ResourceGroup, id uint64) int {
+		return cmp.Compare(old.GetRef().GetObjectId(), id)
+	})
+	return found && state.previous.Groups[index].GetReadEndMonotonicNs() == group.GetReadEndMonotonicNs()
+}
+
+// idleSince reports whether a whole collection after group's last read left it unchanged.
+func (state *groupState) idleSince(group *v1.ResourceGroup) bool {
+	return groupOK(group.GetCpu().GetStatStatus()) && group.GetCpu().UsageUsec != nil &&
+		group.GetReadEndMonotonicNs() < state.completed
 }
 
 func groupStatus(status v1.ResourceGroupFieldStatus) string {
@@ -239,7 +283,7 @@ func tasksCell(pids *v1.ResourceGroupPids) string {
 }
 
 func groupCells(group *v1.ResourceGroup, model *Model, cells []string) {
-	cells[0] = known(group.GetRef().GetPath())
+	cells[0] = known(model.relativeGroupPath(group.GetRef().GetPath()))
 	cells[1] = model.coresText(group)
 	cells[2] = throttleText(group.GetCpu())
 	cells[3] = memoryCell(group.GetMemory())
@@ -249,7 +293,7 @@ func groupCells(group *v1.ResourceGroup, model *Model, cells []string) {
 
 func groupColumns() []ui.Column {
 	return []ui.Column{
-		{Title: "Group", Width: 0},
+		{Title: "Group", Width: 0, Min: groupNameWidth, Middle: true},
 		{Title: "CPU cores", Width: groupCoresWidth},
 		{Title: "Throttled", Width: groupThrottleWidth},
 		{Title: "Memory / max", Width: groupMemoryWidth},
@@ -259,6 +303,7 @@ func groupColumns() []ui.Column {
 }
 
 const (
+	groupNameWidth     = 24
 	groupCoresWidth    = 12
 	groupThrottleWidth = 12
 	groupMemoryWidth   = 26
@@ -274,7 +319,7 @@ func groupDetails(text *detailText, group *v1.ResourceGroup, model *Model) {
 		events = groupValue(group.GetEventsStatus(), group.Populated != nil, groupLifecycle(group))
 	}
 	text.measurement("State", events)
-	cpuDetails2(text, group.GetCpu())
+	groupCPUDetails(text, group.GetCpu())
 	memoryDetails(text, group.GetMemory())
 	pidDetails(text, group.GetPids())
 	ioDetails(text, group.GetIo())
@@ -308,7 +353,7 @@ func groupLifecycle(group *v1.ResourceGroup) string {
 	return state
 }
 
-func cpuDetails2(text *detailText, cpu *v1.ResourceGroupCPU) {
+func groupCPUDetails(text *detailText, cpu *v1.ResourceGroupCPU) {
 	if cpu == nil {
 		text.measurement("CPU", notRequestedText)
 		return
@@ -321,6 +366,9 @@ func cpuDetails2(text *detailText, cpu *v1.ResourceGroupCPU) {
 	quota := limitText(cpu.GetMax(), false)
 	if groupOK(cpu.GetMax().GetStatus()) && cpu.GetMax().Value != nil && cpu.PeriodUsec != nil {
 		quota += " µs per " + strconv.FormatUint(cpu.GetPeriodUsec(), 10) + " µs"
+	}
+	if cpu.GetMax().GetUnlimited() && groupOK(cpu.GetMax().GetStatus()) && cpu.GetNrThrottled() > 0 {
+		quota += " (own limit; a parent group can throttle)"
 	}
 	text.measurement("CPU quota", quota)
 }
@@ -418,6 +466,10 @@ func (model *Model) groupHeader(width int) string {
 	first := ui.Description(model.theme, "Root", ui.Safe(model.groupRoot())+" · depth "+
 		strconv.Itoa(groupDepth)+" · at most "+strconv.Itoa(groupMaximum)+" groups")
 	second := ui.Description(model.theme, "Change", "o enters a root such as system.slice or qemu.slice; . is the top")
+	if len(model.rows.items) >= groupMaximum {
+		second = ui.Description(model.theme, "Limit", "only "+strconv.Itoa(groupMaximum)+
+			" groups are read; more exist below this root. o chooses a narrower root")
+	}
 	if model.groups.editing {
 		first = ui.Description(model.theme, "Root ›", ui.Safe(model.groups.draft)+"▏")
 		second = ui.Description(model.theme, "Enter", "reads below this root · Esc cancels")
@@ -448,4 +500,16 @@ func (model *Model) inputKey(event tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	return model.rootCommand(event)
+}
+
+// relativeGroupPath shows a group's path below the chosen root; the root itself reads as ".".
+func (model *Model) relativeGroupPath(path string) string {
+	root := model.groupRoot()
+	switch {
+	case root == defaultGroupRoot || path == "":
+		return path
+	case path == root:
+		return "."
+	}
+	return strings.TrimPrefix(path, root+"/")
 }

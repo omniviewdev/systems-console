@@ -63,3 +63,26 @@ func TestHugeTerminalAndDatasetFormatOnlyBoundedVisibleRows(t *testing.T) {
 		}
 	}
 }
+
+func TestClipMiddleKeepsBothEnds(t *testing.T) {
+	t.Parallel()
+	if got := ui.ClipMiddle("abcdefghij", 6); got != "abc…ij" {
+		t.Errorf("ClipMiddle = %q", got)
+	}
+	if got := ui.ClipMiddle("short", 10); got != "short" {
+		t.Errorf("a fitting value changed: %q", got)
+	}
+	table := ui.NewTable(ui.Column{Title: "Name", Min: 12, Middle: true}, ui.Column{Title: "Value", Width: 30})
+	table.Resize(30, 3) // fixed 30 + gap cannot fit: the name still keeps its minimum.
+	rows := &namedRows{}
+	view := table.View(ui.NewTheme(true, true), rows)
+	if !strings.Contains(view, "…ing-7") {
+		t.Errorf("the name lost its end:\n%s", view)
+	}
+}
+
+type namedRows struct{}
+
+func (*namedRows) Len() int                    { return 1 }
+func (*namedRows) Key(int) string              { return "0" }
+func (*namedRows) Cells(_ int, cells []string) { cells[0], cells[1] = "a-very-long-name-ending-7", "v" }

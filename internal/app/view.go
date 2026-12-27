@@ -30,11 +30,22 @@ func (model *Model) View() tea.View {
 	out.Grow(model.width * model.height)
 	out.WriteString(" " + model.titleBar(width) + "\n")
 	out.WriteString(" " + model.navigation(width) + "\n")
+	// A long error takes the lines it needs at the bottom, so it can be read to its end.
+	errorLines := model.errorLines(width)
+	height -= max(0, len(errorLines)-1)
 	body := lipgloss.NewStyle().Width(width).Height(height).MaxWidth(width).MaxHeight(height).Render(model.body())
 	for line := range strings.SplitSeq(body, "\n") {
 		out.WriteString(" " + line + "\n")
 	}
-	out.WriteString(" " + model.footer(width))
+	if len(errorLines) > 1 {
+		for _, line := range errorLines[:len(errorLines)-1] {
+			out.WriteString(" " + model.theme.Danger.Render(line) + "\n")
+		}
+		out.WriteString(" " + chromeLine(model.theme.Danger.Render(errorLines[len(errorLines)-1]),
+			model.theme.Dim.Render("? Help"), width))
+	} else {
+		out.WriteString(" " + model.footer(width))
+	}
 	view.Content = out.String()
 	return view
 }
@@ -146,7 +157,7 @@ func (model *Model) trustView() string {
 		text += ui.Safe(unknown.KnownHostsPath) + "\n\n" +
 			model.theme.Heading.Render("[y] Trust exact key    [n / Esc] Reject")
 	}
-	return model.dialog("Unknown SSH host key", text, model.width-frameColumns)
+	return model.dialog("Unknown SSH host key · "+ui.Safe(unknown.Host), text, model.width-frameColumns)
 }
 
 func (model *Model) paletteView() string {

@@ -75,9 +75,9 @@ type Model struct {
 	historyToken      client.ResumeToken
 	rows              observationRows
 	devices           deviceDetails
-	groups            groupState
 	history           []*v1.Batch
 	views             []subview
+	groups            groupState
 	epoch             uint64
 	sessionEpoch      uint64
 	lost              uint64
