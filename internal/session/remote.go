@@ -60,9 +60,14 @@ func (s *Session) openRemote(
 		Address: serverAddress(s.server), SSHConfig: sshConfig,
 		Manifest: artifacts.manifest, ArtifactDir: artifacts.directory,
 		FilesystemRoots: s.server.FilesystemRoots, ServiceGrants: grants,
-		PackageManagement:   s.server.PackageManagement,
-		AllowProcessControl: s.server.ProcessControl,
-		BootstrapTimeout:    bootstrapTimeout, CleanupTimeout: cleanupTimeout,
+		PackageManagement:     s.server.PackageManagement,
+		AllowProcessControl:   s.server.ProcessControl,
+		AllowProcessDetail:    s.server.ProcessDetail,
+		AllowProcessInventory: s.server.ProcessInventory,
+		AllowServiceProcesses: s.server.ServiceProcesses,
+		AllowLogs:             s.server.Logs,
+		AllowDeviceDetails:    s.server.DeviceDetails,
+		BootstrapTimeout:      bootstrapTimeout, CleanupTimeout: cleanupTimeout,
 		DialContext: s.route.dialContext,
 	}
 	s.broker, err = client.Remote(s.ctx, &options)

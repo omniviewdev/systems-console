@@ -27,9 +27,10 @@ func addPackageFlags(flags *flag.FlagSet, policy *packagecontrol.Policy) {
 func validateLocalAuthority(options *arguments) error {
 	if !options.local &&
 		(len(options.roots) != 0 || options.readContent || options.observeMetadata ||
-			options.process || options.noFilesystem) {
+			options.process || options.noFilesystem || options.observationGrants()) {
 		return errors.New(
-			"--root, --read-content, --observe-metadata, --process-control, and --no-filesystem require explicit --local",
+			"--root, --read-content, --observe-metadata, --process-control, --process-detail, " +
+				"--process-inventory, --service-processes, --logs, and --no-filesystem require explicit --local",
 		)
 	}
 	if !options.local && options.packageManagement != (packagecontrol.Policy{}) {
@@ -50,6 +51,12 @@ func validateLocalAuthority(options *arguments) error {
 		return fmt.Errorf("invalid package management authority: %w", err)
 	}
 	return nil
+}
+
+// observationGrants reports whether any read-only observation that needs its own
+// broker launch grant was requested.
+func (options *arguments) observationGrants() bool {
+	return options.processDetail || options.processInventory || options.serviceProcesses || options.logs
 }
 
 func localRoots(options *arguments) (rootFlags, error) {

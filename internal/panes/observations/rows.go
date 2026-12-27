@@ -28,6 +28,8 @@ const (
 	diagnosticRows
 	historyRows
 	traceAccessRows
+	pressureRows
+	logRows
 )
 
 // Native identity is not a changing table index. Length-qualified components
@@ -68,7 +70,7 @@ func (rows *observationRows) at(index int) *observationRow { return &rows.items[
 func (rows *observationRows) Cells(index int, cells []string) {
 	row := rows.at(index)
 	switch row.mode {
-	case hostRows:
+	case hostRows, pressureRows:
 		hostCells(row, rows.rates, cells)
 	case cpuRows:
 		cpuCells(row, rows.rates, cells)
@@ -96,6 +98,8 @@ func (rows *observationRows) Cells(index int, cells []string) {
 		diagnosticCells(row.metric, row.record.GetDiagnostics(), cells)
 	case historyRows:
 		historyCells(row.batch, cells)
+	case logRows:
+		// The logs view renders its own rows.
 	}
 }
 
@@ -135,7 +139,7 @@ const (
 
 func columns(mode rowMode) []ui.Column {
 	switch mode {
-	case hostRows, diagnosticRows, metadataRows:
+	case hostRows, diagnosticRows, metadataRows, pressureRows:
 		return []ui.Column{
 			{Title: "Metric", Width: metricLabelWidth},
 			{Title: "Value", Width: 0},
@@ -223,6 +227,8 @@ func columns(mode rowMode) []ui.Column {
 			{Title: "Loss", Width: historyLossWidth},
 			{Title: observedLabel, Width: 0},
 		}
+	case logRows:
+		return nil
 	}
 	return nil
 }
@@ -239,6 +245,8 @@ func (model *Model) rebuild(records []*v1.Record) {
 		switch mode {
 		case hostRows:
 			items = appendMetricRows(items, &base, hostMetrics())
+		case pressureRows:
+			items = appendMetricRows(items, &base, pressureMetrics())
 		case diagnosticRows:
 			items = appendMetricRows(items, &base, diagnosticMetrics())
 		case cpuRows:
@@ -255,8 +263,8 @@ func (model *Model) rebuild(records []*v1.Record) {
 			if record.GetCapability().GetDescriptor_().GetId() == model.schemaProbe {
 				items = appendSchemaRows(items, &base, payloadDescriptor(model.schemaProbe), "", 0)
 			}
-		case metadataRows, historyRows:
-			// Metadata comes from the envelope, not a synthetic native record.
+		case metadataRows, historyRows, logRows:
+			// Metadata comes from the envelope; logs are owned by their own stream.
 		case traceAccessRows:
 			if record.GetCapability().GetDescriptor_().GetDomain() == "tracing" {
 				items = append(items, base)
@@ -287,7 +295,7 @@ func matchesPayload(mode rowMode, record *v1.Record) bool {
 		return false
 	}
 	switch mode {
-	case hostRows, cpuRows:
+	case hostRows, cpuRows, pressureRows:
 		return record.GetHost() != nil
 	case mountRows:
 		return record.GetFilesystem() != nil
@@ -307,7 +315,7 @@ func matchesPayload(mode rowMode, record *v1.Record) bool {
 		return record.GetCapability() != nil
 	case diagnosticRows:
 		return record.GetDiagnostics() != nil
-	case historyRows:
+	case historyRows, logRows:
 		return false
 	}
 	return false

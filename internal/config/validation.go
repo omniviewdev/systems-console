@@ -111,6 +111,9 @@ func validateServer(server *Server) error {
 	if err := validateServiceGrants(server.ServiceGrants); err != nil {
 		return err
 	}
+	if server.Local && server.DeviceDetails {
+		return errors.New("device_details requires an SSH target: the SDK's local launcher cannot grant it")
+	}
 	if err := packagecontrol.ValidatePolicy(server.PackageManagement); err != nil {
 		return fmt.Errorf("package_management: %w", err)
 	}

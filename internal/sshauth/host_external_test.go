@@ -50,7 +50,7 @@ func TestChangedAndRevokedKeysNeverProduceEnrollment(t *testing.T) {
 
 func exerciseHostRejection(t *testing.T, test *hostRejectionCase) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "known_hosts")
+	path := filepath.Join(privateTempDir(t), "known_hosts")
 	writeTestFile(t, path, []byte(test.contents))
 	server := hostProfile(path)
 	client := buildConfig(t, &server)
@@ -82,7 +82,7 @@ func TestHostKeyAliasPreservesCertificatePrincipalAndPortSemantics(t *testing.T)
 
 	ca := testSigner(t, "host-ca")
 	host := testSigner(t, "certified-host")
-	path := filepath.Join(t.TempDir(), "known_hosts")
+	path := filepath.Join(privateTempDir(t), "known_hosts")
 	writeTestFile(t, path, []byte("@cert-authority "+hostLine("trusted-alias", ca.PublicKey())))
 	server := hostProfile(path)
 	server.HostKeyAlias = "trusted-alias"
@@ -107,7 +107,7 @@ func TestAllTrustDatabasesApplyRevocationAndStrictParsing(t *testing.T) {
 	t.Parallel()
 
 	key := testSigner(t, "shared-key")
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	userPath := filepath.Join(directory, "user_known_hosts")
 	globalPath := filepath.Join(directory, "global_known_hosts")
 	writeTestFile(t, userPath, []byte(hostLine("target.test:22", key.PublicKey())))
@@ -131,7 +131,7 @@ func TestHashedHostTrustAndDisabledTrustStayStrict(t *testing.T) {
 	t.Parallel()
 
 	key := testSigner(t, "hashed-host")
-	path := filepath.Join(t.TempDir(), "known_hosts")
+	path := filepath.Join(privateTempDir(t), "known_hosts")
 	hashed := knownhosts.HashHostname("target.test")
 	writeTestFile(t, path, []byte(hashed+" "+strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key.PublicKey())))+"\n"))
 	server := hostProfile(path)
@@ -156,7 +156,7 @@ func TestTrustRejectsFabricatedAndCanceledEnrollment(t *testing.T) {
 
 	fabricated := &sshauth.UnknownHostError{
 		Host:           "target.test",
-		KnownHostsPath: filepath.Join(t.TempDir(), "known_hosts"),
+		KnownHostsPath: filepath.Join(privateTempDir(t), "known_hosts"),
 	}
 	if err := sshauth.TrustHost(t.Context(), fabricated); err == nil {
 		t.Fatal("fabricated enrollment was accepted")

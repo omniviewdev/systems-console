@@ -37,6 +37,16 @@ func (sdk *recordingSDK) ServiceInspect(
 	return sdk.inspection, sdk.inspectErr
 }
 
+func (*recordingSDK) Call(context.Context, *v1.Request) (*v1.Batch, error) {
+	return nil, &client.Error{Code: v1.Code_UNSUPPORTED, Message: "unit properties are not part of this fixture"}
+}
+
+func (*recordingSDK) ServiceProcesses(
+	context.Context, *v1.ServiceProcessesRequest,
+) (*v1.ServiceProcessesSnapshot, error) {
+	return nil, &client.Error{Code: v1.Code_UNSUPPORTED, Message: "service processes are not part of this fixture"}
+}
+
 func (sdk *recordingSDK) ServiceExecute(
 	_ context.Context,
 	request *v1.ServiceControlExecuteRequest,

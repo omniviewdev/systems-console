@@ -45,6 +45,13 @@ type Server struct {
 	IdentitiesOnly    bool                   `json:"identities_only"`
 	Local             bool                   `json:"local"`
 	ProcessControl    bool                   `json:"process_control"`
+	// The following grants are independent and default off. None implies another,
+	// and process_control never implies any of them.
+	ProcessDetail    bool `json:"process_detail"`
+	ProcessInventory bool `json:"process_inventory"`
+	ServiceProcesses bool `json:"service_processes"`
+	Logs             bool `json:"logs"`
+	DeviceDetails    bool `json:"device_details"`
 }
 
 // ServiceGrant authorizes listed unit names and actions in one native manager scope.

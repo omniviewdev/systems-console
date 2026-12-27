@@ -33,7 +33,16 @@ func interfaceCells(network *v1.Interface, cells []string) {
 		cells[1] = "up"
 	}
 	cells[2] = listPreview(network.GetAddresses(), addressPreviewCount)
-	cells[3], cells[4] = reportedBytes(network.GetRxBytes()), reportedBytes(network.GetTxBytes())
+	cells[3] = interfaceCounter(network, network.GetRxBytes())
+	cells[4] = interfaceCounter(network, network.GetTxBytes())
+}
+
+// interfaceCounter keeps an explicitly unavailable counter distinct from a zero.
+func interfaceCounter(network *v1.Interface, value uint64) string {
+	if network.CountersAvailable != nil && !network.GetCountersAvailable() {
+		return "unavailable"
+	}
+	return reportedBytes(value)
 }
 
 func routeCells(route *v1.Route, cells []string) {

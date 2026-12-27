@@ -16,7 +16,7 @@ import (
 
 func testRoot(t *testing.T) *Model {
 	t.Helper()
-	home := t.TempDir()
+	home := privateTempDir(t)
 	settings := config.Default(home)
 	model := New(
 		&Options{
@@ -98,7 +98,7 @@ func TestCommittedTrustCannotBeReportedAsRejected(t *testing.T) {
 	t.Parallel()
 	model := testRoot(t)
 	model.screen = screenTrust
-	unknown := &sshauth.UnknownHostError{KnownHostsPath: filepath.Join(t.TempDir(), "known_hosts")}
+	unknown := &sshauth.UnknownHostError{KnownHostsPath: filepath.Join(privateTempDir(t), "known_hosts")}
 	model.unknown = unknown
 	first := model.trustKey("y")
 	if first == nil {

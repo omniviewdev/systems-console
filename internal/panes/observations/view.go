@@ -58,10 +58,27 @@ func (model *Model) layout() paneLayout {
 			layout.height -= layout.detailHeight
 		}
 	}
-	if model.current().mode == mountRows && layout.height >= mountSummaryMinimumHeight {
+	if model.hasSummary() && layout.height >= mountSummaryMinimumHeight {
 		layout.summary = mountSummaryHeight
 	}
 	return layout
+}
+
+// hasSummary reports whether the active table has a two-line header over its rows.
+func (model *Model) hasSummary() bool {
+	mode := model.current().mode
+	return mode == mountRows || mode == cpuRows || mode == diskRows
+}
+
+func (model *Model) tableSummary(width int) string {
+	mode := model.current().mode
+	if mode == cpuRows {
+		return model.topologyHeader(width)
+	}
+	if mode == diskRows {
+		return model.ioPressureSummary(width)
+	}
+	return model.mountSummary(width)
 }
 
 // View fills only the body allocation; the application owns global navigation.
@@ -71,6 +88,10 @@ func (model *Model) View() tea.View {
 	}
 	if model.width < panelBorderSize || model.height < minimumPaneHeight {
 		return tea.NewView(fitArea(model.tabs(), model.width, model.height))
+	}
+	if model.current().mode == logRows {
+		return tea.NewView(fitArea(
+			model.tabs()+"\n"+model.logs.View().Content, model.width, model.height))
 	}
 	layout := model.layout()
 	lines := []string{fitArea(model.tabs(), model.width, 1)}
@@ -109,7 +130,7 @@ func (model *Model) primaryView(layout paneLayout) string {
 	if model.rows.Len() > 0 {
 		content = model.table.View(model.theme, &model.rows)
 		if layout.summary > 0 {
-			content = model.mountSummary(max(0, layout.width-panelBorderSize)) + "\n" + content
+			content = model.tableSummary(max(0, layout.width-panelBorderSize)) + "\n" + content
 		}
 	}
 	return ui.Frame(model.theme, model.viewTitle(), content, layout.width, layout.height)
@@ -246,7 +267,7 @@ func (model *Model) enumeratedView() bool {
 	case mountRows, diskRows, interfaceRows, routeRows, neighborRows, socketRows,
 		identityRows, capabilityRows, schemaRows, traceAccessRows:
 		return true
-	case hostRows, cpuRows, metadataRows, diagnosticRows, historyRows:
+	case hostRows, cpuRows, metadataRows, diagnosticRows, historyRows, pressureRows, logRows:
 		return false
 	}
 	return false
@@ -260,6 +281,11 @@ const (
 
 // Help is used only by the application's on-demand help overlay.
 func (model *Model) Help() []pane.HelpBinding {
+	if model.current().mode == logRows {
+		return append([]pane.HelpBinding{
+			{Keys: "Tab / Shift+Tab", Action: "Switch subview", Group: helpGroupBrowse},
+		}, model.logs.Help()...)
+	}
 	return []pane.HelpBinding{
 		{Keys: "Tab / Shift+Tab", Action: "Switch subview", Group: helpGroupBrowse},
 		{Keys: "↑/↓ · j/k", Action: "Select row", Group: helpGroupBrowse},

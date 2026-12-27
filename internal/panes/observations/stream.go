@@ -154,6 +154,9 @@ func (model *Model) start(preserve bool) tea.Cmd {
 		model.status = "Unsupported observation destination"
 		return dispose
 	}
+	if view.mode == logRows {
+		return tea.Batch(dispose, model.startLogs())
+	}
 	ctx, cancel := context.WithCancel(model.session.Context())
 	model.cancel = cancel
 	model.view = &boundedView{ctx: ctx}
@@ -178,32 +181,48 @@ func (model *Model) start(preserve bool) tea.Cmd {
 		request.IntervalMs = capabilityIntervalMS
 	}
 	if view.mode == historyRows {
-		model.history = nil
-		model.historyBytes = 0
-		if model.historyToken.SourceGeneration == "" {
-			cancel()
-			model.loading = false
-			model.status = "History unavailable · Health sample required"
+		if !model.prepareHistory(request, cancel) {
 			return dispose
 		}
-		cancel()
-		ctx, cancel = context.WithTimeout(model.session.Context(), historyTimeout)
-		model.cancel, model.view.ctx = cancel, ctx
-		request.Operation = v1.Operation_HISTORY
-		request.InstanceId = model.historyToken.InstanceID
-		request.SourceGeneration = model.historyToken.SourceGeneration
-		// Zero means the start of this source, not a request to skip evicted
-		// history. A real RESYNC_REQUIRED is shown without hiding the gap.
-		request.AfterSequence = 0
-		request.IntervalMs = 0
-		model.status = "Reading retained diagnostics history; not starting collection"
+		ctx = model.view.ctx
 	}
 	broker, stamp := model.session.Client(), model.stamp()
 	open := func() tea.Msg {
 		stream, err := broker.Watch(ctx, request)
 		return openedMsg{stamp: stamp, stream: stream, err: err}
 	}
-	return tea.Batch(dispose, open)
+	return tea.Batch(dispose, open, model.startDevices())
+}
+
+func (model *Model) startLogs() tea.Cmd {
+	model.rows, model.metadata, model.loading = observationRows{}, nil, false
+	model.table.Sync(&model.rows)
+	model.status = "Native logs"
+	return model.logs.Bind(model.session)
+}
+
+// prepareHistory turns the request into a bounded read of retained diagnostics history and
+// replaces the view context with a timed one. It reports false when no Health token exists.
+func (model *Model) prepareHistory(request *v1.Request, cancel context.CancelFunc) bool {
+	model.history = nil
+	model.historyBytes = 0
+	cancel()
+	if model.historyToken.SourceGeneration == "" {
+		model.loading = false
+		model.status = "History unavailable · Health sample required"
+		return false
+	}
+	ctx, timeout := context.WithTimeout(model.session.Context(), historyTimeout)
+	model.cancel, model.view.ctx = timeout, ctx
+	request.Operation = v1.Operation_HISTORY
+	request.InstanceId = model.historyToken.InstanceID
+	request.SourceGeneration = model.historyToken.SourceGeneration
+	// Zero means the start of this source, not a request to skip evicted
+	// history. A real RESYNC_REQUIRED is shown without hiding the gap.
+	request.AfterSequence = 0
+	request.IntervalMs = 0
+	model.status = "Reading retained diagnostics history; not starting collection"
+	return true
 }
 
 func receive(ctx context.Context, stream *client.Subscription, stamp messageStamp) tea.Cmd {
@@ -254,6 +273,7 @@ func batchContext(batch *v1.Batch) *v1.Batch {
 		CollectionStartUnixNano: batch.GetCollectionStartUnixNano(),
 		CollectionEndUnixNano:   batch.GetCollectionEndUnixNano(),
 		IntervalMs:              batch.GetIntervalMs(), SourceType: batch.GetSourceType(),
+		IoPressure: proto.CloneOf(batch.GetIoPressure()),
 	}
 }
 

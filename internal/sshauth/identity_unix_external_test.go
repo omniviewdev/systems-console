@@ -105,9 +105,9 @@ func TestPrivateIdentityBoundsAndErrorsDoNotExposePayloads(t *testing.T) {
 
 	const secret = "PRIVATE_INPUT_MUST_NOT_APPEAR_IN_ERRORS"
 	for _, content := range []string{secret, strings.Repeat(secret, 1<<14)} {
-		path := filepath.Join(t.TempDir(), "identity")
+		path := filepath.Join(privateTempDir(t), "identity")
 		writeTestFile(t, path, []byte(content))
-		profile := hostProfile(filepath.Join(t.TempDir(), "known_hosts"))
+		profile := hostProfile(filepath.Join(privateTempDir(t), "known_hosts"))
 		profile.IdentityFiles = []string{path}
 		_, closer, err := sshauth.Build(t.Context(), &profile, nil)
 		if closer != nil {
@@ -122,9 +122,9 @@ func TestPrivateIdentityBoundsAndErrorsDoNotExposePayloads(t *testing.T) {
 func TestPassphraseCancellationAndErrorsStayBoundToUIContext(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "encrypted_identity")
+	path := filepath.Join(privateTempDir(t), "encrypted_identity")
 	writeEncryptedIdentity(t, path, testPrivateKey("cancel-passphrase"))
-	profile := hostProfile(filepath.Join(t.TempDir(), "known_hosts"))
+	profile := hostProfile(filepath.Join(privateTempDir(t), "known_hosts"))
 	profile.IdentityFiles = []string{path}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -172,7 +172,7 @@ func TestPrivatePEMWithLeadingTextStillRequiresPrivatePermissions(t *testing.T) 
 
 func exercisePrefixedPrivatePermissions(t *testing.T, data []byte, public ssh.PublicKey, readable bool) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "identity")
+	path := filepath.Join(privateTempDir(t), "identity")
 	writeTestFile(t, path, data)
 	if readable {
 		if modeErr := os.Chmod(path, 0o644); modeErr != nil {

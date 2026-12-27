@@ -36,7 +36,7 @@ func TestNestedJumpRoutesCannotEvadeHopBoundOrCycleCheck(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			directory := t.TempDir()
+			directory := privateTempDir(t)
 			writeRelease(t, directory, []byte("must never launch"))
 			path := filepath.Join(directory, "ssh_config")
 			if err := os.WriteFile(path, []byte(test.text), 0o600); err != nil {
@@ -58,14 +58,14 @@ func TestJumpCannotBorrowTargetHostTrust(t *testing.T) {
 	fixture := startSSHFixture(t, credentials, false)
 	server := fixtureServer(t, fixture, credentials)
 	untrusted := makeSSHCredentials(t, nil)
-	wrongTrust := filepath.Join(t.TempDir(), "jump_known_hosts")
+	wrongTrust := filepath.Join(privateTempDir(t), "jump_known_hosts")
 	line := knownhosts.Line([]string{fixture.listener.Addr().String()}, untrusted.signer.PublicKey()) + "\n"
 	if err := os.WriteFile(wrongTrust, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	jump := server
 	jump.KnownHostsFiles = []string{wrongTrust}
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	writeRelease(t, directory, []byte("must never deploy through an untrusted hop"))
 	settings := config.Settings{ArtifactDir: directory, SSHConfig: writeJumpConfig(t, &jump)}
 	server.ProxyJump = []string{"first"}

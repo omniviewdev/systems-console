@@ -71,7 +71,7 @@ func TestDarwinRejectsAllowACLsDespitePrivateModeBits(t *testing.T) {
 func rejectDarwinAllowACL(t *testing.T, directory bool) {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "private", "config.json")
+	path := filepath.Join(privateTempDir(t), "private", "config.json")
 	settings := profileSettings()
 	if err := config.Save(path, &settings); err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func rejectDarwinAllowACL(t *testing.T, directory bool) {
 func TestDarwinPrivateCreationClearsInheritedACLsWithoutChangingParent(t *testing.T) {
 	t.Parallel()
 
-	base := t.TempDir()
+	base := privateTempDir(t)
 	setDarwinACLFixture(t, base, fixtureDeny|fixtureFileInherit|fixtureDirectoryInherit, fixtureDelete)
 	t.Cleanup(func() { setDarwinACLFixture(t, base, 0, 0) })
 	parentACL := readDarwinACLFixture(t, base)
@@ -155,7 +155,7 @@ func TestDarwinPrivateCreationClearsInheritedACLsWithoutChangingParent(t *testin
 func TestDarwinClearNewPreservesCallerModeAndOwnership(t *testing.T) {
 	t.Parallel()
 
-	parentPath := t.TempDir()
+	parentPath := privateTempDir(t)
 	parent, err := os.Open(parentPath)
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestDarwinClearNewPreservesCallerModeAndOwnership(t *testing.T) {
 func TestDarwinNativeACLCallsPreserveBadDescriptorError(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "closed-empty-file")
+	path := filepath.Join(privateTempDir(t), "closed-empty-file")
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, fixturePrivateFileMode)
 	if err != nil {
 		t.Fatal(err)

@@ -48,6 +48,7 @@ type executionReport struct {
 }
 
 func (m *Model) invalidateInspection() {
+	m.invalidateAux()
 	if m.inspectCancel != nil {
 		m.inspectCancel()
 		m.inspectCancel = nil
@@ -108,10 +109,11 @@ func (m *Model) beginInspect(action v1.ServiceControlAction) tea.Cmd {
 	}
 }
 
-func (m *Model) inspected(message *inspectMsg) {
+// inspected returns the follow-up read of the exact unit's properties once its identity is verified.
+func (m *Model) inspected(message *inspectMsg) tea.Cmd {
 	if !m.accepts(message.stamp) || message.id != m.inspectID || !m.inspectPending ||
 		message.key != m.table.Selected() {
-		return
+		return nil
 	}
 	if m.inspectCancel != nil {
 		m.inspectCancel()
@@ -120,12 +122,12 @@ func (m *Model) inspected(message *inspectMsg) {
 	m.inspectPending = false
 	if message.err != nil {
 		m.notice = "Inspection unavailable: " + statusText(message.err)
-		return
+		return nil
 	}
 	row := m.selected()
 	if !inspectionMatches(message.result, row, m.sdk.InstanceID()) {
 		m.notice = "Inspection identity mismatch · control disabled"
-		return
+		return nil
 	}
 	m.inspection, m.inspectionKey = message.result, message.key
 	m.notice = ""
@@ -136,6 +138,7 @@ func (m *Model) inspected(message *inspectMsg) {
 		m.confirmInspectedAction()
 	}
 	m.resizeTable()
+	return m.requestUnitDetails(row)
 }
 
 func inspectionMatches(result *v1.ServiceControlInspectResult, row *serviceRow, instance string) bool {
@@ -155,6 +158,10 @@ func (m *Model) requestAction(action v1.ServiceControlAction) tea.Cmd {
 	}
 	if row := m.selected(); row != nil && row.native.GetManager() == managerLaunchd {
 		m.notice = "launchd control not implemented · no action submitted"
+		return nil
+	}
+	if row := m.selected(); row != nil && row.unit != nil && row.unit.GetKind() != "service" {
+		m.notice = "Control applies to .service units; this is a " + knownLabel(row.unit.GetKind())
 		return nil
 	}
 	if m.inspection == nil || m.inspectionKey != m.table.Selected() {

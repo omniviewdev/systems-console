@@ -19,7 +19,7 @@ const (
 	helpGroupSorting    = "Sorting"
 	helpGroupInspector  = "Inspector"
 	helpGroupMetrics    = "Metrics"
-	diagnosticBaseLines = 25
+	diagnosticBaseLines = 27
 )
 
 // View formats only visible rows and one bounded selected-process inspector.
@@ -181,6 +181,13 @@ func (model *Model) controlsText() string {
 	return "Signals enabled"
 }
 
+func (model *Model) grantText(granted bool, field string) string {
+	if granted {
+		return "granted · requested only for the selected lifetime"
+	}
+	return "not granted · profile " + field
+}
+
 func (model *Model) emptyText() string {
 	switch {
 	case model.forest.Len() != 0:
@@ -190,7 +197,7 @@ func (model *Model) emptyText() string {
 	case !model.committed:
 		return "No snapshot"
 	case !model.continuous:
-		return "No current baseline"
+		return noBaselineText
 	case !model.metadata.GetEnumerationComplete() || model.forest.ignored != 0:
 		return "No visible processes · coverage unknown"
 	default:
@@ -230,6 +237,11 @@ func (model *Model) Help() []pane.HelpBinding {
 		{Keys: "T", Action: "Switch between verified tree and global order", Group: helpGroupSorting},
 		{Keys: "d", Action: "Toggle diagnostics without loading sensitive detail", Group: helpGroupInspector},
 		{Keys: "Enter", Action: "Explicitly load sensitive detail; d reveals its contents", Group: helpGroupInspector},
+		{
+			Keys:   "f / n / h",
+			Action: "Open files / connections / threads of the selected lifetime; needs process_inventory",
+			Group:  helpGroupInspector,
+		},
 		{Keys: "[ / ]", Action: "Scroll diagnostics", Group: helpGroupInspector},
 		{Keys: "Esc", Action: "Close diagnostics or clear the filter", Group: helpGroupInspector},
 		{Keys: "r", Action: "Resync the process watch", Group: "Watch"},
@@ -272,7 +284,7 @@ func (model *Model) detailView() []string {
 func (model *Model) inspectorLines() []string {
 	row := model.selectedRow()
 	if row == nil {
-		return []string{"No selection"}
+		return []string{noSelectionText}
 	}
 	if !model.diagnostics {
 		return model.selectedResourceLines(row)
@@ -334,6 +346,7 @@ func (model *Model) diagnosticLines(row *TreeRow) []string {
 			process,
 		),
 	)
+	lines = append(lines, model.inventoryBlock()...)
 	if model.detailsOpen {
 		lines = append(lines, ui.Description(model.theme, "Detail", knownText(model.detailStatus)))
 		lines = append(lines, model.detailLines...)
@@ -365,6 +378,8 @@ func (model *Model) diagnosticLines(row *TreeRow) []string {
 		ui.Description(model.theme, "Coverage", model.coverageText()),
 		ui.DescriptionWarning(model.theme, "Limits", model.limitationsText()),
 		ui.Description(model.theme, "Authority", model.controlsText()),
+		ui.Description(model.theme, "Detail", model.grantText(model.profileDetail, "process_detail")),
+		ui.Description(model.theme, "Inventory", model.grantText(model.profileInventory, "process_inventory")),
 		"[O] orphan · [C] cycle · [?] identity unavailable · [A] filter ancestor",
 		"Parent edges use complete lifetimes, including zero start tokens; never PID alone.",
 		"Filter reveals verified ancestors without changing saved folds.",

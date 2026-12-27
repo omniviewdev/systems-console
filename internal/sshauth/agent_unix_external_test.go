@@ -59,7 +59,7 @@ func exerciseAgentOffers(t *testing.T, test *agentOfferCase) {
 	target := startTestSSH(t, filteringSSHServer(selected, &offered))
 	target.profile.AgentSocket, target.profile.IdentitiesOnly = authAgent.socket, test.only
 	if !test.none {
-		path := filepath.Join(t.TempDir(), "selected.pub")
+		path := filepath.Join(privateTempDir(t), "selected.pub")
 		writeTestFile(t, path, ssh.MarshalAuthorizedKey(selected))
 		if modeErr := os.Chmod(path, 0o644); modeErr != nil {
 			t.Fatal(modeErr)
@@ -143,7 +143,7 @@ func TestEncryptedIdentityUsesMatchingAgentWithoutPassphrase(t *testing.T) {
 	selected := testSigner(t, "encrypted-agent").PublicKey()
 	target := startTestSSH(t, acceptingPublicKey(selected))
 	target.profile.AgentSocket, target.profile.IdentitiesOnly = authAgent.socket, true
-	path := filepath.Join(t.TempDir(), "encrypted_identity")
+	path := filepath.Join(privateTempDir(t), "encrypted_identity")
 	writeEncryptedIdentity(t, path, private)
 	target.profile.IdentityFiles = []string{path}
 	client, closer, err := sshauth.Build(
@@ -169,9 +169,9 @@ func TestBuildClosesAgentOnLaterPassphraseFailure(t *testing.T) {
 	t.Parallel()
 
 	authAgent := startTestAgent(t, agent.NewKeyring())
-	path := filepath.Join(t.TempDir(), "encrypted_identity")
+	path := filepath.Join(privateTempDir(t), "encrypted_identity")
 	writeEncryptedIdentity(t, path, testPrivateKey("no-agent-match"))
-	profile := hostProfile(filepath.Join(t.TempDir(), "known_hosts"))
+	profile := hostProfile(filepath.Join(privateTempDir(t), "known_hosts"))
 	profile.AgentSocket, profile.IdentityFiles = authAgent.socket, []string{path}
 	_, closer, err := sshauth.Build(t.Context(), &profile, nil)
 	if closer != nil {
@@ -216,7 +216,7 @@ func TestCancellationUnblocksNativeAgentListAndClosesConnection(t *testing.T) {
 	}()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	profile := hostProfile(filepath.Join(t.TempDir(), "known_hosts"))
+	profile := hostProfile(filepath.Join(privateTempDir(t), "known_hosts"))
 	profile.AgentSocket = listener.Addr().String()
 	result := make(chan error, 1)
 	go func() {
@@ -251,7 +251,7 @@ func TestUIHandlesEncryptedKeyPassphraseRetries(t *testing.T) {
 	private := testPrivateKey("encrypted-ui")
 	public := testSigner(t, "encrypted-ui").PublicKey()
 	target := startTestSSH(t, acceptingPublicKey(public))
-	path := filepath.Join(t.TempDir(), "encrypted_identity")
+	path := filepath.Join(privateTempDir(t), "encrypted_identity")
 	writeEncryptedIdentity(t, path, private)
 	target.profile.IdentityFiles = []string{path}
 	attempts := 0
@@ -456,7 +456,7 @@ func startTestSSH(t *testing.T, serverConfig *ssh.ServerConfig) testSSHFixture {
 		done <- nil
 	}()
 	address := listener.Addr().String()
-	path := filepath.Join(t.TempDir(), "known_hosts")
+	path := filepath.Join(privateTempDir(t), "known_hosts")
 	writeTestFile(t, path, []byte(hostLine(address, host.PublicKey())))
 	profile := hostProfile(path)
 	hostname, portText, err := net.SplitHostPort(address)
@@ -506,7 +506,7 @@ func TestExplicitCertificateUsesCertificateOnlyAgentIdentity(t *testing.T) {
 	authAgent := startTestAgent(t, keyring)
 	target := startTestSSH(t, acceptingPublicKey(certificate))
 	target.profile.AgentSocket, target.profile.IdentitiesOnly = authAgent.socket, true
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	identityPath := filepath.Join(directory, "encrypted_identity")
 	certificatePath := filepath.Join(directory, "explicit-cert.pub")
 	writeEncryptedIdentity(t, identityPath, private)

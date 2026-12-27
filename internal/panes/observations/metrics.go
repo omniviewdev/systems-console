@@ -70,7 +70,7 @@ func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricVa
 	case "Logical CPUs":
 		return metricValue{
 			text:           reportedNumber(uint64(host.GetLogicalCpus())),
-			interpretation: "Visible logical indices; not physical topology",
+			interpretation: "Visible logical indices; physical topology is on the CPUs tab when the broker reports it",
 		}
 	case "CPU busy":
 		return metricValue{
@@ -124,6 +124,9 @@ func hostMetric(metric string, host *v1.Host, rates map[uint32]float64) metricVa
 			text:           reportedSeconds(host.GetMonotonicNs()),
 			interpretation: "Native monotonic clock; suspend semantics vary",
 		}
+	}
+	if value, ok := pressureMetric(metric, host); ok {
+		return value
 	}
 	return metricValue{text: unknownText, interpretation: "No native field"}
 }

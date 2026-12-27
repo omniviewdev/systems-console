@@ -53,6 +53,10 @@ type arguments struct {
 	readContent       bool
 	observeMetadata   bool
 	process           bool
+	processDetail     bool
+	processInventory  bool
+	serviceProcesses  bool
+	logs              bool
 	noMouse           bool
 	version           bool
 }
@@ -98,6 +102,14 @@ func parseArguments(args []string) (*arguments, error) {
 		"allow metadata observation within explicit --local roots",
 	)
 	flags.BoolVar(&options.process, "process-control", false, "allow lifetime-qualified --local process actions")
+	flags.BoolVar(&options.processDetail, "process-detail", false,
+		"allow --local reads of one verified process lifetime's detail (executable, memory, cgroup limits)")
+	flags.BoolVar(&options.processInventory, "process-inventory", false,
+		"allow --local open files, connections and threads for one verified process lifetime")
+	flags.BoolVar(&options.serviceProcesses, "service-processes", false,
+		"allow --local process membership for one selected native service")
+	flags.BoolVar(&options.logs, "logs", false,
+		"allow --local native log discovery, history and live messages (messages may contain secrets)")
 	addPackageFlags(flags, &options.packageManagement)
 	flags.BoolVar(&options.noMouse, "no-mouse", false, "disable terminal mouse reporting")
 	flags.BoolVar(&options.version, "version", false, "print build information without starting a terminal")
@@ -186,6 +198,10 @@ func localServer(options *arguments) (*config.Server, error) {
 		Broker:            options.broker,
 		FilesystemRoots:   roots,
 		ProcessControl:    options.process,
+		ProcessDetail:     options.processDetail,
+		ProcessInventory:  options.processInventory,
+		ServiceProcesses:  options.serviceProcesses,
+		Logs:              options.logs,
 		PackageManagement: options.packageManagement,
 	}, nil
 }

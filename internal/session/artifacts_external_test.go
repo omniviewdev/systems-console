@@ -20,7 +20,7 @@ import (
 
 func TestMissingArtifactsExplainConfigurationWithoutDialing(t *testing.T) {
 	t.Parallel()
-	settings := config.Settings{ArtifactDir: filepath.Join(t.TempDir(), "missing")}
+	settings := config.Settings{ArtifactDir: filepath.Join(privateTempDir(t), "missing")}
 	server := config.Server{Host: "127.0.0.1", User: "test", Port: 1}
 	opened, err := session.Open(t.Context(), &settings, &server, nil)
 	if opened != nil || !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "artifact_dir/manifest") {
@@ -31,7 +31,7 @@ func TestMissingArtifactsExplainConfigurationWithoutDialing(t *testing.T) {
 func TestManifestReadIsBoundedBeforeParsing(t *testing.T) {
 	t.Parallel()
 	const oversizedManifestBytes = (1 << 20) + 1
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	manifest, err := os.Create(filepath.Join(directory, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestManifestReadIsBoundedBeforeParsing(t *testing.T) {
 
 func TestLocalArtifactIntegrityStopsExecution(t *testing.T) {
 	t.Parallel()
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	artifact := writeRelease(t, directory, []byte("this is not an executable"))
 	artifact.SHA256 = strings.Repeat("0", hex.EncodedLen(sha256.Size))
 	writeReleaseManifest(t, directory, artifact)
@@ -66,7 +66,7 @@ func TestLocalArtifactIntegrityStopsExecution(t *testing.T) {
 
 func TestNativeArtifactNeverFallsBackToDifferentArchitecture(t *testing.T) {
 	t.Parallel()
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	artifact := writeRelease(t, directory, []byte("other architecture"))
 	artifact.Arch = "amd64"
 	if runtime.GOARCH == artifact.Arch {
@@ -83,7 +83,7 @@ func TestNativeArtifactNeverFallsBackToDifferentArchitecture(t *testing.T) {
 
 func TestServerLocalOverrideWinsWithoutConsultingManifest(t *testing.T) {
 	t.Parallel()
-	directory := t.TempDir()
+	directory := privateTempDir(t)
 	settings := config.Settings{
 		LocalBroker: filepath.Join(directory, "settings-broker"),
 		ArtifactDir: filepath.Join(directory, "missing-release"),
@@ -97,7 +97,7 @@ func TestServerLocalOverrideWinsWithoutConsultingManifest(t *testing.T) {
 
 func TestServiceActionRequiresExactKnownName(t *testing.T) {
 	t.Parallel()
-	settings := config.Settings{ArtifactDir: filepath.Join(t.TempDir(), "missing")}
+	settings := config.Settings{ArtifactDir: filepath.Join(privateTempDir(t), "missing")}
 	server := config.Server{Local: true, ServiceGrants: []config.ServiceGrant{{
 		Manager: "systemd", Scope: "system", Units: []string{"example.service"}, Actions: []string{"Restart"},
 	}}}
@@ -111,7 +111,7 @@ func TestCanceledOpenDoesNotReadArtifacts(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	settings := config.Settings{ArtifactDir: filepath.Join(t.TempDir(), "missing")}
+	settings := config.Settings{ArtifactDir: filepath.Join(privateTempDir(t), "missing")}
 	server := config.Server{Local: true}
 	opened, err := session.Open(ctx, &settings, &server, nil)
 	if opened != nil || !errors.Is(err, context.Canceled) {
@@ -121,7 +121,7 @@ func TestCanceledOpenDoesNotReadArtifacts(t *testing.T) {
 
 func TestProxyJumpLimitFailsBeforeArtifactsOrAuthentication(t *testing.T) {
 	t.Parallel()
-	settings := config.Settings{ArtifactDir: filepath.Join(t.TempDir(), "missing")}
+	settings := config.Settings{ArtifactDir: filepath.Join(privateTempDir(t), "missing")}
 	server := config.Server{
 		Host: "127.0.0.1", Port: 1, ProxyJump: []string{"first", "second", "third", "fourth", "fifth"},
 	}

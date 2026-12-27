@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/client"
 
 	"github.com/omniviewdev/systems-console/internal/pane"
+	"github.com/omniviewdev/systems-console/internal/panes/logs"
 	"github.com/omniviewdev/systems-console/internal/session"
 	"github.com/omniviewdev/systems-console/internal/ui"
 )
@@ -41,6 +42,7 @@ const (
 	probeIdentityCurrent   = "identity.current"
 	probeCapabilities      = "capabilities"
 	probeDiagnostics       = "diagnostics"
+	probeLogs              = "logs"
 )
 
 type subview struct {
@@ -60,6 +62,7 @@ type Model struct {
 	view              *boundedView
 	table             *ui.Table
 	owner             *messageOwner
+	logs              *logs.Model
 	metadata          *v1.Batch
 	previousHost      *v1.Host
 	cpuRates          map[uint32]float64
@@ -71,6 +74,7 @@ type Model struct {
 	lossGeneration    string
 	historyToken      client.ResumeToken
 	rows              observationRows
+	devices           deviceDetails
 	history           []*v1.Batch
 	views             []subview
 	epoch             uint64
@@ -133,6 +137,7 @@ func New(theme *ui.Theme, destination pane.ID) *Model {
 		theme:       theme,
 		destination: destination,
 		owner:       &messageOwner{destination: destination},
+		logs:        logs.New(theme),
 		views:       destinationViews(destination),
 		schemaProbe: probeHostMetrics,
 		status:      "Not connected",
@@ -149,6 +154,7 @@ func destinationViews(destination pane.ID) []subview {
 			{name: "CPUs", probe: probeHostMetrics, mode: cpuRows},
 			{name: "Mounts", probe: probeHostFilesystems, mode: mountRows},
 			{name: "Disks", probe: probeHostDisks, mode: diskRows},
+			{name: "Pressure", probe: probeHostMetrics, mode: pressureRows},
 		}
 	case pane.Network:
 		return []subview{
@@ -174,6 +180,7 @@ func destinationViews(destination pane.ID) []subview {
 			{name: "Health", probe: probeDiagnostics, mode: diagnosticRows},
 			{name: "History", probe: probeDiagnostics, mode: historyRows},
 			{name: "Trace", probe: probeCapabilities, mode: traceAccessRows},
+			{name: "Logs", probe: probeLogs, mode: logRows},
 		}
 	case pane.Processes, pane.Files, pane.Services, pane.Packages, pane.Count:
 		return nil
@@ -191,6 +198,7 @@ func (model *Model) Resize(width, height int) {
 	layout := model.layout()
 	model.table.Resize(max(0, layout.width-panelBorderSize), max(0, layout.height-panelBorderSize-layout.summary))
 	model.table.SetIndex(model.table.Index(), &model.rows)
+	model.logs.Resize(model.width, max(0, model.height-1))
 }
 
 // Bind starts only the active subview using the session's immutable context.
@@ -263,6 +271,12 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		command := model.acceptBatch(event)
 		return model, command
+	case detailsMsg:
+		model.acceptDevices(&event)
+		return model, nil
+	case logs.Msg:
+		_, command := model.logs.Update(event)
+		return model, command
 	case disposedMsg:
 		if !model.owns(event.stamp) {
 			return model, nil
@@ -280,6 +294,10 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			model.filter()
 		}
 	case tea.MouseWheelMsg:
+		if model.bound && model.current().mode == logRows {
+			_, command := model.logs.Update(event)
+			return model, command
+		}
 		if model.bound {
 			model.table.Update(event, &model.rows)
 		}
@@ -291,6 +309,10 @@ func (model *Model) key(event tea.KeyPressMsg) tea.Cmd {
 	if model.searching {
 		model.searchKey(event)
 		return nil
+	}
+	if model.current().mode == logRows && event.String() != "tab" && event.String() != "shift+tab" {
+		_, command := model.logs.Update(event)
+		return command
 	}
 	switch event.String() {
 	case "/":
@@ -418,10 +440,12 @@ func (model *Model) stop() tea.Cmd {
 	stream := model.stream
 	model.stream = nil
 	model.view = nil
+	model.devices = deviceDetails{}
+	closeLogs := model.logs.Close()
 	if stream == nil {
-		return nil
+		return closeLogs
 	}
-	return closeStream(stream, stamp)
+	return tea.Batch(closeLogs, closeStream(stream, stamp))
 }
 
 func closeStream(stream *client.Subscription, stamp messageStamp) tea.Cmd {

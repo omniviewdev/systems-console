@@ -21,6 +21,8 @@ const (
 	capabilitiesProbeID = "capabilities"
 	processControlID    = "process.control"
 	noActiveSession     = "no active session"
+	noSelectionText     = "No selection"
+	noBaselineText      = "No current baseline"
 	keyEnter            = "enter"
 	keyEscape           = "esc"
 )
@@ -75,6 +77,7 @@ type Model struct {
 	cancelView       context.CancelFunc
 	cancelDetail     context.CancelFunc
 	cancelAction     context.CancelFunc
+	cancelInventory  context.CancelFunc
 	rowIndex         map[string]int
 	lastReceived     time.Time
 	watchStatus      string
@@ -86,6 +89,10 @@ type Model struct {
 	notice           string
 	sourceGeneration string
 	detailLines      []string
+	inventoryLines   []string
+	inventoryKey     string
+	inventoryStatus  string
+	inventoryName    string
 	search           textinput.Model
 	confirmInput     textinput.Model
 	rows             processRows
@@ -95,6 +102,7 @@ type Model struct {
 	detailStamp      messageStamp
 	actionStamp      messageStamp
 	inputStamp       messageStamp
+	inventoryStamp   messageStamp
 	sessionEpoch     uint64
 	viewEpoch        uint64
 	requestID        uint64
@@ -115,6 +123,8 @@ type Model struct {
 	committed        bool
 	continuous       bool
 	profileControl   bool
+	profileDetail    bool
+	profileInventory bool
 	nativeControl    bool
 	searching        bool
 	detailsOpen      bool
@@ -157,6 +167,8 @@ func (model *Model) Bind(selected *session.Session) tea.Cmd {
 	}
 	model.broker, model.sessionContext, model.sessionEpoch = selected.Client(), selected.Context(), selected.Epoch()
 	model.profileControl = selected.Server() != nil && selected.Server().ProcessControl
+	model.profileDetail = selected.Server() != nil && selected.Server().ProcessDetail
+	model.profileInventory = selected.Server() != nil && selected.Server().ProcessInventory
 	if previousEpoch != model.sessionEpoch {
 		model.resetData()
 	}
@@ -211,6 +223,9 @@ func (model *Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model, nil
 	case detailMsg:
 		model.applyDetail(&event)
+		return model, nil
+	case inventoryMsg:
+		model.applyInventory(&event)
 		return model, nil
 	case signalMsg:
 		model.applySignal(&event)

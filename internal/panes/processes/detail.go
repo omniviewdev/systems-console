@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	maxDetailLines    = 48
+	maxDetailLines    = 96
 	maxDetailBytes    = 16 << 10
 	maxDetailArgs     = 24
 	maxArgumentBytes  = 256
@@ -37,11 +37,11 @@ func (model *Model) requestDetail() tea.Cmd {
 	model.layout()
 	row := model.selectedRow()
 	if row == nil {
-		model.detailStatus = "No selection"
+		model.detailStatus = noSelectionText
 		return nil
 	}
 	if !model.continuous || model.loading {
-		model.detailStatus = "No current baseline"
+		model.detailStatus = noBaselineText
 		return nil
 	}
 	if !row.Qualified {
@@ -52,31 +52,40 @@ func (model *Model) requestDetail() tea.Cmd {
 	model.detailStatus = "Loading detail…"
 	ctx, cancel := context.WithTimeout(model.viewContext, requestTimeout)
 	model.cancelDetail = cancel
-	return detailCommand(ctx, cancel, model.broker, row.Record, row.Key, model.detailStamp)
+	return detailCommand(ctx, cancel, model.broker, row.Record, row.Key, model.detailStamp, model.profileDetail)
 }
 
 func detailCommand(
 	ctx context.Context, cancel context.CancelFunc, broker *client.Client,
-	record *v1.Record, key string, stamp messageStamp,
+	record *v1.Record, key string, stamp messageStamp, lifetimeGranted bool,
 ) tea.Cmd {
 	id, reference := record.GetId(), copyReference(record.GetProcess().GetRef())
 	return func() tea.Msg {
 		defer cancel()
-		batch, err := broker.Call(ctx, &v1.Request{
-			Probe: processProbeID, Operation: v1.Operation_GET, Id: id,
-			Filter: &v1.Filter{Pid: reference.GetPid()}, Limit: 1,
-			Fields: []string{"executable", "arguments", "cgroup", "read_bytes", "write_bytes"},
-		})
-		if err != nil {
-			return detailMsg{stamp: stamp, key: key, status: "Detail unavailable: " + errorText(err)}
-		}
-		if !matchesDetail(batch, id, reference) {
-			return detailMsg{stamp: stamp, key: key, status: "STALE_IDENTITY: mismatched detail discarded"}
-		}
-		return detailMsg{
-			stamp: stamp, key: key, lines: detailPreview(batch.GetRecords()[0].GetProcess(), batch.GetMetadata()),
-			status: detailCoverage(batch),
-		}
+		message := legacyDetail(ctx, broker, id, reference, key, stamp)
+		message.lines = boundDetail(append(message.lines, lifetimeDetail(ctx, broker, reference, lifetimeGranted)...))
+		return message
+	}
+}
+
+func legacyDetail(
+	ctx context.Context, broker *client.Client, id string, reference *v1.ProcessRef,
+	key string, stamp messageStamp,
+) detailMsg {
+	batch, err := broker.Call(ctx, &v1.Request{
+		Probe: processProbeID, Operation: v1.Operation_GET, Id: id,
+		Filter: &v1.Filter{Pid: reference.GetPid()}, Limit: 1,
+		Fields: []string{"executable", "arguments", "cgroup", "read_bytes", "write_bytes"},
+	})
+	if err != nil {
+		return detailMsg{stamp: stamp, key: key, status: "Detail unavailable: " + errorText(err)}
+	}
+	if !matchesDetail(batch, id, reference) {
+		return detailMsg{stamp: stamp, key: key, status: "STALE_IDENTITY: mismatched detail discarded"}
+	}
+	return detailMsg{
+		stamp: stamp, key: key, lines: detailPreview(batch.GetRecords()[0].GetProcess(), batch.GetMetadata()),
+		status: detailCoverage(batch),
 	}
 }
 
@@ -188,7 +197,17 @@ func (model *Model) applyDetail(message *detailMsg) {
 		return
 	}
 	model.cancelDetail = nil
-	model.detailLines, model.detailStatus, model.detailOffset = message.lines, message.status, 0
+	model.detailLines, model.detailStatus, model.detailOffset = safeLines(message.lines), safeFact(message.status), 0
+}
+
+// safeLines escapes every line of remote-derived detail where it enters the model, the one place
+// all detail and inventory builders pass through, so a new fact cannot reach the terminal raw.
+func safeLines(lines []string) []string {
+	safe := make([]string, len(lines))
+	for index, line := range lines {
+		safe[index] = safeFact(line)
+	}
+	return safe
 }
 
 func (model *Model) clearDetail() {
@@ -196,6 +215,7 @@ func (model *Model) clearDetail() {
 		model.cancelDetail()
 	}
 	model.cancelDetail, model.detailLines = nil, nil
+	model.clearInventory()
 	model.detailKey, model.detailStatus, model.detailStamp, model.detailOffset = "", "", messageStamp{}, 0
 }
 

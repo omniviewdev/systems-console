@@ -16,7 +16,7 @@ import (
 func TestLoadMissingDoesNotCreateAuthorityOrFiles(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "not-created", "config.json")
+	path := filepath.Join(privateTempDir(t), "not-created", "config.json")
 	settings, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestLoadMissingDoesNotCreateAuthorityOrFiles(t *testing.T) {
 func TestSaveReplacesAtomicallyAndPreservesOnInvalidSettings(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "private", "config.json")
+	path := filepath.Join(privateTempDir(t), "private", "config.json")
 	settings := profileSettings()
 	if err := config.Save(path, &settings); err != nil {
 		t.Fatal(err)
@@ -196,7 +196,7 @@ func TestSavePreservesTargetNativeRootsAndOmitsImportMetadata(t *testing.T) {
 		{ID: "drive-relative", Path: `C:operator-selected`, ReadContent: true, ObserveMetadata: true},
 		{ID: "posix", Path: `/var//lib/../data`},
 	}
-	path := filepath.Join(t.TempDir(), "private", "config.json")
+	path := filepath.Join(privateTempDir(t), "private", "config.json")
 	if err := config.Save(path, &settings); err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func profileSettings() config.Settings {
 func configurationFixture(t *testing.T, document string) string {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "private", "config.json")
+	path := filepath.Join(privateTempDir(t), "private", "config.json")
 	settings := config.Default("")
 	if err := config.Save(path, &settings); err != nil {
 		t.Fatal(err)

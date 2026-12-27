@@ -258,7 +258,7 @@ func TestEnrollmentRejectsMutatedPublicRecord(t *testing.T) {
 
 func privateTestDirectory(t *testing.T) string {
 	t.Helper()
-	path := t.TempDir()
+	path := privateTempDir(t)
 	if err := os.Chmod(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
