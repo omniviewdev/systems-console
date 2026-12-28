@@ -123,9 +123,7 @@ func makeSSHCredentials(t *testing.T, passphrase []byte) *sshCredentials {
 		t.Fatal(err)
 	}
 	path := filepath.Join(privateTempDir(t), "identity")
-	if err = os.WriteFile(path, pem.EncodeToMemory(encoded), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writePrivateFile(t, path, pem.EncodeToMemory(encoded))
 	return &sshCredentials{signer: signer, path: path}
 }
 
