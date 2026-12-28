@@ -96,10 +96,17 @@ func (model *Model) openForm() tea.Cmd {
 	model.form[fieldPackageUpgrades].SetValue("no")
 	model.form[fieldPackageCatalogue].SetValue("no")
 	if current, err := user.Current(); err == nil {
-		model.form[fieldUser].SetValue(current.Username)
+		model.form[fieldUser].SetValue(loginName(current.Username))
 	}
 	model.screen, model.field, model.err = screenForm, 0, ""
 	return model.form[0].Focus()
+}
+
+// loginName is the account name to propose for a remote login. Windows names
+// the local account DOMAIN\user, or COMPUTER\user for a local account; a
+// remote host knows only user, and the backslash is no valid SSH user name.
+func loginName(account string) string {
+	return account[strings.LastIndexByte(account, '\\')+1:]
 }
 
 func (model *Model) formKey(message tea.KeyPressMsg) tea.Cmd {
