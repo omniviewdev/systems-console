@@ -1,0 +1,5 @@
+# Check out text with LF line endings on every system. Formatting checks,
+# golden files and scripts compare or run exact bytes.
+* text=auto eol=lf
+
+*.gif binary

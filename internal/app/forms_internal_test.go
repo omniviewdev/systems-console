@@ -13,6 +13,19 @@ import (
 	"github.com/omniviewdev/systems-console/internal/config"
 )
 
+func TestLoginNameDropsTheWindowsDomain(t *testing.T) {
+	t.Parallel()
+	for account, want := range map[string]string{
+		`RUNNER-PC\runneradmin`: "runneradmin",
+		`CORP\alice`:            "alice",
+		"alice":                 "alice",
+	} {
+		if got := loginName(account); got != want {
+			t.Errorf("loginName(%q) = %q, want %q", account, got, want)
+		}
+	}
+}
+
 func TestNewFormResetsFilesystemObservationConsent(t *testing.T) {
 	t.Parallel()
 	model := testRoot(t)
